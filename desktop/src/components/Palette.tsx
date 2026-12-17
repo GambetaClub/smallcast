@@ -33,6 +33,7 @@ import {
 import type { FileSearchOpts } from "../types";
 import { evaluateMath } from "../calc";
 import { ColorIcon } from "./icons";
+import { FileTypeIcon } from "../fileIcons";
 import { afterPaint } from "../paint";
 import { r2, scheduleIdle } from "../utils";
 
@@ -1746,7 +1747,7 @@ function EntryIcon({ entry }: { entry: PaletteEntry }) {
     }
     return (
       <div className="row-icon glyph file">
-        <FileGlyph />
+        <FileTypeIcon path={entry.path} size={22} />
       </div>
     );
   }
@@ -2233,20 +2234,6 @@ function LogsGlyph() {
         stroke="currentColor"
         strokeWidth="1.6"
         strokeLinecap="round"
-        fill="none"
-      />
-    </svg>
-  );
-}
-function FileGlyph() {
-  // Sheet of paper with a folded corner.
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path
-        d="M3.5 2.5 L9 2.5 L12.5 6 L12.5 13.5 L3.5 13.5 Z M9 2.5 L9 6 L12.5 6"
-        stroke="currentColor"
-        strokeWidth="1.3"
-        strokeLinejoin="round"
         fill="none"
       />
     </svg>

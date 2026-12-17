@@ -264,8 +264,7 @@ body[data-view="palette"] {
   color: #d8e4f0;
 }
 .row-icon.glyph.file {
-  background: linear-gradient(135deg, #6e7686, #3e4452);
-  color: #e8e8ea;
+  background: none;
 }
 .row-icon.glyph.skill {
   background: linear-gradient(135deg, #f0a866, #c46a2d);
