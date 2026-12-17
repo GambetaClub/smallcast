@@ -436,7 +436,7 @@ export function Palette({
       .then((scored) => {
         if (cancelled) return;
         const next = new Map<string, number>();
-        for (const s of scored) next.set(s.key, s.score);
+        for (const s of scored) if (s.has_history) next.set(s.key, s.score);
         setScoreMap(next);
       })
       .catch(() => {});
@@ -466,12 +466,9 @@ export function Palette({
       const useScores = recommenderEnabled && scoreMap.size > 0;
       ranked.sort((a, b) => {
         if (useScores) {
-          const sa = scoreMap.get(recommenderKey(a)) ?? 0;
-          const sb = scoreMap.get(recommenderKey(b)) ?? 0;
-          // Treat tiny score differences as ties so legacy signals act
-          // as a tiebreaker — keeps cold-start palettes (no usage
-          // history) feeling identical to the pre-recommender build.
-          if (Math.abs(sa - sb) > 0.005) return sb - sa;
+          const sa = scoreMap.get(recommenderKey(a)) ?? -1;
+          const sb = scoreMap.get(recommenderKey(b)) ?? -1;
+          if (sa !== sb) return sb - sa;
         }
         const ra = recents[entryKey(a)] ?? 0;
         const rb = recents[entryKey(b)] ?? 0;
