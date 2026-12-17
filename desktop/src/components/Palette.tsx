@@ -1746,7 +1746,7 @@ function EntryIcon({ entry }: { entry: PaletteEntry }) {
       return <ImageThumb path={entry.path} fallback={entry.name} />;
     }
     return (
-      <div className="row-icon glyph file">
+      <div className="row-icon">
         <FileTypeIcon path={entry.path} size={22} />
       </div>
     );
