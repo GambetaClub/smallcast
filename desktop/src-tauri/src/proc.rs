@@ -10,13 +10,14 @@
 //!
 //! `output_with_timeout` bounds the wait: it spawns the child, drains its
 //! pipes on dedicated reader threads (so the child never blocks on a full
-//! 64K pipe buffer), polls `try_wait`, and kills the child once the deadline
+//! 64K pipe buffer), waits for the exit, and kills the child once the deadline
 //! passes. stdin is always `/dev/null` so a child can never block reading
 //! input that will never come.
 
 use std::io::Read;
-use std::process::{Command, Output, Stdio};
-use std::time::{Duration, Instant};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
 
 /// Run `cmd`, capturing stdout + stderr, killing the child if it runs past
 /// `timeout`. Returns the real `Output` on a clean exit (any status), or an
@@ -47,40 +48,37 @@ pub fn output_with_timeout(mut cmd: Command, timeout: Duration) -> Result<Output
         buf
     });
 
-    let start = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                let stdout = out_reader.join().unwrap_or_default();
-                let stderr = err_reader.join().unwrap_or_default();
-                return Ok(Output {
-                    status,
-                    stdout,
-                    stderr,
-                });
-            }
-            Ok(None) => {
-                if start.elapsed() >= timeout {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    let _ = out_reader.join();
-                    let _ = err_reader.join();
-                    return Err(format!(
-                        "timed out after {}s",
-                        timeout.as_secs().max(1)
-                    ));
-                }
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = out_reader.join();
-                let _ = err_reader.join();
-                return Err(format!("wait failed: {e}"));
-            }
+    let status = match exited(&child).recv_timeout(timeout) {
+        Ok(()) => child.wait(),
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = out_reader.join();
+            let _ = err_reader.join();
+            return Err(format!("timed out after {}s", timeout.as_secs().max(1)));
         }
+    };
+    let stdout = out_reader.join().unwrap_or_default();
+    let stderr = err_reader.join().unwrap_or_default();
+    match status {
+        Ok(status) => Ok(Output { status, stdout, stderr }),
+        Err(e) => Err(format!("wait failed: {e}")),
     }
+}
+
+/// Signals once `child` has exited. WNOWAIT leaves it unreaped, so its pid can't be
+/// reused before the caller's `wait` or `kill`.
+fn exited(child: &Child) -> mpsc::Receiver<()> {
+    let pid = child.id();
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        while unsafe { libc::waitid(libc::P_PID, pid, &mut info, libc::WEXITED | libc::WNOWAIT) } == -1
+            && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted
+        {}
+        let _ = tx.send(());
+    });
+    rx
 }
 
 /// Convenience wrapper for the "just give me stdout, or nothing" callers
@@ -97,6 +95,7 @@ pub fn capture_stdout(cmd: Command, timeout: Duration) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
 
     #[test]
     fn captures_quick_output() {
