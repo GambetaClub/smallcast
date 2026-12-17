@@ -266,7 +266,7 @@ export function Palette({
     };
   }, [kindFilter, onError]);
 
-  // File search runs via the backend on every keystroke (debounced 200ms).
+  // File search runs via the backend on every keystroke; stale replies are dropped.
   // Empty query in file mode falls back to "newest 50" so the user sees
   // something useful immediately. Screenshot mode uses a dedicated query
   // path (uses screenshot_dirs from settings, sorted by mtime).
@@ -280,21 +280,18 @@ export function Palette({
       }
     } else if (kindFilter !== "file") return;
     let cancelled = false;
-    const handle = window.setTimeout(() => {
-      const fetcher = screenshotMode
-        ? api.searchScreenshots(50)
-        : api.searchFiles(parseFileQuery(query));
-      fetcher
-        .then((rows) => {
-          if (cancelled) return;
-          setFileEntries(rows.map((r) => ({ kind: "file" as const, ...r })));
-          setFileEntriesFor(query);
-        })
-        .catch((e) => onError(String(e)));
-    }, 200);
+    const fetcher = screenshotMode
+      ? api.searchScreenshots(50)
+      : api.searchFiles(parseFileQuery(query));
+    fetcher
+      .then((rows) => {
+        if (cancelled) return;
+        setFileEntries(rows.map((r) => ({ kind: "file" as const, ...r })));
+        setFileEntriesFor(query);
+      })
+      .catch((e) => onError(String(e)));
     return () => {
       cancelled = true;
-      window.clearTimeout(handle);
     };
   }, [query, kindFilter, screenshotMode, onError]);
 
