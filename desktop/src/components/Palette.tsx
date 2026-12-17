@@ -33,6 +33,7 @@ import {
 import type { FileSearchOpts } from "../types";
 import { evaluateMath } from "../calc";
 import { ColorIcon } from "./icons";
+import { afterPaint } from "../paint";
 import { r2, scheduleIdle } from "../utils";
 
 type KindFilter = PaletteEntry["kind"] | null;
@@ -566,11 +567,8 @@ export function Palette({
   const lastInputPaintRef = useRef<number | null>(null);
   useLayoutEffect(() => {
     if (inputStampRef.current == null) return;
-    const start = inputStampRef.current;
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        lastInputPaintRef.current = performance.now() - start;
-      });
+    afterPaint(inputStampRef.current, (ms) => {
+      lastInputPaintRef.current = ms;
     });
   }, [query]);
   useLayoutEffect(() => {
@@ -583,31 +581,28 @@ export function Palette({
     const qLen = deferredQuery.length;
     const resultCount = filtered.length;
     const filterKind = kindFilter;
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        const listMs = performance.now() - start;
-        const inputMs = lastInputPaintRef.current ?? listMs;
-        const text = `in ${inputMs.toFixed(0)} · list ${listMs.toFixed(0)} · ${resultCount}`;
-        // eslint-disable-next-line no-console
-        console.log(`[smallcast perf] ${text}${wasFirst ? " [FIRST]" : ""}`);
-        setPerfText(text);
-        window.setTimeout(() => setPerfText(null), 1200);
-        // Defer the analytics IPC to idle time. invoke() does a synchronous
-        // serialize step that, while small, has no business running on the
-        // keystroke→paint critical path. By the time idle fires we've
-        // already painted; the metric write happens off-screen-time.
-        scheduleIdle(() => {
-          api
-            .analyticsRecord(sessionId, "perf_keystroke", {
-              input_ms: r2(inputMs),
-              list_ms: r2(listMs),
-              result_count: resultCount,
-              q_len: qLen,
-              first_in_session: wasFirst,
-              kind_filter: filterKind,
-            })
-            .catch(() => {});
-        });
+    afterPaint(start, (listMs) => {
+      const inputMs = lastInputPaintRef.current ?? listMs;
+      const text = `in ${inputMs.toFixed(0)} · list ${listMs.toFixed(0)} · ${resultCount}`;
+      // eslint-disable-next-line no-console
+      console.log(`[smallcast perf] ${text}${wasFirst ? " [FIRST]" : ""}`);
+      setPerfText(text);
+      window.setTimeout(() => setPerfText(null), 1200);
+      // Defer the analytics IPC to idle time. invoke() does a synchronous
+      // serialize step that, while small, has no business running on the
+      // keystroke→paint critical path. By the time idle fires we've
+      // already painted; the metric write happens off-screen-time.
+      scheduleIdle(() => {
+        api
+          .analyticsRecord(sessionId, "perf_keystroke", {
+            input_ms: r2(inputMs),
+            list_ms: r2(listMs),
+            result_count: resultCount,
+            q_len: qLen,
+            first_in_session: wasFirst,
+            kind_filter: filterKind,
+          })
+          .catch(() => {});
       });
     });
   }, [filtered, deferredQuery, kindFilter, session.id]);
@@ -636,7 +631,10 @@ export function Palette({
   // focus above isn't enough — without this you'd have to click the input
   // before typing on the second open.
   useEffect(() => {
-    const onFocus = () => inputRef.current?.focus();
+    const onFocus = () => {
+      dismissStampRef.current = null;
+      inputRef.current?.focus();
+    };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, []);
@@ -740,18 +738,15 @@ export function Palette({
     arrowStampRef.current = null;
     arrowDirRef.current = null;
     const sid = session.id;
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        const ms = performance.now() - start;
-        scheduleIdle(() => {
-          api
-            .analyticsRecord(sid, "perf_arrow", {
-              ms: r2(ms),
-              dir,
-              result_count: filtered.length,
-            })
-            .catch(() => {});
-        });
+    afterPaint(start, (ms) => {
+      scheduleIdle(() => {
+        api
+          .analyticsRecord(sid, "perf_arrow", {
+            ms: r2(ms),
+            dir,
+            result_count: filtered.length,
+          })
+          .catch(() => {});
       });
     });
   }, [selected, filtered.length, session.id]);

@@ -3,6 +3,7 @@ import { ask } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Settings } from "./api";
 import type { Update } from "@tauri-apps/plugin-updater";
+import { afterPaint } from "./paint";
 import { r2, scheduleIdle } from "./utils";
 import { Analytics } from "./components/Analytics";
 import { Help } from "./components/Help";
@@ -210,20 +211,17 @@ export default function App() {
         lastDismissAtRef.current != null
           ? showStartedAt - lastDismissAtRef.current
           : null;
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          const paintMs = performance.now() - showStartedAt;
-          scheduleIdle(() => {
-            api
-              .analyticsRecord(sessionId, "perf_open", {
-                via,
-                paint_ms: r2(paintMs),
-                idle_ms_since_last_use: idleMs == null ? null : r2(idleMs),
-                refresh_changed: lastRefreshChangedRef.current,
-                refresh_ms: r2(lastRefreshMsRef.current),
-              })
-              .catch(() => {});
-          });
+      afterPaint(showStartedAt, (paintMs) => {
+        scheduleIdle(() => {
+          api
+            .analyticsRecord(sessionId, "perf_open", {
+              via,
+              paint_ms: r2(paintMs),
+              idle_ms_since_last_use: idleMs == null ? null : r2(idleMs),
+              refresh_changed: lastRefreshChangedRef.current,
+              refresh_ms: r2(lastRefreshMsRef.current),
+            })
+            .catch(() => {});
         });
       });
     },
