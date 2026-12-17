@@ -4,36 +4,50 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
+use std::time::SystemTime;
 
-static MEM_CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
+struct Cached {
+    icns: Option<PathBuf>,
+    modified: Option<SystemTime>,
+    data: Option<String>,
+}
+
+static MEM_CACHE: OnceLock<Mutex<HashMap<String, Cached>>> = OnceLock::new();
 
 pub fn get_app_icon(app_path: &str) -> Option<String> {
     let cache = MEM_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some(hit) = cache.lock().get(app_path) {
-        return hit.clone();
+        if hit.icns.as_deref().and_then(modified) == hit.modified {
+            return hit.data.clone();
+        }
     }
-    let result = generate(app_path);
-    cache.lock().insert(app_path.to_string(), result.clone());
-    result
+    let icns = find_icns(app_path);
+    let modified = icns.as_deref().and_then(modified);
+    let data = icns.as_deref().and_then(|icns| generate(app_path, icns, modified));
+    cache.lock().insert(app_path.to_string(), Cached { icns, modified, data: data.clone() });
+    data
 }
 
-fn generate(app_path: &str) -> Option<String> {
-    let png = ensure_png(app_path)?;
+fn modified(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
+fn generate(app_path: &str, icns: &Path, icns_modified: Option<SystemTime>) -> Option<String> {
+    let png = ensure_png(app_path, icns, icns_modified)?;
     let bytes = std::fs::read(&png).ok()?;
     Some(format!("data:image/png;base64,{}", STANDARD.encode(&bytes)))
 }
 
-fn ensure_png(app_path: &str) -> Option<PathBuf> {
+fn ensure_png(app_path: &str, icns: &Path, icns_modified: Option<SystemTime>) -> Option<PathBuf> {
     let dir = cache_dir()?;
     std::fs::create_dir_all(&dir).ok();
     let cached = dir.join(format!("{}.png", hash_path(app_path)));
-    if cached.exists() {
+    if modified(&cached).is_some_and(|png| icns_modified.is_some_and(|icns| png >= icns)) {
         return Some(cached);
     }
-    let icns = find_icns(app_path)?;
     let mut cmd = Command::new("sips");
     cmd.args(["-s", "format", "png"])
-        .arg(&icns)
+        .arg(icns)
         .arg("--out")
         .arg(&cached)
         .args(["-z", "64", "64"]);
