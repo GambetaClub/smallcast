@@ -1,0 +1,8 @@
+{
+  "warm_open": 50,
+  "arrow": 55,
+  "first_key": 85,
+  "short_query": 120,
+  "mid_query": 105,
+  "long_query": 105
+}
