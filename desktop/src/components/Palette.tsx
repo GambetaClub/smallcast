@@ -1659,7 +1659,7 @@ const Row = memo(function Row({
       onDragStart={(e) => {
         if (!isFile(entry)) return;
         e.preventDefault();
-        startDrag({ item: [entry.path], icon: THUMB_CACHE.get(entry.path) ?? dragIcon(entry.name) });
+        startDrag({ item: [entry.path], icon: dragIcon(entry.name) });
       }}
     >
       <EntryIcon entry={entry} />
@@ -1917,7 +1917,7 @@ const SKILL_BODY_CACHE = new Map<string, string>();
 // only round-trip to Rust once per path; failures stick (no infinite retry).
 const THUMB_CACHE = new Map<string, string | null>();
 
-// The drag plugin requires a PNG preview; non-images get a letter tile like the row fallback.
+// The drag plugin only accepts a PNG data URL, and thumbnails are the raw file (often JPEG, up to 5 MB).
 function dragIcon(name: string): string {
   const c = document.createElement("canvas");
   c.width = c.height = 64;
