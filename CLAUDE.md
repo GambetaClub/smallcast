@@ -26,7 +26,7 @@ There is no JS test runner and no separate lint step — `pnpm build` is the onl
 
 ## Architecture
 
-**One Tauri app, two webviews, one Rust core.** `desktop/src-tauri/src/lib.rs` owns startup: it loads the JSON store into a `RwLock<Store>` managed by Tauri, registers the `⌥ Space` global shortcut, builds the menu-bar tray, and sets `ActivationPolicy::Accessory` so there's no dock icon. The frontend bundle is shared between two windows — `main` (the palette) and `prefs` — distinguished at runtime by `?view=prefs` in the URL; `desktop/src/main.tsx` reads that param and mounts either `App` or `Preferences`.
+**One Tauri app, two webviews, one Rust core.** `desktop/src-tauri/src/lib.rs` owns startup: it loads the JSON store into a `RwLock<Store>` managed by Tauri, registers the `⌘ Space` global shortcut, builds the menu-bar tray, and sets `ActivationPolicy::Accessory` so there's no dock icon. The frontend bundle is shared between two windows — `main` (the palette) and `prefs` — distinguished at runtime by `?view=prefs` in the URL; `desktop/src/main.tsx` reads that param and mounts either `App` or `Preferences`.
 
 **Frontend never touches disk.** Every read/write goes through Tauri commands in `commands.rs`, wrapped on the JS side by `desktop/src/api.ts`. Adding a new command requires three coordinated edits:
 1. Define the `#[tauri::command]` in `commands.rs`.
@@ -48,14 +48,14 @@ If the command touches a window or plugin not already permitted, also add the pe
 
 **Agent detection.** `agents.rs` runs `ps -axo pid,ppid,etime,tty,comm,args`, filters for `claude` (direct binary or `node /.../claude/cli.js`), uses `lsof` for cwd, and climbs the PPID chain to identify the parent terminal app. Pure subprocess work — no proc filesystem assumptions.
 
-**Window auto-hide.** The palette hides on blur (`on_window_event` in `lib.rs`) — that's intentional and what makes `⌥ Space` feel like a launcher. Don't add focus-stealing UI inside the palette window or it will dismiss itself.
+**Window auto-hide.** The palette hides on blur (`on_window_event` in `lib.rs`) — that's intentional and what makes `⌘ Space` feel like a launcher. Don't add focus-stealing UI inside the palette window or it will dismiss itself.
 
 ## Conventions worth knowing
 
 - **`PLAN.md` and `README.md` are authoritative** for product scope and the phased roadmap. `FEATURES_PLANNED.md` is a scratchpad — implementations there may already be shipped or may be stale.
 - **No CSP** (`tauri.conf.json` sets `csp: null`) — this is intentional for the local-only app, not an oversight.
 - **Raycast import quirks** live in `commands.rs::normalize_raycast_url` and `import_from_file` — Raycast's `{argument name="x"}` becomes `{x}`, and `openWith` bundle ids map to the `OpenIn` enum. Tests cover this.
-- **Hotkey is hard-coded** to `⌥ Space` in `hotkey.rs::default_shortcut`. Rebinding UI is on the roadmap, not built.
+- **Hotkey is hard-coded** to `⌘ Space` in `hotkey.rs::default_shortcut`. Rebinding UI is on the roadmap, not built.
 - **Commit messages**: never mention Claude Code as the tool; the model name is fine (per user's global instruction).
 - **Never push to `upstream`** (`davidbroza/davidcast`, someone else's repo). Push only to `origin` (`GambetaClub/smallcast`), always naming the remote: `git push origin <branch>`.
 
@@ -63,7 +63,7 @@ If the command touches a window or plugin not already permitted, also add the pe
 
 The user-facing "Show Help" view (`desktop/src/components/Help.tsx`) is the source of truth for what smallcast can do. **When you add, remove, or rename a feature, update both this list and `Help.tsx` in the same change.** The list below mirrors the groups in the Help view; it exists in CLAUDE.md so future-you can see the full surface without opening the app.
 
-- **Palette basics** — `⌥ Space` toggles the floating launcher (`hotkey.rs`). Hides on blur. Fuzzy search via Fuse.js across every entry kind in one pass (`Palette.tsx`). Typed results rank recently used matches first (by last use; commands count, single clipboard rows don't), then apps and System Settings panes, then files, then the rest (`Palette.tsx::searchBucket`). 1–2 char queries match the start of any word in a name.
+- **Palette basics** — `⌘ Space` toggles the floating launcher (`hotkey.rs`). Hides on blur. Fuzzy search via Fuse.js across every entry kind in one pass (`Palette.tsx`). Typed results rank recently used matches first (by last use; commands count, single clipboard rows don't), then apps and System Settings panes, then files, then the rest (`Palette.tsx::searchBucket`). 1–2 char queries match the start of any word in a name.
 - **Snippets & Quicklinks** — per-workspace, sync-shaped on disk. Built-in commands: `create.snippet`, `create.quicklink`, `search.snippets`, `search.quicklinks`. Inline display can be turned off in Preferences (`show_snippets_inline`, `show_quicklinks_inline` in `Config`); when off, items only surface under the Search filter command. Snippet rows never render the body text in their subtitle (privacy — palette is often visible during screen-sharing); only the keyword surfaces. Snippets carry a `sensitive: bool` flag (default false) — when true the row badges as "🔒 Sensitive" and the edit form starts with the textarea masked behind a Peek/Hide toggle. Run/paste behavior is unchanged either way.
 - **Apps** — installed macOS apps with real icons (`apps.rs`, `icons.rs`).
 - **Agents** — `show.agents` lists running Claude CLI sessions; Enter activates the terminal tab (`agents.rs` + osascript).
