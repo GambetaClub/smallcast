@@ -172,6 +172,11 @@ body[data-view="palette"] {
   padding: 6px 0;
 }
 
+/* WebKit leaks a GPU surface each time a scroller's content crosses its tiling height; a composited child avoids it. */
+.results-rows {
+  will-change: transform;
+}
+
 .results::-webkit-scrollbar {
   width: 8px;
 }

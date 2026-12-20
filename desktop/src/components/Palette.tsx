@@ -1275,17 +1275,19 @@ export function Palette({
             </p>
           </div>
         ) : (
-          filtered.map((entry, i) => (
-            <Row
-              key={entryKey(entry)}
-              entry={entry}
-              selected={i === selected}
-              index={i}
-              onHover={handleHover}
-              onClick={handleClick}
-              onContextMenu={handleContextMenu}
-            />
-          ))
+          <div className="results-rows">
+            {filtered.map((entry, i) => (
+              <Row
+                key={entryKey(entry)}
+                entry={entry}
+                selected={i === selected}
+                index={i}
+                onHover={handleHover}
+                onClick={handleClick}
+                onContextMenu={handleContextMenu}
+              />
+            ))}
+          </div>
         )}
       </div>
 
