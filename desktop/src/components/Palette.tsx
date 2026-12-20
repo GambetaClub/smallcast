@@ -934,10 +934,6 @@ export function Palette({
           }
           window.setTimeout(() => setToast(null), 1100);
           inputRef.current?.focus();
-        } else if (entry.is_image) {
-          await api.copyFileImage(entry.path);
-          setToast("Image copied to clipboard");
-          window.setTimeout(() => setToast(null), 1100);
         } else {
           await api.openFile(entry.path);
         }
@@ -1024,9 +1020,8 @@ export function Palette({
         if (!kindFilter && query.trim()) setKindFilter("file");
         return;
       }
-      // ⌘↵ on a file or skill forces "open in default app" even for
-      // images (whose default action would otherwise copy the bitmap)
-      // and for skills (whose default action is path-copy).
+      // ⌘↵ on a file or skill forces "open in default app", even in
+      // screenshot mode (whose ↵ copies) and for skills (whose ↵ copies the path).
       if (cmd && (isFile(entry) || isSkill(entry))) {
         api
           .openFile(entry.path)

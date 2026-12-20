@@ -83,7 +83,7 @@ Then grant **System Settings → Privacy & Security → Accessibility → smallc
 | `⌘⇧V` | Clipboard history |
 | `esc` | Close (or drop the active filter first) |
 
-On file rows: `⌘↵` force-opens, `⌘C` copies the path, `⌘⇧C` copies the image, `⌘R` reveals in Finder.
+On file rows: `↵` or click opens the file (images in Preview), `⌘↵` force-opens in screenshot mode, `⌘C` copies the path, `⌘⇧C` copies the image, `⌘R` reveals in Finder.
 
 ## Storage
 
