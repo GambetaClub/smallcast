@@ -1,0 +1,477 @@
+namespace rank
+
+priv const MAX_INPUT: u64 = 200
+priv const FUNCTIONS: [str; 15] = [
+    "abs", "ceil", "floor", "round", "sqrt", "log", "log2", "log10", "exp", "sin", "cos", "tan", "min", "max", "pow",
+]
+priv const CONSTANTS: [str; 4] = ["pi", "PI", "e", "E"]
+
+pub struct Calc { pub expr: str, pub result: str, pub raw: f64 }
+
+struct Calculator { text: Vec<u16> = [], next: Vec<u16> = [], code: std.bytes.Bytes = std.bytes.Bytes.new() }
+
+pub fn evaluate(input: str) -> Option<Calc> needs { Libm } {
+    let c = Calculator {}
+    c.run(input)
+}
+
+priv fn is_digit(u: u16) -> bool { u >= '0' && u <= '9' }
+priv fn is_word(u: u16) -> bool { u < 128 && (std.text.is_ascii_alnum(u.to_u8()) || u == '_') }
+priv fn is_blank(u: u16) -> bool { is_space(u.to_u32()) }
+
+priv fn matches(t: [u16], at: u64, want: str) -> bool {
+    if at + want.len() > t.len() { return false }
+    for i in 0..want.len() {
+        let u = t[at + i]
+        if u > 127 || std.text.ascii_lower(u.to_u8()) != want.byte(i) { return false }
+    }
+    true
+}
+
+priv fn skip_blank(t: [u16], from: u64) -> u64 {
+    let at = from
+    while at < t.len() && is_blank(t[at]) { at += 1 }
+    at
+}
+
+priv fn skip_digits(t: [u16], from: u64) -> u64 {
+    let at = from
+    while at < t.len() && is_digit(t[at]) { at += 1 }
+    at
+}
+
+priv fn preamble_end(t: [u16]) -> u64 {
+    for lead in ["what's", "whats", "what is", "calculate", "calc", "="] {
+        if matches(t, 0, lead) {
+            let end = skip_blank(t, lead.len())
+            if end > lead.len() { return end }
+        }
+    }
+    0
+}
+
+priv fn percent_at(t: [u16], at: u64) -> Option<u64> {
+    let end = skip_digits(t, at)
+    if end == at { return .None }
+    if end + 1 < t.len() && t[end] == '.' && is_digit(t[end + 1]) { end = skip_digits(t, end + 1) }
+    if end < t.len() && t[end] == '%' { .Some(end) } else { .None }
+}
+
+priv fn of_end(t: [u16], from: u64) -> Option<u64> {
+    let at = skip_blank(t, from)
+    if matches(t, at, "out") {
+        let of = skip_blank(t, at + 3)
+        if of > at + 3 && matches(t, of, "of") { return .Some(skip_blank(t, of + 2)) }
+    }
+    if matches(t, at, "of") { .Some(skip_blank(t, at + 2)) } else { .None }
+}
+
+priv fn push_ascii(mut out: Vec<u16>, s: str) {
+    let bytes: [u8] = s
+    for b in bytes { out.push(b.to_u16()) }
+}
+
+fn Calculator.advance(mut c: Calculator) {
+    std.mem.swap(mut c.text, mut c.next)
+    c.next.clear()
+}
+
+fn Calculator.rewrite_percent(mut c: Calculator, with_of: bool) {
+    let at: u64 = 0
+    while at < c.text.len() {
+        let end: u64 = 0
+        let resume: u64 = 0
+        if percent_at(c.text, at) is .Some(digits) {
+            end = digits
+            resume = if with_of { of_end(c.text, end + 1) ?? 0 } else { end + 1 }
+        }
+        if resume == 0 {
+            c.next.push(c.text[at])
+            at += 1
+            continue
+        }
+        c.next.push('(')
+        for i in at..end { c.next.push(c.text[i]) }
+        push_ascii(mut c.next, if with_of { "/100)*" } else { "/100)" })
+        at = resume
+    }
+    c.advance()
+}
+
+fn Calculator.rewrite_operators(mut c: Calculator) {
+    let n = c.text.len()
+    for i in 0..n {
+        let u = c.text[i]
+        let times = (u == 'x' || u == 'X' || u == 0xd7) && i > 0 && i + 1 < n
+            && (is_digit(c.text[i - 1]) || is_blank(c.text[i - 1]))
+            && (is_digit(c.text[i + 1]) || is_blank(c.text[i + 1]))
+        if times { c.next.push('*') } else if u == '^' { push_ascii(mut c.next, "**") } else { c.next.push(u) }
+    }
+    c.advance()
+}
+
+fn Calculator.strip_thousands(mut c: Calculator) {
+    let at: u64 = 0
+    while at < c.text.len() {
+        c.next.push(c.text[at])
+        let group = at + 2
+        let end = group + 3
+        if is_digit(c.text[at]) && end <= c.text.len() && c.text[at + 1] == ',' && skip_digits(c.text.view_of()[0..end], group) == end
+            && (end == c.text.len() || !is_word(c.text[end])) {
+            for i in group..end { c.next.push(c.text[i]) }
+            at = end
+        } else {
+            at += 1
+        }
+    }
+    c.advance()
+}
+
+priv fn name_in(names: [str], t: [u16]) -> Option<u64> {
+    for i in 0..names.len() {
+        if names[i].len() == t.len() {
+            let same = true
+            for j in 0..t.len() { if t[j] != names[i].byte(j).to_u16() { same = false } }
+            if same { return .Some(i) }
+        }
+    }
+    .None
+}
+
+priv fn is_expression(t: [u16]) -> bool {
+    let has_value = false
+    let has_operator = false
+    let at: u64 = 0
+    while at < t.len() {
+        let u = t[at]
+        if is_word(u) {
+            let end = at
+            while end < t.len() && is_word(t[end]) { end += 1 }
+            let word = t[at..end]
+            if skip_digits(word, 0) == word.len() || name_in(CONSTANTS, word).is_some() {
+                has_value = true
+            } else if name_in(FUNCTIONS, word) is .Some(f) {
+                has_operator = true
+                if f == 6 || f == 7 { has_value = true }
+            } else {
+                return false
+            }
+            at = end
+            continue
+        }
+        match u {
+            '+' | '-' | '*' | '/' | '(' => { has_operator = true }
+            '.' | ')' | ',' => {}
+            _ => if !is_blank(u) { return false }
+        }
+        at += 1
+    }
+    has_value && has_operator
+}
+
+fn Calculator.run(mut c: Calculator, input: str) -> Option<Calc> needs { Libm } {
+    let s: view str = trim(input)
+    if s.is_empty() || utf16_len(s) > MAX_INPUT { return .None }
+    c.text.clear()
+    c.next.clear()
+    std.utf16.utf8_to_utf16_into(s, mut c.text)
+    for i in preamble_end(c.text)..c.text.len() { c.next.push(c.text[i]) }
+    c.advance()
+    let end = c.text.len()
+    if end > 0 && c.text[end - 1] == '=' {
+        end -= 1
+        while end > 0 && is_blank(c.text[end - 1]) { end -= 1 }
+        c.text.truncate(end)
+    }
+    c.rewrite_percent(true)
+    c.rewrite_percent(false)
+    c.rewrite_operators()
+    c.strip_thousands()
+    if !is_expression(c.text) { return .None }
+    c.code.clear()
+    c.code.push_byte('(')
+    for u in c.text { c.code.push_byte(if is_blank(u) { ' ' } else { u.to_u8() }) }
+    c.code.push_byte(')')
+    let p = Parser { code: c.code, at: 0, constants: [std.f64.PI, std.f64.PI, std.f64.E, std.f64.E] }
+    let value = p.whole() ?? std.f64.NAN
+    if !value.is_finite() { return .None }
+    .Some(Calc { expr: std.utf16.utf16_to_utf8_lossy(c.text), result: format_number(value), raw: value })
+}
+
+priv struct Refused {}
+
+priv struct Parser { code: [u8], at: u64, constants: [f64; 4] }
+
+@derive(Copy)
+priv struct Operand { value: f64, function: Option<u64> = .None, constant: Option<u64> = .None, missing: bool = false }
+
+fn Parser.peek(mut p: Parser) -> u8 fails { Refused } {
+    while p.at < p.code.len() {
+        if p.code[p.at] == ' ' {
+            p.at += 1
+        } else if p.code[p.at] == '/' && p.is('/', 1) {
+            fail Refused {}
+        } else if p.code[p.at] == '/' && p.is('*', 1) {
+            p.at += 2
+            while !(p.is('*', 0) && p.is('/', 1)) {
+                if p.at >= p.code.len() { fail Refused {} }
+                p.at += 1
+            }
+            p.at += 2
+        } else {
+            return p.code[p.at]
+        }
+    }
+    0
+}
+
+fn Parser.is(p: Parser, want: u8, ahead: u64) -> bool { p.at + ahead < p.code.len() && p.code[p.at + ahead] == want }
+
+fn Parser.whole(mut p: Parser) -> f64 needs { Libm } fails { Refused } {
+    let result = p.sequence()?
+    if p.peek()? != 0 || result.function.is_some() { fail Refused {} }
+    result.value
+}
+
+fn Parser.sequence(mut p: Parser) -> Operand needs { Libm } fails { Refused } {
+    let result = p.sum()?
+    while p.peek()? == ',' {
+        p.at += 1
+        result = p.sum()?
+        result.constant = .None
+    }
+    result
+}
+
+fn Parser.sum(mut p: Parser) -> Operand needs { Libm } fails { Refused } {
+    let left = p.product()?
+    while true {
+        let op = p.peek()?
+        if op != '+' && op != '-' { break }
+        if p.is(op, 1) { fail Refused {} }
+        p.at += 1
+        let right = p.product()?
+        left = Operand { value: if op == '+' { left.value + right.value } else { left.value - right.value } }
+    }
+    left
+}
+
+fn Parser.product(mut p: Parser) -> Operand needs { Libm } fails { Refused } {
+    let left = p.power()?
+    while true {
+        let op = p.peek()?
+        if op != '*' && op != '/' { break }
+        p.at += 1
+        let right = p.power()?
+        left = Operand { value: if op == '*' { left.value * right.value } else { left.value / right.value } }
+    }
+    left
+}
+
+fn Parser.power(mut p: Parser) -> Operand needs { Libm } fails { Refused } {
+    let first = p.peek()?
+    let signed = (first == '+' || first == '-') && !p.is(first, 1)
+    let base = p.unary()?
+    if p.peek()? != '*' || !p.is('*', 1) { return base }
+    if signed { fail Refused {} }
+    p.at += 2
+    let exponent = p.power()?
+    Operand { value: js_pow(base.value, exponent.value) }
+}
+
+fn Parser.unary(mut p: Parser) -> Operand needs { Libm } fails { Refused } {
+    let op = p.peek()?
+    if op != '+' && op != '-' { return p.postfix()? }
+    if p.is(op, 1) {
+        p.at += 2
+        let target = p.unary()?
+        return Operand { value: p.step(target, op)? }
+    }
+    p.at += 1
+    let operand = p.unary()?
+    Operand { value: if op == '-' { -operand.value } else { operand.value } }
+}
+
+/// `++` and `--` really do write: the original's constants are parameters of the evaluated function.
+fn Parser.step(mut p: Parser, target: Operand, op: u8) -> f64 fails { Refused } {
+    let .Some(slot) = target.constant else { fail Refused {} }
+    p.constants[slot] = target.value + (if op == '+' { 1.0 } else { -1.0 })
+    p.constants[slot]
+}
+
+fn Parser.postfix(mut p: Parser) -> Operand needs { Libm } fails { Refused } {
+    let operand = p.call()?
+    let op = p.peek()?
+    if (op != '+' && op != '-') || !p.is(op, 1) { return operand }
+    p.at += 2
+    p.step(operand, op)?
+    Operand { value: operand.value }
+}
+
+fn Parser.call(mut p: Parser) -> Operand needs { Libm } fails { Refused } {
+    let callee = p.primary()?
+    while true {
+        let next = p.peek()?
+        if next == '.' {
+            if callee.missing { fail Refused {} }
+            callee = p.member()?
+            continue
+        }
+        if next != '(' { break }
+        p.at += 1
+        let args: [f64; 2] = [std.f64.NAN, std.f64.NAN]
+        let least = std.f64.INFINITY
+        let most = std.f64.NEG_INFINITY
+        let count: u64 = 0
+        while p.peek()? != ')' {
+            let value = p.sum()?.value
+            if count < 2 { args[count] = value }
+            least = std.f64.minimum(least, value)
+            most = std.f64.maximum(most, value)
+            count += 1
+            if p.peek()? == ',' { p.at += 1 } else if p.peek()? != ')' { fail Refused {} }
+        }
+        p.at += 1
+        let .Some(function) = callee.function else { fail Refused {} }
+        callee = Operand { value: match function {
+            12 => least,
+            13 => most,
+            14 => js_pow(args[0], args[1]),
+            _ => apply(function, args[0]),
+        } }
+    }
+    callee
+}
+
+// No name the calculator accepts is a property of a number or a function, so the original reads undefined.
+fn Parser.member(mut p: Parser) -> Operand fails { Refused } {
+    p.at += 1
+    if !std.text.is_ascii_alpha(p.peek()?) { fail Refused {} }
+    while p.at < p.code.len() && std.text.is_ascii_alnum(p.code[p.at]) { p.at += 1 }
+    Operand { value: std.f64.NAN, missing: true }
+}
+
+fn Parser.primary(mut p: Parser) -> Operand needs { Libm } fails { Refused } {
+    let c = p.peek()?
+    if c == '(' {
+        p.at += 1
+        let inner = p.sequence()?
+        if p.peek()? != ')' { fail Refused {} }
+        p.at += 1
+        return inner
+    }
+    let from = p.at
+    if c == '.' || std.text.is_ascii_digit(c) { return Operand { value: p.number()? } }
+    while p.at < p.code.len() && std.text.is_ascii_alnum(p.code[p.at]) { p.at += 1 }
+    let word = p.code[from..p.at]
+    for i in 0..CONSTANTS.len() {
+        if spells(word, CONSTANTS[i]) { return Operand { value: p.constants[i], constant: .Some(i) } }
+    }
+    for i in 0..FUNCTIONS.len() {
+        if spells(word, FUNCTIONS[i]) { return Operand { value: std.f64.NAN, function: .Some(i) } }
+    }
+    fail Refused {}
+}
+
+priv fn spells(word: [u8], name: str) -> bool {
+    let bytes: [u8] = name
+    word == bytes
+}
+
+fn Parser.digits(mut p: Parser) -> u64 {
+    let from = p.at
+    while p.at < p.code.len() && std.text.is_ascii_digit(p.code[p.at]) { p.at += 1 }
+    p.at - from
+}
+
+fn Parser.number(mut p: Parser) -> f64 fails { Refused } {
+    let from = p.at
+    let leading_zero = p.is('0', 0)
+    let whole = p.digits()
+    if leading_zero && whole > 1 { fail Refused {} }
+    if p.is('.', 0) {
+        p.at += 1
+        if p.digits() + whole == 0 { fail Refused {} }
+        if p.is('e', 0) || p.is('E', 0) {
+            p.at += 1
+            if p.is('+', 0) || p.is('-', 0) { p.at += 1 }
+            if p.digits() == 0 { fail Refused {} }
+        }
+    }
+    if p.at < p.code.len() && std.text.is_ascii_alnum(p.code[p.at]) { fail Refused {} }
+    std.num.parse_f64_bytes(p.code[from..p.at]) catch { std.Malformed { .. } => fail Refused {} }
+}
+
+priv fn apply(function: u64, x: f64) -> f64 needs { Libm } {
+    match function {
+        0 => x.abs(),
+        1 => x.ceil(),
+        2 => x.floor(),
+        3 => std.f64.copysign(if x - x.floor() >= 0.5 { x.ceil() } else { x.floor() }, x),
+        4 => x.sqrt(),
+        5 => Libm.ln(x),
+        6 => Libm.log2(x),
+        7 => Libm.log10(x),
+        8 => Libm.exp(x),
+        9 => Libm.sin(x),
+        10 => Libm.cos(x),
+        _ => Libm.tan(x),
+    }
+}
+
+priv fn pow10(n: u64) -> u64 {
+    let p: u64 = 1
+    for _ in 0..n { p *= 10 }
+    p
+}
+
+// Repeats the original's toPrecision(10) and /\.?0+$/, which also eats zeros of a whole number or an exponent.
+priv fn format_number(n: f64) -> str {
+    let size = n.abs()
+    let digits: u64 = 0
+    let shift: i64 = 0
+    if size.floor() == size && size < 1e15 {
+        digits = size.to_u64()
+    } else {
+        let sci = std.text.fmt_f64_sci(size, 9)
+        let e = sci.find("e") ?? 0
+        for i in 0..e { if sci.byte(i) != '.' { digits = digits * 10 + (sci.byte(i) - '0').to_u64() } }
+        let exponent: i64 = 0
+        for i in e + 2..sci.len() { exponent = exponent * 10 + (sci.byte(i) - '0').to_i64() }
+        if sci.byte(e + 1) == '-' { exponent = -exponent }
+        if exponent < -6 || exponent > 9 { while exponent % 10 == 0 { exponent = exponent / 10 } }
+        if exponent == 9 && size < 1e10 {
+            while digits % 10 == 0 { digits = digits / 10 }
+        } else {
+            shift = exponent - 9
+        }
+    }
+    let places = 0u64
+    if shift < 0 { places = (-shift).to_u64() }
+    if places > 21 {
+        digits = 0
+        places = 0
+    } else if places > 10 {
+        let cut = pow10(places - 10)
+        digits = (digits + cut / 2) / cut
+        places = 10
+    }
+    while places > 0 && digits % 10 == 0 {
+        digits = digits / 10
+        places -= 1
+    }
+    let whole = "${digits / pow10(places)}"
+    if shift > 0 { whole.push(std.text.repeat("0", shift.to_u64())) }
+    let out = if std.f64.copysign(1.0, n) < 0.0 { "-" } else { "" }
+    for i in 0..whole.len() {
+        if i > 0 && (whole.len() - i) % 3 == 0 { out.push(",") }
+        out.push(whole[i..i + 1])
+    }
+    if places > 0 {
+        out.push(".")
+        let fraction = digits % pow10(places)
+        out.push(std.text.repeat("0", places - std.text.decimal_len(fraction)))
+        std.text.push_u64(mut out, fraction)
+    }
+    out
+}

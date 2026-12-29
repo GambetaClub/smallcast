@@ -1,0 +1,111 @@
+namespace migrate
+
+priv struct Unreadable { why: str }
+
+priv struct Web { recents: Option<Vec<Recent>>, zoom: Option<str> }
+
+priv fn web_values(mut c: Copy, home: str, scratch: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let root = std.path.join(home, "Library/WebKit/com.smallcast.app/WebsiteData")
+    let paths: Vec<str> = []
+    find_databases(root, mut paths)
+    if paths.is_empty() { problem(mut c, root, "no localStorage database, so no recent items and no zoom") }
+    let best: Option<Web> = .None
+    for path in paths {
+        try {
+            snapshot(path, scratch)?
+            let found = read_web(mut c, path, std.path.join(scratch, "copy.sqlite3"))?
+            if best is .None || newest(found) > (if best is .Some(b) { newest(b) } else { 0 }) { best = .Some(move found) }
+        } catch {
+            Unreadable { why } => problem(mut c, path, why),
+            _ => ?,
+        }
+        std.sys.Fs.remove_tree(scratch)?
+    }
+    let .Some(web) = best else { return }
+    if web.recents is .Some(r) { write_new(std.path.join(c.data, "recents.json"), std.bytes.of_str(std.json.encode(r)))? }
+    if web.zoom is .Some(z) { write_new(std.path.join(c.data, "zoom.json"), std.bytes.of_str(z))? }
+}
+
+// There is one per origin, and a development build has its own origin.
+priv fn find_databases(dir: str, mut paths: Vec<str>) needs { std.sys.Fs } {
+    let entries = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => { return } }
+    for entry in entries {
+        let path = std.path.join(dir, entry.name)
+        if entry.kind is .Dir {
+            find_databases(path, mut paths)
+        } else if entry.name == "localstorage.sqlite3" {
+            paths.push(path)
+        }
+    }
+}
+
+priv fn newest(w: Web) -> u64 {
+    if w.recents is .Some(r) && !r.is_empty() { r[0].at_ms } else { 0 }
+}
+
+/// The old app may write between two reads, so a copy counts only when a second read finds the same bytes.
+priv fn snapshot(path: str, scratch: str) needs { std.sys.Fs } fails { std.sys.IoError, Unreadable } {
+    for _ in 0..20 {
+        let log = read_old("$path-wal")?
+        let main = read_old(path)?
+        if read_old("$path-wal")? == log && read_old(path)? == main {
+            write_new(std.path.join(scratch, "copy.sqlite3"), main)?
+            write_new(std.path.join(scratch, "copy.sqlite3-wal"), log)?
+            return
+        }
+    }
+    fail Unreadable { why: "kept changing while it was read" }
+}
+
+priv fn read_old(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Unreadable } {
+    try { std.sys.Fs.read(path)? } catch {
+        std.sys.IoError { kind: .NotFound, .. } => [],
+        std.sys.IoError { kind, .. } => fail Unreadable { why: "cannot be read: $kind" }
+    }
+}
+
+priv fn read_web(mut c: Copy, path: str, copy: str) -> Web needs { std.sys.Fs } fails { Unreadable } {
+    let rows = try {
+        let db = bsqlite.Database.open(copy)?
+        defer db.close()
+        db.query("SELECT key = 'ui-zoom', value FROM ItemTable WHERE key IN ('smallcast.recents', 'ui-zoom')")?
+    } catch { e => fail Unreadable { why: bsqlite.error_text(e) } }
+    let web = Web { recents: .None, zoom: .None }
+    for i in 0..rows.len() {
+        let .Some(row) = rows.get(i) else { continue }
+        try {
+            let .Blob(bytes) = row.vals[1] else { fail Unreadable { why: "a value is not a blob" } }
+            let text = utf16_text(bytes)?
+            if row.vals[0] is .Int(n) && n == 1 {
+                web.zoom = .Some(zoom_of(text)?)
+            } else {
+                web.recents = .Some(recents_of(text)?)
+            }
+        } catch { Unreadable { why } => problem(mut c, path, why) }
+    }
+    web
+}
+
+priv fn utf16_text(bytes: [u8]) -> str fails { Unreadable } {
+    if bytes.len() % 2 != 0 { fail Unreadable { why: "a value is not UTF-16" } }
+    let units = [bytes[2 * i].to_u16() + bytes[2 * i + 1].to_u16() * 256 for i in 0..bytes.len() / 2]
+    try { std.sys.utf16_to_utf8(units)? } catch { e => fail Unreadable { why: "a value is not UTF-16" } }
+}
+
+priv fn zoom_of(text: str) -> str fails { Unreadable } {
+    if (try std.json.Value.parse(text)) is .Ok(v) && v.as_f64() is .Some(n) && n > 0.0 { return text.clone() }
+    fail Unreadable { why: "`ui-zoom` is not a positive number" }
+}
+
+priv fn recents_of(text: str) -> Vec<Recent> fails { Unreadable } {
+    let out: Vec<Recent> = []
+    if (try std.json.Value.parse(text)) is .Ok(.Object { keys, values }) {
+        for i in 0..keys.len() {
+            let .Some(at_ms) = values[i].as_u64() else { fail Unreadable { why: "`smallcast.recents` holds a bad time" } }
+            out.push(Recent { key: keys[i].clone(), at_ms })
+        }
+        out.sort_by { a, b => b.at_ms.cmp(a.at_ms) }
+        return out
+    }
+    fail Unreadable { why: "`smallcast.recents` is not an object" }
+}

@@ -1,0 +1,73 @@
+namespace store
+
+/// When this machine last backed up, and why it could not. The settings are backed up themselves, so in there it would be a change after every backup.
+pub const SYNCED: str = "backup_state.json"
+
+priv struct Synced { last_synced_ms: Option<u64>, last_error: Option<str> }
+
+/// The settings without it, or `.None` when they hold nothing of it. An older version kept it there.
+pub fn settings_only(bytes: [u8]) -> Option<std.bytes.Bytes> {
+    let v = parse(bytes) catch { std.json.Bad { .. } => { return .None } }
+    let .Some(apart) = without_synced(v) else { return .None }
+    .Some(pretty(apart.0))
+}
+
+/// Moves it out of the settings. Damaged settings stay as they are. Call with the lock held.
+pub fn separate_synced(root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(bytes) = bytes_of(config_path(root))? else { return }
+    let v = parse(bytes) catch { std.json.Bad { .. } => { return } }
+    let .Some(apart) = without_synced(v) else { return }
+    if synced_at(root)?.is_none() { save_synced(root, apart.1)? }
+    write(config_path(root), apart.0)?
+}
+
+// The fields stay, as null: the old app writes them too.
+priv fn without_synced(v: std.json.Value) -> Option<(std.json.Value, Synced)> {
+    let .Object { keys, values } = v else { return .None }
+    let synced = Synced { last_synced_ms: .None, last_error: .None }
+    let found = false
+    let whole = std.json.object()
+    for i in 0..keys.len() {
+        if keys[i] == "backup" && values[i] is .Object { keys: names, values: settings } {
+            let backup = std.json.object()
+            for n in 0..names.len() {
+                let is_time = names[n] == "last_synced_ms"
+                if settings[n].is_null() || !(is_time || names[n] == "last_error") {
+                    backup.push(names[n], settings[n])
+                    continue
+                }
+                if is_time { synced.last_synced_ms = settings[n].as_u64() } else { synced.last_error = settings[n].as_str() }
+                backup.push(names[n], .Null)
+                found = true
+            }
+            whole.push(keys[i], backup.finish())
+        } else {
+            whole.push(keys[i], values[i])
+        }
+    }
+    if found { .Some((whole.finish(), synced)) } else { .None }
+}
+
+// A damaged one only loses the time of the last backup.
+priv fn synced_at(root: str) -> Option<Synced> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(bytes) = bytes_of(std.path.join(root, SYNCED))? else { return .None }
+    let v = parse(bytes) catch { std.json.Bad { .. } => { return .None } }
+    .Some(Synced { last_synced_ms: if v.get_view("last_synced_ms") is .Some(n) { n.as_u64() } else { .None }, last_error: member_text(v, "last_error") })
+}
+
+priv fn save_synced(root: str, s: Synced) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let o = std.json.object()
+    o.push("last_synced_ms", if s.last_synced_ms is .Some(n) { std.json.Value.from_u64(n) } else { .Null })
+    o.push("last_error", if s.last_error is .Some(e) { json_text(e) } else { .Null })
+    write(std.path.join(root, SYNCED), o.finish())?
+}
+
+// First what is only here: a crash before the settings are written loses nothing.
+priv fn save_config(root: str, c: Config) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let old = synced_at(root)? ?? Synced { last_synced_ms: .None, last_error: .None }
+    if old.last_synced_ms != c.backup.last_synced_ms || old.last_error != c.backup.last_error {
+        save_synced(root, Synced { last_synced_ms: c.backup.last_synced_ms, last_error: c.backup.last_error.clone() })?
+    }
+    let whole = c.to_json()
+    write(config_path(root), if without_synced(whole) is .Some(apart) { apart.0 } else { whole })?
+}

@@ -1,0 +1,201 @@
+namespace backup
+
+pub struct Status {
+    pub initialized: bool = false,
+    pub remote: Option<str> = Option.None,
+    pub branch: Option<str> = Option.None,
+    /// How many files a sync would commit.
+    pub dirty_count: u64 = 0,
+    pub ahead: u64 = 0,
+    pub behind: u64 = 0,
+    pub last_synced_ms: Option<u64> = Option.None,
+    pub last_error: Option<str> = Option.None,
+}
+
+priv const ANALYTICS: str = "analytics.jsonl"
+priv const NOT_SET_UP: str = "Backup is not initialized — set up a remote in Preferences first."
+
+/// Whether to sync now without being asked. `changed` is only called when everything else says yes.
+pub fn is_due(c: store.BackupConfig, now_ms: u64, changed: () -> bool fails E) -> bool fails E {
+    if !c.enabled || c.remote.trim().is_empty() { return false }
+    if c.last_synced_ms is .Some(last) {
+        // A last sync in the future means the clock was wrong then, not that there is nothing to do until that day.
+        if last <= now_ms && now_ms - last < std.num.max(c.auto_interval_min, 1) * 60_000 { return false }
+    }
+    changed()?
+}
+
+/// Creates the repository, points it at the remote and pushes the first commit. Fails if the remote has the branch already.
+pub fn init(root: str, c: store.BackupConfig) needs { live.Programs, std.sys.Fs } fails { live.Failed, std.sys.IoError } {
+    if c.remote.trim().is_empty() { fail live.Failed { why: "Remote URL is required" } }
+    if is_program(c.remote) { fail live.Failed { why: "Not a remote address: ${c.remote}" } }
+    let branch = full_name(c)?
+    {
+        let held = store.lock(root)?
+        defer std.sys.Fs.close_quiet(move held)
+        if !is_initialized(root)? { create(root, c.branch)? }
+        drop_stale_locks(root)?
+        write_gitignore(root, c)?
+        git(root, ["remote", "remove", "origin"])?
+        done(git(root, ["remote", "add", "origin", c.remote.clone()])?, "git remote add")?
+    }
+    if !said(git(root, ["ls-remote", "origin", branch.clone()])?, "git ls-remote")?.is_empty() {
+        fail live.Failed {
+            why: "Remote already has commits on `${c.branch}`. Either start from an empty repo, or click Force Push to overwrite the remote with your local store.",
+        }
+    }
+    {
+        let held = store.lock(root)?
+        defer std.sys.Fs.close_quiet(move held)
+        commit(root, c, .Some("smallcast: initial backup"))?
+        tidy(root, c, .None)?
+    }
+    done(git(root, ["push", "--set-upstream", "origin", "HEAD:$branch"])?, "git push")?
+}
+
+/// Commits, takes in what other machines pushed, and pushes.
+pub fn sync(root: str, c: store.BackupConfig) needs { live.Programs, std.sys.Fs } fails { live.Failed, std.sys.IoError } {
+    if !is_initialized(root)? { fail live.Failed { why: NOT_SET_UP } }
+    let branch = full_name(c)?
+    take_in(root, c, false)?
+    done(git(root, ["push", "origin", "HEAD:$branch"])?, "git push")?
+}
+
+/// Commits here, then takes in what other machines pushed, even if one of them overwrote the remote.
+pub fn pull(root: str, c: store.BackupConfig) needs { live.Programs, std.sys.Fs } fails { live.Failed, std.sys.IoError } {
+    if !is_initialized(root)? { fail live.Failed { why: NOT_SET_UP } }
+    full_name(c)?
+    take_in(root, c, true)?
+}
+
+/// Makes the remote a copy of this machine. Refused if the remote changed since it was last looked at.
+pub fn force_push(root: str, c: store.BackupConfig) needs { live.Programs, std.sys.Fs } fails { live.Failed, std.sys.IoError } {
+    if !is_initialized(root)? { fail live.Failed { why: NOT_SET_UP } }
+    let branch = full_name(c)?
+    {
+        let held = store.lock(root)?
+        defer std.sys.Fs.close_quiet(move held)
+        commit(root, c, .None)?
+    }
+    // After a setup that stopped at a full remote nothing is known about it yet.
+    if commit_at(root, tracking(c))?.is_none() { fetch(root, c)? }
+    {
+        let held = store.lock(root)?
+        defer std.sys.Fs.close_quiet(move held)
+        tidy(root, c, line_of(root, ["merge-base", tracking(c), "HEAD"])?)?
+    }
+    let known = commit_at(root, tracking(c))? ?? ""
+    done(git(root, ["push", "--force-with-lease=$branch:$known", "origin", "HEAD:$branch"])?, "git push --force-with-lease")?
+}
+
+pub fn status(root: str, c: store.BackupConfig) -> Status
+    needs { live.Programs, std.sys.Fs } fails { live.Failed, std.sys.IoError } {
+    if !is_initialized(root)? { return Status { last_error: c.last_error.clone() } }
+    let changed = {
+        let held = store.lock(root)?
+        defer std.sys.Fs.close_quiet(move held)
+        unsaved(root, c)?
+    }
+    // Prints "<behind>\t<ahead>", and fails before the first fetch.
+    let counts = line_of(root, ["rev-list", "--left-right", "--count", "${tracking(c)}...HEAD"])? ?? "0\t0"
+    let sides = counts.split("\t")
+    Status {
+        initialized: true, remote: line_of(root, ["remote", "get-url", "origin"])?, branch: .Some(c.branch.clone()),
+        dirty_count: changed.lines().len(), behind: std.num.parse_u64(sides[0]) ?? 0, ahead: std.num.parse_u64(sides[1]) ?? 0,
+        last_synced_ms: c.last_synced_ms, last_error: c.last_error.clone(),
+    }
+}
+
+// HEAD, not the folder: a setup killed early leaves the folder without a repository in it.
+priv fn is_initialized(root: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.exists(std.path.join(git_dir(root), "HEAD"))?
+}
+
+// `git` reads `<name>::<anything>` as "run git-remote-<name>", and a leading `-` as an option.
+priv fn is_program(remote: str) -> bool {
+    if remote.starts_with("-") { return true }
+    let at = remote.find("::") catch { NotFound {} => { return false } }
+    for b in std.bytes.of_str(std.text.lower(remote[0..at])) {
+        if !((b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '+' || b == '-' || b == '.') { return false }
+    }
+    true
+}
+
+priv fn full_name(c: store.BackupConfig) -> str needs { live.Programs } fails { live.Failed } {
+    let name = "refs/heads/${c.branch}"
+    if !succeeded(plain_git(["check-ref-format", name.clone()])?) { fail live.Failed { why: "Not a branch name: ${c.branch}" } }
+    name
+}
+
+priv fn tracking(c: store.BackupConfig) -> str { "refs/remotes/origin/${c.branch}" }
+
+priv fn create(root: str, branch: str) needs { live.Programs, std.sys.Fs } fails { live.Failed, std.sys.IoError } {
+    let dir = git_dir(root)
+    if !std.sys.Fs.exists(dir)? { std.sys.Fs.create_dir_mode(dir, 0o700)? }
+    done(plain_git([
+        "init", "--quiet", "--template=", "--object-format=sha1", "--initial-branch=$branch", "--separate-git-dir", dir, root.clone(),
+    ])?, "git init")?
+}
+
+priv fn write_gitignore(root: str, c: store.BackupConfig) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let text = "# Managed by smallcast — do not edit.\n.backup-git/\n${ignored()}apps_cache.json\nicons/\n*.tmp\n"
+    if !c.include_analytics { text.push("$ANALYTICS\n") }
+    let path = std.path.join(root, ".gitignore")
+    if ((try std.sys.Fs.read(path)) is .Ok(old)) && old == std.bytes.of_str(text) { return }
+    store.replace(path, std.bytes.of_str(text))?
+}
+
+// Git goes on looking at a file that was committed before it was ignored, so what stays here is left out by name.
+priv fn backed_up(c: store.BackupConfig) -> Vec<str> {
+    let args: Vec<str> = ["--", "."]
+    for p in PRIVATE { args.push(":(exclude)$p") }
+    if !c.include_analytics { args.push(":(exclude)$ANALYTICS") }
+    args
+}
+
+// Call with the store's lock held. What a commit would take, a line for each file.
+priv fn unsaved(root: str, c: store.BackupConfig) -> str needs { live.Programs } fails { live.Failed } {
+    let args: Vec<str> = ["status", "--porcelain", "--untracked-files=normal"]
+    args.append_move(backed_up(c))
+    said(git(root, args)?, "git status")?
+}
+
+// Call with the store's lock held. With `first`, there is a commit even if nothing changed.
+priv fn commit(root: str, c: store.BackupConfig, first: Option<str>)
+    needs { live.Programs, std.sys.Fs } fails { live.Failed, std.sys.IoError } {
+    for unfinished in ["rebase-merge", "rebase-apply", "MERGE_HEAD"] {
+        if std.sys.Fs.exists(std.path.join(git_dir(root), unfinished))? {
+            fail live.Failed { why: "A merge or rebase is unfinished — finish or abort it with `git` in ${git_dir(root)}." }
+        }
+    }
+    drop_stale_locks(root)?
+    separate(root, c)?
+    write_gitignore(root, c)?
+    done(git(root, ["add", "--all", "."])?, "git add")?
+    done(git(root, untracking())?, "git rm")?
+    if !c.include_analytics { done(git(root, ["reset", "--quiet", "--", ANALYTICS])?, "git reset")? }
+    if first.is_none() && succeeded(git(root, ["diff", "--cached", "--quiet", "--no-ext-diff"])?) { return }
+    let now = std.time.format_rfc3339(std.sys.Clock.wall())
+    let message = if first is .Some(text) { text.clone() } else { "smallcast: backup ${now[0..10]} ${now[11..16]}" }
+    done(git(root, ["commit", "--quiet", "--allow-empty", "-m", message])?, "git commit")?
+}
+
+priv fn fetch(root: str, c: store.BackupConfig) needs { live.Programs } fails { live.Failed } {
+    // With the `*` a remote that lacks the branch is not an error, and `--prune` then forgets what it had.
+    let spec = "+refs/heads/${c.branch}*:${tracking(c)}*"
+    done(git(root, ["fetch", "--quiet", "--no-tags", "--prune", "origin", spec])?, "git fetch")?
+}
+
+priv fn take_in(root: str, c: store.BackupConfig, overwritten_too: bool)
+    needs { live.Programs, std.sys.Fs } fails { live.Failed, std.sys.IoError } {
+    {
+        let held = store.lock(root)?
+        defer std.sys.Fs.close_quiet(move held)
+        commit(root, c, .None)?
+    }
+    fetch(root, c)?
+    let held = store.lock(root)?
+    defer std.sys.Fs.close_quiet(move held)
+    commit(root, c, .None)?
+    rebase(root, c, overwritten_too)?
+}

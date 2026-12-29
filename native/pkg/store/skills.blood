@@ -1,0 +1,118 @@
+namespace store
+
+pub struct Skill {
+    pub id: str,
+    pub name: str,
+    pub description: str,
+    pub path: str,
+    pub source: str,
+    pub size: u64,
+    /// Unix milliseconds.
+    pub modified_at: u64,
+}
+
+priv const MAX_BODY_CHARS: u64 = 200_000
+
+pub fn list_skills(home: str) -> Vec<Skill> needs { std.sys.Fs } {
+    let found = skills_in(std.path.join(home, ".claude/skills"), "user")
+    let cache = std.path.join(home, ".claude/plugins/cache")
+    for market in children(cache) {
+        for plugin in children(market.0) {
+            for version in children(plugin.0) {
+                found.append_move(skills_in(std.path.join(version.0, "skills"), plugin.1))
+            }
+        }
+    }
+    found.sort_by { a, b =>
+        (a.source != "user").cmp(b.source != "user").then(std.text.lower(a.name).cmp(std.text.lower(b.name)))
+    }
+    let seen = Set.new<str>()
+    let out: Vec<Skill> = []
+    for s in move found {
+        if seen.insert(std.sys.Fs.resolve(s.path) ?? s.path.clone()) { out.push(s) }
+    }
+    out
+}
+
+pub fn skill_body(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let body = strip_frontmatter(std.sys.Fs.read_text(path)?)
+    let n = 0u64
+    for (at, _) in std.text.char_indices(body) {
+        if n == MAX_BODY_CHARS { return body[0..at].clone() }
+        n += 1
+    }
+    body
+}
+
+priv fn children(dir: str) -> Vec<(str, str)> needs { std.sys.Fs } {
+    [(std.path.join(dir, e.name), e.name.clone()) for e in std.sys.Fs.list(dir) ?? []]
+}
+
+priv fn skills_in(dir: str, source: str) -> Vec<Skill> needs { std.sys.Fs } {
+    let out: Vec<Skill> = []
+    for child in children(dir) {
+        let path = std.path.join(child.0, "SKILL.md")
+        let .Ok(st) = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) else { continue }
+        if !(st.kind is .File) { continue }
+        let text: Option<str> = try std.sys.Fs.read_text(path)
+        let .Some(content) = text else { continue }
+        let front = parse_frontmatter(content)
+        out.push(Skill {
+            id: "$source:${child.1}", name: front.name ?? child.1.clone(), description: front.description ?? "",
+            path, source: source.clone(), size: st.len, modified_at: std.num.max(0i64, st.modified.ns / 1_000_000).to_u64(),
+        })
+    }
+    out
+}
+
+priv struct Front { name: Option<str>, description: Option<str> }
+
+priv fn parse_frontmatter(content: str) -> Front {
+    let front = Front { name: .None, description: .None }
+    let lines = content.lines()
+    if lines.is_empty() || trim(lines[0]) != "---" { return front }
+    let key = ""
+    let value = ""
+    for i in 1..lines.len() {
+        let line = trim_end(lines[i])
+        if trim(line) == "---" { break }
+        if !key.is_empty() && (lines[i].starts_with(" ") || lines[i].starts_with("\t")) {
+            if !value.is_empty() { value.push(" ") }
+            value.push(trim(line))
+        } else if line.starts_with("name:") {
+            key = "name"
+            value = unquote(trim(line[5..line.len()])).to_owned()
+        } else if line.starts_with("description:") {
+            key = "description"
+            value = unquote(trim(line[12..line.len()])).to_owned()
+        } else {
+            key = ""
+            continue
+        }
+        let v = trim(value).to_owned()
+        if v.is_empty() { continue }
+        if key == "name" { front.name = .Some(v) } else { front.description = .Some(v) }
+    }
+    front
+}
+
+priv fn unquote(s: str) -> view str {
+    if s.len() >= 2 && ((s.starts_with("\"") && s.ends_with("\"")) || (s.starts_with("'") && s.ends_with("'"))) {
+        return s[1..s.len() - 1]
+    }
+    s[0..s.len()]
+}
+
+priv fn strip_frontmatter(content: str) -> str {
+    let start = 0u64
+    while content[start..content.len()].starts_with("\u{feff}") { start += 3 }
+    if !content[start..content.len()].starts_with("---") { return content.clone() }
+    let at = 1 + (content.find_from("\n", start) catch { NotFound {} => { return content.clone() } })
+    while at < content.len() {
+        let end = content.find_from("\n", at) ?? content.len()
+        let next = std.num.min(end + 1, content.len())
+        if trim(content[at..end]) == "---" { return trim_start(content[next..content.len()]).to_owned() }
+        at = next
+    }
+    content.clone()
+}

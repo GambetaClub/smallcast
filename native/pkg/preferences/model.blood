@@ -1,0 +1,31 @@
+namespace preferences
+
+priv const ENOUGH_EVENTS: u64 = 20
+priv const TOP: u64 = 10
+
+pub struct ModelStatus {
+    pub trained: bool,
+    pub trained_at_ms: u64,
+    pub train_examples: u64,
+    pub item_count: u64,
+    pub weights: Vec<f32>,
+    pub top: Vec<TopItem>,
+}
+
+pub struct TopItem { pub key: str, pub score: f32, pub exec_count: u32 }
+
+pub fn ModelStatus.of(m: rank.Model, now_ms: u64) -> ModelStatus needs { rank.Libm } {
+    let scores = m.scores(now_ms)
+    let top: Vec<TopItem> = []
+    m.items.for_each { key, s =>
+        // An older version also learned kinds that no list has any more.
+        if (try std.json.decode<rank.Kind>("\"${s.kind}\"")).is_err() { return }
+        if scores.get_view(key) is .Some(score) { top.push(TopItem { key: key.clone(), score: score.to_owned(), exec_count: s.exec_count }) }
+    }
+    top.sort_by { a, b => if a.score > b.score { .Less } else if a.score < b.score { .Greater } else { .Equal } }
+    top.truncate(TOP)
+    ModelStatus {
+        trained: m.train_examples >= ENOUGH_EVENTS, trained_at_ms: m.trained_at_ms, train_examples: m.train_examples,
+        item_count: m.items.len(), weights: m.weights.clone(), top,
+    }
+}

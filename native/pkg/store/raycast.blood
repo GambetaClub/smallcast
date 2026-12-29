@@ -1,0 +1,34 @@
+namespace store
+
+priv fn member_text(v: std.json.Value, key: str) -> Option<str> {
+    let .Some(x) = v.get_view(key) else { return .None }
+    x.as_str()
+}
+
+/// Raycast's `{argument name="q" ...}` becomes `{q}`.
+priv fn normalize_url(url: str) -> str {
+    let out: str = ""
+    let at = 0u64
+    loop {
+        let start = url.find_from("{argument", at) catch { NotFound {} => { break } }
+        let end = url.find_from("}", start) catch { NotFound {} => { break } }
+        out.push(url[at..start])
+        let tag: view str = url[start..end]
+        if argument_name(tag) is .Some(name) {
+            out.push("{")
+            out.push(name)
+            out.push("}")
+        } else {
+            out.push(url[start..end + 1])
+        }
+        at = end + 1
+    }
+    out.push(url[at..url.len()])
+    out
+}
+
+priv fn argument_name(tag: str) -> Option<str> {
+    let from = (tag.find("name=\"") catch { NotFound {} => { return .None } }) + 6
+    let to = tag.find_from("\"", from) catch { NotFound {} => { return .None } }
+    .Some(tag[from..to].clone())
+}

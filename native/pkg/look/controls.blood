@@ -1,0 +1,93 @@
+namespace look
+
+@derive(Copy, Eq)
+pub enum ButtonKind { Normal, Primary, Dangerous }
+
+pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, kind: ButtonKind, enabled: bool, c: Colors, move msg: Msg) {
+    let (back, hover, ink, face) = match kind {
+        .Normal => (c.fill_3, c.fill_4, c.ink, ui.FACE_REGULAR)
+        .Primary => (c.accent, ui.Color.over_srgb(c.accent, ui.Color.from_rgb(0x000000, 1.0), 0.08), c.back, ui.FACE_MEDIUM)
+        .Dangerous => (c.fill_3, c.tint(c.danger, 0.12), c.danger, ui.FACE_REGULAR)
+    }
+    let style = ui.Style { font: ui.Font.sized(12.0, face), color: .Some(ink), bg: .Some(back), radius: 6.0, pad: ui.Insets.xy(12.0, 6.0), focus_for: v.scope_id().child(key) }
+    if enabled {
+        let live = v.style(ui.Style { hover_bg: .Some(hover), ..style })
+        v.button_box(key, label, .Hug, .Hug, live, move msg)
+    } else {
+        let _ = move msg
+        plate(mut v, key, label, ui.Style { opacity: 0.5, ..style }, ui.DISABLED)
+    }
+}
+
+pub fn label<Msg>(mut v: ui.View<Msg>, key: str, text: str, c: Colors) {
+    let style = text_style(mut v, 11.0, ui.FACE_REGULAR, c.dim)
+    v.text_box(key, std.text.upper(text), .Hug, .Hug, style)
+}
+
+/// `hint` is the grey text of an empty field and what a screen reader calls it.
+pub fn field<Msg>(mut v: ui.View<Msg>, key: str, hint: str, f: ui.TextField, c: Colors, send: |move ui.FieldChange| -> Msg from {}) {
+    let style = v.style(ui.Style {
+        font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(if f.value.is_empty() { c.dim } else { c.ink }), caret_ink: .Some(c.caret),
+        bg: .Some(c.fill_1), hover_bg: .Some(c.fill_1), pressed_bg: .Some(c.fill_2),
+        radius: 6.0, border_w: 1.0, border: .Some(c.line), hover_border: .Some(c.line), pressed_border: .Some(c.accent),
+        pad: ui.Insets.xy(11.0, 9.0),
+    })
+    v.text_field(key, hint, f, ui.FieldSpec { h: .Fixed(34.0), style }) { move change => send(move change) }
+}
+
+priv fn row_text<Msg>(mut v: ui.View<Msg>, title: str, detail: str, c: Colors) {
+    let name = text_style(mut v, 14.0, ui.FACE_REGULAR, c.ink)
+    let small = text_style(mut v, 12.0, ui.FACE_REGULAR, c.dim)
+    v.col("words", ui.Box { gap: 2.0 }) { mut v =>
+        v.text("title", title, name)
+        if !detail.is_empty() { v.text("detail", detail, small) }
+    }
+}
+
+@inline
+pub fn row<Msg>(mut v: ui.View<Msg>, key: str, title: str, detail: str, c: Colors, control: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { gap: 12.0, align: .Center, pad: ui.Insets.xy(0.0, 12.0) }) { mut v =>
+        row_text(mut v, title, detail, c)
+        control(mut v)
+    }
+}
+
+pub fn switch_row<Msg>(mut v: ui.View<Msg>, key: str, title: str, detail: str, on: bool, c: Colors, move msg: Msg) {
+    v.stack(key, ui.Box {}) { mut v =>
+        let owner = v.scope_id().child("switch")
+        // Size zero paints nothing and still names the switch for a screen reader.
+        let unseen = v.style(ui.Style { font: ui.Font.sized(0.0, ui.FACE_REGULAR), bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
+        v.button_box("switch", title, .Fill, .Fill, unseen, move msg)
+        v.describe_switch(on)
+        row(mut v, "row", title, detail, c) { mut v =>
+            let track = v.style(ui.Style {
+                corners: .Capsule, bg: .Some(if on { c.accent } else { c.line_strong }), focus_for: owner,
+                pad: ui.Insets { left: if on { 18.0 } else { 2.0 }, top: 2.0, right: 0.0, bottom: 0.0 },
+            })
+            let thumb = v.style(ui.Style { corners: .Circle, bg: .Some(ui.Color.from_rgb(0xffffff, 1.0)) })
+            v.col("track", ui.Box { w: .Fixed(38.0), h: .Fixed(22.0), style: track }) { mut v =>
+                v.rect("thumb", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), style: thumb })
+            }
+        }
+    }
+}
+
+pub fn choice<Msg>(mut v: ui.View<Msg>, key: str, labels: [str], chosen: u64, c: Colors, pick: |u64| -> Msg from {}) {
+    let back = v.style(ui.Style { bg: .Some(c.fill_2), radius: 6.0 })
+    v.row(key, ui.Box { w: .Hug, style: back, pad: ui.Insets.all(2.0) }) { mut v =>
+        for i in 0..labels.len() {
+            let style = v.style(ui.Style {
+                font: ui.Font.sized(12.0, ui.FACE_REGULAR), radius: 4.0, pad: ui.Insets.xy(10.0, 3.0),
+                color: .Some(if i == chosen { c.ink } else { c.dim }), bg: .Some(if i == chosen { c.fill_4 } else { ui.Color.clear() }), focus_for: v.scope_id().child(labels[i]),
+            })
+            v.button_box(labels[i], labels[i], .Hug, .Hug, style, pick(i))
+            v.describe(if i == chosen { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+            if i > 0 { for back in [ui.KeyIn.Left, ui.KeyIn.Up] { v.on_key(back, ui.Mods {}, pick(i - 1)) } }
+            if i + 1 < labels.len() { for on in [ui.KeyIn.Right, ui.KeyIn.Down] { v.on_key(on, ui.Mods {}, pick(i + 1)) } }
+        }
+    }
+}
+
+pub fn choice_row<Msg>(mut v: ui.View<Msg>, key: str, title: str, detail: str, labels: [str], chosen: u64, c: Colors, pick: |u64| -> Msg from {}) {
+    row(mut v, key, title, detail, c) { mut v => choice(mut v, "choice", labels, chosen, c) { i => pick(i) } }
+}

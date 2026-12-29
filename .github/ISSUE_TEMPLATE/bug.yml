@@ -1,0 +1,32 @@
+name: Bug
+description: Something does not work
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Do not paste private text from your clipboard, snippets or search log.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it too?
+      placeholder: |
+        1. Press ⌘ Space
+        2. Type ...
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: macOS version and Mac
+      placeholder: macOS 26.6, Apple M5
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: smallcast version
+      description: The command Check for Updates shows it. If you built smallcast yourself, give the output of `git rev-parse --short HEAD`.

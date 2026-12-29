@@ -1,0 +1,359 @@
+namespace preferences
+
+pub enum Input {
+    Open(store.Config),
+    /// The config on disk may have changed, also by a pull of the backup.
+    Reread(store.Config),
+    Close,
+    Flip(Switch),
+    PickTheme(look.Theme),
+    Typed { field: Field, change: ui.FieldChange },
+    Left(Field),
+    Train,
+    ClearModel,
+    Backup(BackupAction),
+    ChooseFiles,
+    OpenRaycast,
+
+    Saved { id: u64, change: Change },
+    LoginRead { id: u64, on: bool },
+    ModelRead { id: u64, status: ModelStatus },
+    ModelCleared,
+    ForcePushConfirmed(bool),
+    BackupDone,
+    BackupRead { id: u64, status: backup.Status },
+    FilesChosen(Vec<str>),
+    Imported(store.Imported),
+    RaycastFound(Option<str>),
+    Failed { request: Request, why: str },
+}
+
+/// The app carries these out in the order given; the answers may come back in any order.
+pub enum Request {
+    /// Answered with `Saved`. Turning recommendations on also trains, before the next request is carried out.
+    Save { id: u64, change: Change },
+    /// Answered with `Saved`.
+    StartAtLogin { id: u64, on: bool },
+    ReadLogin { id: u64 },
+    ReadModel { id: u64 },
+    /// Answered with `ModelRead`.
+    TrainModel { id: u64 },
+    ClearModel,
+    ConfirmForcePush { question: str },
+    Backup(BackupAction),
+    ReadBackup { id: u64 },
+    /// Answered with `FilesChosen`, empty if the user cancels.
+    ChooseFiles { title: str, extension: str },
+    Import { path: str },
+    FindRaycast,
+    OpenApp { path: str },
+    ShowError(str),
+    Close,
+}
+
+@derive(Copy, Eq)
+pub enum Field { ScreenshotDirs, BackupRemote, BackupBranch }
+
+@derive(Copy, Eq)
+pub enum BackupAction { Connect, Sync, Pull, ForcePush }
+
+@derive(Copy, Eq)
+priv enum ModelWork { Idle, Training { id: u64 }, Clearing, Rereading { id: u64 } }
+
+@derive(Copy, Eq)
+priv enum BackupWork { Idle, Asking, Running { action: BackupAction }, Rereading { action: BackupAction, id: u64 } }
+
+priv enum ImportWork { Idle, Choosing, Running { left: Vec<str>, sum: store.Imported } }
+
+priv enum Raycast { Looking, Missing, Found(str) }
+
+/// Lives as long as the app: work that is still running when the screen closes is still running when it opens again.
+pub struct Preferences {
+    pub shade: look.Shade = look.Shade.Dark,
+    /// Set before drawing.
+    pub now_ms: u64 = 0,
+    /// The app takes these after every update.
+    pub requests: Vec<Request> = [],
+    /// Where the app keeps its data, as the user reads it.
+    priv folder: str,
+    priv saved: Settings,
+    priv waiting: Vec<Waiting> = [],
+    priv last_id: u64 = 0,
+    priv dirs_text: ui.TextField = ui.TextField {},
+    priv remote_text: ui.TextField = ui.TextField {},
+    priv branch_text: ui.TextField = ui.TextField {},
+    priv editing: Option<Field> = Option.None,
+    priv model: Option<ModelStatus> = Option.None,
+    priv model_id: u64 = 0,
+    priv model_work: ModelWork = ModelWork.Idle,
+    priv backup: Option<backup.Status> = Option.None,
+    priv backup_id: u64 = 0,
+    priv backup_work: BackupWork = BackupWork.Idle,
+    priv raycast: Raycast = Raycast.Looking,
+    priv import_work: ImportWork = ImportWork.Idle,
+    priv imported: str = "",
+}
+
+pub fn Preferences.new(config: store.Config, folder: str) -> Preferences {
+    Preferences { folder: folder.clone(), saved: Settings { config: config.clone(), login: false } }
+}
+
+pub fn Preferences.update(mut p: Preferences, move input: Input) {
+    let had_model = !(input is .Open(_)) && shown(p).config.enable_recommendations
+    // Escape closes the screen without leaving the field first, and what was typed must not be lost.
+    if p.editing is .Some(field) && input.leaves(field) { p.save_text(field) }
+    match move input {
+        .Open(config) => p.open(move config),
+        .Reread(config) => p.reread(move config),
+        .Close => p.requests.push(.Close),
+        .Flip(switch) => p.change(.Flip { switch, on: !is_on(shown(p), switch) }),
+        .PickTheme(theme) => if theme != look.Theme.from_text(shown(p).config.theme) { p.change(.Theme(theme)) },
+        .Typed { field, change } => p.type_in(field, change),
+        .Left(field) => p.save_text(field),
+        .Train => if p.model_work is .Idle {
+            let id = p.next_id()
+            p.model_work = .Training { id }
+            p.requests.push(.TrainModel { id })
+        },
+        .ClearModel => if p.model_work is .Idle {
+            p.model_work = .Clearing
+            p.requests.push(.ClearModel)
+        },
+        .Backup(action) => p.press_backup(action),
+        .ChooseFiles => if p.import_work is .Idle {
+            p.import_work = .Choosing
+            p.requests.push(.ChooseFiles { title: "Pick Raycast export file(s)", extension: "json" })
+        },
+        .OpenRaycast => if p.raycast is .Found(path) { p.requests.push(.OpenApp { path: path.clone() }) },
+
+        .Saved { id, change } => p.settle(id, change),
+        .LoginRead { id, on } => p.settle(id, .Flip { switch: .Login, on }),
+        .ModelRead { id, status } => {
+            if id > p.model_id {
+                p.model = .Some(status)
+                p.model_id = id
+            }
+            p.end_model_work(id)
+        }
+        .ModelCleared => {
+            let id = p.next_id()
+            p.model_work = .Rereading { id }
+            p.requests.push(.ReadModel { id })
+        }
+        .ForcePushConfirmed(yes) => {
+            p.backup_work = .Idle
+            if yes { p.start_backup(.ForcePush) }
+        }
+        .BackupDone => p.end_backup(),
+        .BackupRead { id, status } => {
+            if id > p.backup_id {
+                p.backup = .Some(status)
+                p.backup_id = id
+            }
+            p.end_backup_work(id)
+        }
+        .FilesChosen(paths) => {
+            p.import_work = .Idle
+            if !paths.is_empty() {
+                p.imported = ""
+                paths.reverse()
+                p.import_next(move paths, store.Imported { snippets: 0, quicklinks: 0, skipped: 0 })
+            }
+        }
+        .Imported(n) => if std.mem.replace(mut p.import_work, .Idle) is .Running { left, sum } {
+            p.import_next(left.clone(), store.Imported {
+                snippets: sum.snippets + n.snippets, quicklinks: sum.quicklinks + n.quicklinks, skipped: sum.skipped + n.skipped,
+            })
+        },
+        .RaycastFound(path) => p.raycast = if path is .Some(at) { .Found(at.clone()) } else { .Missing },
+        .Failed { request, why } => p.fail_request(request, why),
+    }
+    if !had_model && shown(p).config.enable_recommendations {
+        p.model = .None
+        p.model_id = p.last_id
+        let id = p.next_id()
+        p.requests.push(.ReadModel { id })
+    }
+}
+
+priv fn Input.leaves(input: Input, field: Field) -> bool {
+    match input {
+        .Typed { field: now, .. } => now != field,
+        .Close | .Flip(_) | .PickTheme(_) | .Train | .ClearModel | .Backup(_) | .ChooseFiles | .OpenRaycast => true,
+        _ => false,
+    }
+}
+
+priv fn shown(p: Preferences) -> Settings {
+    let s = p.saved.clone()
+    for w in p.waiting { put(mut s, w.change) }
+    s
+}
+
+priv fn Preferences.next_id(mut p: Preferences) -> u64 {
+    p.last_id += 1
+    p.last_id
+}
+
+priv fn Preferences.open(mut p: Preferences, move config: store.Config) {
+    p.editing = .None
+    p.reread(move config)
+    p.raycast = .Looking
+    p.imported = ""
+    p.backup = .None
+    let read = p.next_id()
+    p.requests.push(.ReadBackup { id: read })
+    p.requests.push(.FindRaycast)
+    let id = p.next_id()
+    p.waiting.push(Waiting { id, change: .Flip { switch: .Login, on: shown(p).login } })
+    p.requests.push(.ReadLogin { id })
+}
+
+priv fn Preferences.reread(mut p: Preferences, move config: store.Config) {
+    p.saved.config = config
+    let now = shown(p).config
+    if p.editing != .Some(.ScreenshotDirs) { tidy(mut p.dirs_text, std.text.join(now.screenshot_dirs, ", ")) }
+    if p.editing != .Some(.BackupRemote) { tidy(mut p.remote_text, now.backup.remote) }
+    if p.editing != .Some(.BackupBranch) { tidy(mut p.branch_text, now.backup.branch) }
+}
+
+priv fn tidy(mut f: ui.TextField, text: str) { if f.value != text { f.set(text) } }
+
+priv fn Preferences.type_in(mut p: Preferences, field: Field, change: ui.FieldChange) {
+    let action = match field {
+        .ScreenshotDirs => p.dirs_text.apply_change(change),
+        .BackupRemote => p.remote_text.apply_change(change),
+        .BackupBranch => p.branch_text.apply_change(change),
+    }
+    if action is .Changed { p.editing = .Some(field) }
+}
+
+priv fn Preferences.save_text(mut p: Preferences, field: Field) {
+    p.editing = .None
+    let now = shown(p).config
+    match field {
+        .ScreenshotDirs => {
+            let dirs = folders(p.dirs_text.value)
+            tidy(mut p.dirs_text, std.text.join(dirs, ", "))
+            if dirs != now.screenshot_dirs { p.change(.ScreenshotDirs(dirs)) }
+        }
+        .BackupRemote => {
+            let remote = rank.trim(p.remote_text.value).to_owned()
+            tidy(mut p.remote_text, remote)
+            if remote != now.backup.remote { p.change(.BackupRemote(remote)) }
+        }
+        .BackupBranch => {
+            let branch = or_main(rank.trim(p.branch_text.value).to_owned())
+            tidy(mut p.branch_text, branch)
+            if branch != now.backup.branch { p.change(.BackupBranch(branch)) }
+        }
+    }
+}
+
+priv fn Preferences.change(mut p: Preferences, move change: Change) {
+    let id = p.next_id()
+    p.waiting.push(Waiting { id, change: change.clone() })
+    p.requests.push(if change is .Flip { switch: .Login, on } { .StartAtLogin { id, on } } else { .Save { id, change } })
+}
+
+priv fn Preferences.settle(mut p: Preferences, id: u64, change: Change) {
+    // Gone already if a newer change of the same setting was answered first.
+    if !p.waiting.any({ w => w.id == id }) { return }
+    p.waiting.retain { w => w.id > id || !same_setting(w.change, change) }
+    put(mut p.saved, change)
+}
+
+priv fn Preferences.end_model_work(mut p: Preferences, id: u64) {
+    let ended = match p.model_work {
+        .Training { id: mine } => mine == id,
+        .Rereading { id: mine } => mine == id,
+        .Idle | .Clearing => false,
+    }
+    if ended { p.model_work = .Idle }
+}
+
+priv fn Preferences.press_backup(mut p: Preferences, action: BackupAction) {
+    if !(p.backup_work is .Idle) { return }
+    if action == .Connect {
+        p.save_text(.BackupRemote)
+        if p.remote_text.value.is_empty() { return }
+    }
+    if action == .ForcePush {
+        p.backup_work = .Asking
+        p.requests.push(.ConfirmForcePush { question: FORCE_PUSH })
+    } else {
+        p.start_backup(action)
+    }
+}
+
+priv fn Preferences.start_backup(mut p: Preferences, action: BackupAction) {
+    p.backup_work = .Running { action }
+    p.requests.push(.Backup(action))
+}
+
+priv fn Preferences.end_backup(mut p: Preferences) {
+    let .Running { action } = p.backup_work else { return }
+    let id = p.next_id()
+    p.backup_work = .Rereading { action, id }
+    p.requests.push(.ReadBackup { id })
+}
+
+priv fn Preferences.end_backup_work(mut p: Preferences, id: u64) {
+    if p.backup_work is .Rereading { id: mine, .. } && mine == id { p.backup_work = .Idle }
+}
+
+/// `left` is in reverse order.
+priv fn Preferences.import_next(mut p: Preferences, move left: Vec<str>, sum: store.Imported) {
+    let .Ok(path) = try left.pop() else {
+        p.imported = import_result(sum)
+        return
+    }
+    p.import_work = .Running { left, sum }
+    p.requests.push(.Import { path })
+}
+
+priv fn Preferences.fail_request(mut p: Preferences, request: Request, why: str) {
+    match request {
+        .Save { id, .. } => {
+            p.waiting.retain { w => w.id != id }
+            p.requests.push(.ShowError(why.clone()))
+        }
+        .StartAtLogin { id, .. } => {
+            p.waiting.retain { w => w.id != id }
+            p.requests.push(.ShowError("Autostart: $why"))
+        }
+        .ReadLogin { id } => p.settle(id, .Flip { switch: .Login, on: false }),
+        .ReadModel { id } | .TrainModel { id } => {
+            p.requests.push(.ShowError(why.clone()))
+            p.end_model_work(id)
+        }
+        .ClearModel => {
+            p.requests.push(.ShowError(why.clone()))
+            p.model_work = .Idle
+        }
+        .ConfirmForcePush { .. } => {
+            p.requests.push(.ShowError(why.clone()))
+            p.backup_work = .Idle
+        }
+        .Backup(_) => {
+            p.requests.push(.ShowError(why.clone()))
+            p.end_backup()
+        }
+        .ReadBackup { id } => {
+            p.requests.push(.ShowError(why.clone()))
+            p.end_backup_work(id)
+        }
+        .ChooseFiles { .. } => {
+            p.requests.push(.ShowError(why.clone()))
+            p.import_work = .Idle
+        }
+        .Import { .. } => {
+            p.requests.push(.ShowError(why.clone()))
+            if std.mem.replace(mut p.import_work, .Idle) is .Running { sum, .. } && sum.snippets + sum.quicklinks > 0 {
+                p.imported = import_result(sum)
+            }
+        }
+        .FindRaycast => p.raycast = .Missing,
+        .OpenApp { .. } | .ShowError(_) | .Close => {},
+    }
+}

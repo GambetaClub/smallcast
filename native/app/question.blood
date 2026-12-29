@@ -1,0 +1,13 @@
+namespace smallcast
+
+pub const ANSWERED: u32 = 0x5007
+
+// Hide the panel first: it floats above the question.
+pub fn ask(host: u64, number: u64, title: str, detail: str, yes: str) needs { NativeSys } {
+    NativeSys.ask(host, ANSWERED.to_u64(), number.to_i64(), std.bytes.of_str(title), std.bytes.of_str(detail), std.bytes.of_str(yes))
+}
+
+pub fn answer_to(ev: ui.engine.HostEvent) -> launcher.Input {
+    let number = ev.a.to_u64()
+    if ev.b == 1 { .Done(number) } else { .Declined(number) }
+}

@@ -1,0 +1,231 @@
+namespace rank
+
+priv const MAX_ROWS: u64 = 80
+priv const MAX_ROWS_EMPTY: u64 = 24
+priv const MAX_FILE_ROWS: u64 = 20
+priv const RECENT_BUCKET: u8 = 0
+priv const OTHER_BUCKET: u8 = 3
+
+priv struct Item {
+    kind: Kind
+    priority: u8
+    bucket: u8
+    name: Span = Span {}
+    keyword: Span = Span {}
+    fields: Span = Span {}
+    collation: u32
+    recent: u64 = 0
+    usage: f32 = -1.0
+    key: str
+    usage_key: str
+}
+
+pub struct Index {
+    priv entries: Vec<Entry>
+    priv items: Vec<Item>
+    priv is_read: bool = false
+    priv units: Vec<u16> = []
+    priv fields: Vec<Field> = []
+    priv distances: Vec<Distances> = []
+}
+
+@derive(Copy, Eq)
+pub enum Row { Calc, File { at: u64 }, Entry { at: u64 } }
+
+pub struct Results {
+    pub rows: Vec<Row> = []
+    pub calc: Option<Calc> = .None
+    priv order: Vec<u32> = []
+    priv scores: Vec<f64> = []
+    priv buckets: Vec<u8> = []
+    priv query: Vec<u16> = []
+    priv sorter: Sorter = Sorter {}
+    priv matcher: Matcher = Matcher {}
+    priv calculator: Calculator = Calculator {}
+}
+
+pub fn Results.new() -> Results { Results {} }
+
+priv fn push_words(mut words: Vec<Span>, units: Vec<u16>, name: Span) -> Span {
+    let first = words.len()
+    let from = name.from
+    for i in name.from..name.to {
+        if is_space(units[i].to_u32()) {
+            if i > from { words.push(Span { from, to: i }) }
+            from = i + 1
+        }
+    }
+    if name.to > from { words.push(Span { from, to: name.to }) }
+    Span { from: first, to: words.len() }
+}
+
+pub fn Index.new(move entries: Vec<Entry>) -> Index {
+    let collation = collation_ranks(entries)
+    let items: Vec<Item> = []
+    for i in 0..entries.len() {
+        let e = entries[i]
+        items.push(Item {
+            kind: e.kind(), priority: e.priority(), bucket: e.bucket(), collation: collation[i], key: e.key(), usage_key: e.usage_key(),
+        })
+    }
+    Index { entries, items }
+}
+
+// Left until something is typed: a clipboard history of 10 MB must not hold up its own list.
+fn Index.read(mut ix: Index) {
+    if ix.is_read { return }
+    ix.is_read = true
+    let lower: Vec<u16> = []
+    let size: u64 = 0
+    for e in ix.entries { size += e.name().len() }
+    ix.units.reserve(size)
+    for i in 0..ix.items.len() {
+        let e = ix.entries[i]
+        let first = ix.fields.len()
+        e.push_fields(mut ix.fields, mut lower, mut ix.units)
+        let fields = Span { from: first, to: ix.fields.len() }
+        ix.items[i].fields = fields
+        // The name of a clipboard entry is its text, which is its one field.
+        ix.items[i].name = if e is .Clipboard { .. } && fields.len() == 1 { ix.fields[first].text } else { push_lower(e.name(), mut lower, mut ix.units) }
+        ix.items[i].keyword = push_lower(e.keyword(), mut lower, mut ix.units)
+    }
+}
+
+pub fn Index.set_recents(mut ix: Index, recents: Recents) {
+    for item in mut ix.items { item.recent = recents.last_used(item.key) }
+}
+
+/// Orders the empty query by `usage`, usually `Model.scores`; an empty map turns that off.
+pub fn Index.set_usage(mut ix: Index, usage: Map<str, f32>) {
+    for item in mut ix.items {
+        let score = usage.get(item.usage_key) ?? -1.0
+        item.usage = if score.is_nan() { -1.0 } else { score }
+    }
+}
+
+fn Index.text(ix: Index, s: Span) -> [u16] { ix.units.view_of()[s.from..s.to] }
+
+fn Index.starts_word(ix: Index, item: Item, query: [u16]) -> bool {
+    starts_with(ix.text(item.name), query) || starts_with(ix.text(item.keyword), query) || has_word(ix.text(item.name), query)
+}
+
+priv fn has_word(text: [u16], query: [u16]) -> bool {
+    for u in query { if is_space(u.to_u32()) { return false } }
+    let at = find_start(text, query[0], 1)
+    while at < text.len() {
+        if is_space(text[at - 1].to_u32()) && starts_with(text[at..text.len()], query) { return true }
+        at = find_start(text, query[0], at + 1)
+    }
+    false
+}
+
+priv fn by_kind_and_name(a: Item, b: Item) -> bool {
+    if a.priority != b.priority { a.priority < b.priority } else { a.collation < b.collation }
+}
+
+priv fn by_recency(a: Item, b: Item) -> bool {
+    if a.recent != b.recent { a.recent > b.recent } else { by_kind_and_name(a, b) }
+}
+
+fn Index.order_empty(ix: Index, filter: Option<Kind>, mut out: Results) {
+    let items = ix.items
+    for i in 0..items.len() { if shows(items[i], filter) { out.order.push(i.to_u32()) } }
+    if filter is .Some(.Clipboard) { return }
+    stable_sort(mut out.order, mut out.sorter, { x, y =>
+        let a = ix.items[x.to_u64()]
+        let b = ix.items[y.to_u64()]
+        if a.usage != b.usage { a.usage > b.usage } else { by_recency(a, b) }
+    })
+}
+
+fn Index.order_short(ix: Index, filter: Option<Kind>, mut out: Results) {
+    for i in 0..ix.items.len() {
+        if shows(ix.items[i], filter) && ix.starts_word(ix.items[i], out.query) { out.order.push(i.to_u32()) }
+    }
+    stable_sort(mut out.order, mut out.sorter, { x, y => by_recency(ix.items[x.to_u64()], ix.items[y.to_u64()]) })
+}
+
+fn Index.order_fuzzy(mut ix: Index, filter: Option<Kind>, mut out: Results) needs { Libm } {
+    out.matcher.search(out.query, ix.units, ix.fields, mut ix.distances)
+    out.scores.clear()
+    for i in 0..ix.items.len() {
+        let score = out.matcher.score(ix.fields, ix.items[i].fields)
+        out.scores.push(score ?? 1.0)
+        if score.is_some() && shows(ix.items[i], filter) { out.order.push(i.to_u32()) }
+    }
+    let scores: [f64] = out.scores
+    stable_sort(mut out.order, mut out.sorter, { x, y =>
+        let a = scores[x.to_u64()]
+        let b = scores[y.to_u64()]
+        if a != b { a < b } else { x < y }
+    })
+    for i in out.order {
+        let item = ix.items[i.to_u64()]
+        let prefix = starts_with(ix.text(item.name), out.query) || starts_with(ix.text(item.keyword), out.query)
+        if prefix { out.scores[i.to_u64()] -= 0.4 }
+        if item.recent != 0 { out.scores[i.to_u64()] -= 0.18 }
+    }
+    let scores: [f64] = out.scores
+    stable_sort(mut out.order, mut out.sorter, { x, y =>
+        let gap = scores[x.to_u64()] - scores[y.to_u64()]
+        if gap.abs() > 0.02 { gap < 0.0 } else { by_kind_and_name(ix.items[x.to_u64()], ix.items[y.to_u64()]) }
+    })
+}
+
+fn Index.group_by_bucket(ix: Index, mut out: Results) {
+    out.buckets.clear()
+    for item in ix.items { out.buckets.push(item.bucket) }
+    for i in out.order {
+        let item = ix.items[i.to_u64()]
+        if item.recent != 0 && ix.starts_word(item, out.query) { out.buckets[i.to_u64()] = RECENT_BUCKET }
+    }
+    let buckets: [u8] = out.buckets
+    stable_sort(mut out.order, mut out.sorter, { x, y =>
+        let a = buckets[x.to_u64()]
+        let b = buckets[y.to_u64()]
+        if a != b { a < b } else { a == RECENT_BUCKET && ix.items[x.to_u64()].recent > ix.items[y.to_u64()].recent }
+    })
+}
+
+priv fn shows(item: Item, filter: Option<Kind>) -> bool {
+    match filter { .Some(kind) => item.kind == kind, .None => true }
+}
+
+/// Fills `out.rows` for one keystroke. `files` counts the caller's file rows for this same query.
+pub fn Index.query(mut ix: Index, text: str, filter: Option<Kind>, files: u64, mut out: Results) needs { Libm } {
+    out.rows.clear()
+    out.calc = .None
+    out.order.clear()
+    if filter.is_none() && trim_start(text).starts_with("/") {
+        for at in 0..files { out.rows.push(.File(at)) }
+        return
+    }
+    let q: view str = trim(text)
+    out.query.clear()
+    lower_into(q, mut out.query)
+    let limit = MAX_ROWS
+    if filter is .Some(.File) {
+        for i in 0..ix.items.len() { if ix.items[i].kind == .File { out.order.push(i.to_u32()) } }
+    } else if q.is_empty() {
+        ix.order_empty(filter, mut out)
+        if !(filter is .Some(.Clipboard)) { limit = MAX_ROWS_EMPTY }
+    } else {
+        ix.read()
+        if utf16_len(q) <= 2 { ix.order_short(filter, mut out) } else { ix.order_fuzzy(filter, mut out) }
+        ix.group_by_bucket(mut out)
+    }
+    out.order.truncate(limit)
+    let file_rows = if filter.is_none() && !q.is_empty() { std.num.min(files, MAX_FILE_ROWS) } else { 0 }
+    if filter.is_none() {
+        out.calc = out.calculator.run(text)
+        if out.calc.is_some() { out.rows.push(.Calc) }
+    }
+    for i in out.order {
+        if file_rows > 0 && out.buckets[i.to_u64()] == OTHER_BUCKET {
+            for at in 0..file_rows { out.rows.push(.File(at)) }
+            file_rows = 0
+        }
+        out.rows.push(.Entry(i.to_u64()))
+    }
+    for at in 0..file_rows { out.rows.push(.File(at)) }
+}

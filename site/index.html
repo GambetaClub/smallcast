@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>smallcast, a keyboard launcher for macOS</title>
+  <meta name="description" content="A keyboard launcher for macOS. Open apps, find files, paste snippets and get back what you copied. Free and open source.">
+  <meta name="theme-color" content="#0c0a0a">
+  <link rel="canonical" href="https://gambetaclub.github.io/smallcast/">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://gambetaclub.github.io/smallcast/">
+  <meta property="og:title" content="smallcast, a keyboard launcher for macOS">
+  <meta property="og:description" content="A keyboard launcher for macOS. Open apps, find files, paste snippets and get back what you copied. Free and open source.">
+  <meta property="og:image" content="https://raw.githubusercontent.com/GambetaClub/smallcast/main/docs/assets/social-preview.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="smallcast. One shortcut for apps, files, snippets and links.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <strong>smallcast</strong>
+    <a href="https://github.com/GambetaClub/smallcast">GitHub</a>
+  </header>
+
+  <main>
+    <div class="hero">
+      <div>
+        <h1>Type a few letters. Press&nbsp;Return.</h1>
+        <p class="promise">smallcast is a keyboard launcher for macOS. Press <span class="chord"><kbd>⌘</kbd> <kbd>Space</kbd></span> in any app to open apps, find files, paste snippets and get back what you copied.</p>
+        <div class="get">
+          <a class="key" href="https://github.com/GambetaClub/smallcast/releases/latest/download/smallcast.dmg">Download for macOS
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5v5a4 4 0 0 1-4 4H4.500M9.500 8.500 4 14l5.500 5.500"/></svg>
+          </a>
+          <p>Free and open source. Apple silicon, macOS 15 or later</p>
+        </div>
+      </div>
+      <img src="pictures/icon.webp" width="512" height="512" alt="The smallcast icon: a glossy red Return key with a cream arrow">
+    </div>
+
+    <div class="panel">
+      <fieldset class="switch">
+        <legend>Theme</legend>
+        <div>
+          <input type="radio" name="theme" id="simple"><label for="simple">Simple</label>
+          <input type="radio" name="theme" id="blood" checked><label for="blood">Blood</label>
+        </div>
+        <p>Simple follows the light or dark look of macOS. Blood is always dark, with red.</p>
+      </fieldset>
+        <img class="blood" src="pictures/all-blood.webp" width="1520" height="1000" fetchpriority="high" alt="The smallcast panel with the results for the word notes: an app, files, a quicklink and snippets, in the Blood theme">
+        <picture class="simple">
+          <source media="(prefers-color-scheme: light)" srcset="pictures/all-light.webp">
+          <img src="pictures/all-dark.webp" width="1520" height="1000" loading="lazy" alt="The smallcast panel with the results for the word notes: an app, files, a quicklink and snippets, in the Simple theme">
+        </picture>
+    </div>
+
+    <section>
+      <h2>One field for all of it</h2>
+      <div class="shown">
+        <div>
+          <div class="crop">
+        <img class="blood" src="pictures/clipboard-blood.webp" width="1520" height="1000" loading="lazy" alt="The clipboard history with the age of each entry, in the Blood theme">
+        <picture class="simple">
+          <source media="(prefers-color-scheme: light)" srcset="pictures/clipboard-light.webp">
+          <img src="pictures/clipboard-dark.webp" width="1520" height="1000" loading="lazy" alt="The clipboard history with the age of each entry, in the Simple theme">
+        </picture>
+          </div>
+          <h3>Clipboard history</h3>
+          <p><span class="chord"><kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>V</kbd></span> lists the last 200 texts you copied. <kbd>↵</kbd> pastes one again.</p>
+        </div>
+        <div>
+          <div class="crop">
+        <img class="blood" src="pictures/files-blood.webp" width="1520" height="1000" loading="lazy" alt="Files found for the word plan, with small pictures of the images, in the Blood theme">
+        <picture class="simple">
+          <source media="(prefers-color-scheme: light)" srcset="pictures/files-light.webp">
+          <img src="pictures/files-dark.webp" width="1520" height="1000" loading="lazy" alt="Files found for the word plan, with small pictures of the images, in the Simple theme">
+        </picture>
+          </div>
+          <h3>Files</h3>
+          <p>Search your home folder, narrow it with <kbd>:png</kbd> or <kbd>:newest</kbd>, and drag a row into any app.</p>
+        </div>
+      </div>
+      <dl>
+        <div><dt>Snippets</dt><dd>Keep text you write often, and paste it at the cursor.</dd></div>
+        <div><dt>Quicklinks</dt><dd>Save an address with a blank in it, such as <kbd>{words}</kbd>. smallcast asks for the word, then opens the page.</dd></div>
+        <div><dt>Screenshots</dt><dd>See the newest first with a preview. <kbd>↵</kbd> copies the picture.</dd></div>
+        <div><dt>Sums</dt><dd>Type <kbd>1280 * 0.75</kbd> and read the answer.</dd></div>
+      </dl>
+    </section>
+
+    <section>
+      <h2>What the rewrite changed</h2>
+      <p>smallcast used to be a <a href="https://github.com/GambetaClub/smallcast-tauri">Tauri app</a>. Then it was rewritten in <a href="https://github.com/anomalyco/blood">Blood</a>.</p>
+      <table role="table">
+        <thead role="rowgroup">
+          <tr role="row"><td role="cell"></td><th role="columnheader" scope="col">Before (Tauri)</th><th role="columnheader" scope="col">After (Blood)</th><th role="columnheader" scope="col">Change</th></tr>
+        </thead>
+        <tbody role="rowgroup">
+          <tr role="row"><th role="rowheader" scope="row">Processor time per key</th><td role="cell">8 to 9 ms</td><td role="cell">0.85 ms</td><td role="cell">about 10 times less</td></tr>
+          <tr role="row"><th role="rowheader" scope="row">Memory while hidden, after use</th><td role="cell">about 423 MB, 4 processes</td><td role="cell">71 to 82 MB, 1 process</td><td role="cell">5 to 6 times less</td></tr>
+          <tr role="row"><th role="rowheader" scope="row">App on disk</th><td role="cell">16.4 MB</td><td role="cell">8.3 MB, updater included</td><td role="cell">about half</td></tr>
+          <tr role="row"><th role="rowheader" scope="row">Typing a letter: the final list is on the screen</th><td role="cell">59 ms</td><td role="cell">27 ms</td><td role="cell">about twice as fast</td></tr>
+          <tr role="row"><th role="rowheader" scope="row">Typing a letter: something changes on the screen</th><td role="cell">27 ms</td><td role="cell">14 ms</td><td role="cell">about twice as fast</td></tr>
+          <tr role="row"><th role="rowheader" scope="row">Opening the panel</th><td role="cell">25 ms</td><td role="cell">28 ms</td><td role="cell">not faster</td></tr>
+        </tbody>
+      </table>
+      <p>The goal was ten times faster, lighter and smaller. Only the processor time got there.</p>
+      <p class="small">Measured on 28 and 29 December 2026 on one Mac: Apple M5, 24 GB, macOS 26.6.2. <a href="https://github.com/GambetaClub/smallcast/blob/main/docs/speed.md">All results, and how they were measured</a>.</p>
+    </section>
+
+    <section>
+      <h2>The first time you open it</h2>
+      <dl>
+        <div><dt>Free the shortcut</dt><dd>Spotlight uses <span class="chord"><kbd>⌘</kbd> <kbd>Space</kbd></span> too. Turn it off in System Settings → Keyboard → Keyboard Shortcuts → Spotlight.</dd></div>
+        <div><dt>Allow Accessibility</dt><dd>In System Settings → Privacy &amp; Security → Accessibility, so smallcast can paste for you and lock the screen. Without it, snippets still land on the clipboard.</dd></div>
+        <div><dt>Add file search</dt><dd>It needs <a href="https://github.com/noahdunnagan/fsearch">fsearch</a>, a separate program, at <kbd>~/.local/bin/fsearch</kbd>.</dd></div>
+      </dl>
+    </section>
+
+    <section class="privacy">
+      <h2>It stays on your Mac</h2>
+      <p>Your snippets, history and settings are plain files that only your user account can read, and there is no telemetry. smallcast goes online only to look for updates, and to back up to your own git repository if you set that up.</p>
+    </section>
+  </main>
+
+  <footer>
+    <p>smallcast started as a fork of <a href="https://github.com/davidbroza/davidcast">davidcast</a> by David Broza, and was then rewritten in <a href="https://github.com/anomalyco/blood">Blood</a>.</p>
+    <p><a href="https://github.com/GambetaClub/smallcast">Source on GitHub</a>, <a href="https://github.com/GambetaClub/smallcast/blob/main/LICENSE">MIT licensed</a></p>
+  </footer>
+</body>
+</html>

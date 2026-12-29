@@ -1,0 +1,70 @@
+namespace reports
+
+pub struct AnalyticsPage {
+    pub tiles: Vec<Cell>
+    pub opens: Option<Sparkline>
+    pub lists: Vec<BarList>
+    pub facts: Vec<Cell>
+    pub buttons: Vec<Button>
+    pub footer: str
+    pub question: Option<Question>
+}
+
+pub struct Cell { pub label: str, pub value: str }
+
+pub struct Sparkline { pub title: str, pub bars: Vec<DayBar> }
+
+pub struct DayBar { pub label: str, pub percent: f64 }
+
+pub struct BarList { pub title: str, pub rows: Vec<BarRow> }
+
+pub struct BarRow { pub name: str, pub kind: str = "", pub count: str, pub percent: f64 }
+
+pub struct Question { pub text: str, pub buttons: Vec<Button> }
+
+priv fn analytics_page(u: Usage, log_path: str, confirming: bool) -> AnalyticsPage {
+    let s = u.summary
+    let queries = [BarRow { name: t.name.clone(), count: "${t.count}", percent: percent(t.count, s.top_queries[0].count) } for t in s.top_queries]
+    let items = [
+        BarRow { name: t.name.clone(), kind: capitalized(t.kind), count: "${t.count}", percent: percent(t.count, s.top_items[0].count) }
+        for t in s.top_items
+    ]
+    let kinds = [BarRow { name: capitalized(t.name), count: "${t.count}", percent: percent(t.count, s.kind_breakdown[0].count) } for t in s.kind_breakdown]
+    let lists: Vec<BarList> = [BarList { title: "Top queries", rows: queries }, BarList { title: "Top items", rows: items }, BarList { title: "By kind", rows: kinds }]
+    lists.retain { l => !l.rows.is_empty() }
+    AnalyticsPage {
+        tiles: [
+            Cell { label: "opens", value: "${s.opens}" }
+            Cell { label: "executes", value: "${s.executes}" }
+            Cell { label: "success rate", value: if s.success_rate is .Some(r) { rounded(r * 100.0) } else { UNKNOWN } }
+            Cell { label: "avg dwell", value: duration(s.avg_dwell_ms) }
+            Cell { label: "no-results", value: "${s.no_results}" }
+            Cell { label: "total events", value: "${s.total_events}" }
+        ]
+        opens: if s.daily_opens.is_empty() { .None } else { .Some(sparkline(s.daily_opens)) }
+        lists
+        facts: [Cell { label: "first event", value: u.first.clone() }, Cell { label: "last event", value: u.last.clone() }, Cell { label: "log", value: log_path.clone() }]
+        buttons: [Button { label: "Refresh", send: .Refresh }, Button { label: "Clear log", send: .AskClear }]
+        footer: "Local-only. Nothing in this view ever leaves your machine."
+        question: if confirming { .Some(Question {
+            text: "Delete the analytics log file? This wipes your usage history. Cannot be undone."
+            buttons: [Button { label: "Cancel", send: .CancelClear }, Button { label: "Delete", send: .ConfirmClear }]
+        }) } else { .None }
+    }
+}
+
+priv fn sparkline(days: Vec<store.Tally>) -> Sparkline {
+    let most = days.fold(0u64) { most, d => std.num.max(most, d.count) }
+    let gaps = if has_gaps(days) { " with opens" } else { "" }
+    Sparkline {
+        title: "Opens — last ${counted(days.len(), "day")}$gaps"
+        bars: [DayBar { label: "${d.name} — ${counted(d.count, "open")}", percent: std.num.max(6.0, percent(d.count, most)) } for d in days]
+    }
+}
+
+// The summary leaves out days without opens.
+priv fn has_gaps(days: Vec<store.Tally>) -> bool {
+    let .Ok(first) = try std.time.parse_date(days[0].name) else { return true }
+    let .Ok(last) = try std.time.parse_date(days[days.len() - 1].name) else { return true }
+    (std.time.days_from_civil(last) - std.time.days_from_civil(first) + 1).to_u64() != days.len()
+}

@@ -1,0 +1,90 @@
+namespace rank
+
+priv const SHORT_RUN: u64 = 8
+priv const FORCED_RUN: u64 = 64
+
+@derive(Copy)
+priv struct Run { from: u64, power: u64 }
+
+struct Sorter { merged: Vec<u32> = [], runs: Vec<Run> = [] }
+
+priv fn insertion_sort(mut v: Vec<u32>, from: u64, sorted_to: u64, to: u64, less: (u32, u32) -> bool) {
+    for i in sorted_to..to {
+        let value = v[i]
+        let left = from
+        let right = i
+        while left < right {
+            let mid = left + (right - left) / 2
+            if less(value, v[mid]) { right = mid } else { left = mid + 1 }
+        }
+        for j in 0..i - left { v[i - j] = v[i - j - 1] }
+        v[left] = value
+    }
+}
+
+priv fn ordered_to(v: Vec<u32>, from: u64, less: (u32, u32) -> bool) -> u64 {
+    let to = from
+    while to < v.len() && !less(v[to], v[to - 1]) { to += 1 }
+    to
+}
+
+priv fn run_end(mut v: Vec<u32>, from: u64, less: (u32, u32) -> bool) -> u64 {
+    let to = ordered_to(v, from + 1, less)
+    if to - from <= SHORT_RUN {
+        let forced = std.num.min(from + FORCED_RUN, v.len())
+        insertion_sort(mut v, from, to, forced, less)
+        to = forced
+    }
+    ordered_to(v, to, less)
+}
+
+priv fn merge(mut v: Vec<u32>, mut merged: Vec<u32>, from: u64, mid: u64, to: u64, less: (u32, u32) -> bool) {
+    merged.clear()
+    let left = from
+    let right = mid
+    while left < mid || right < to {
+        if right < to && (left >= mid || less(v[right], v[left])) {
+            merged.push(v[right])
+            right += 1
+        } else {
+            merged.push(v[left])
+            left += 1
+        }
+    }
+    for i in 0..merged.len() { v[from + i] = merged[i] }
+}
+
+priv fn boundary_power(from: u64, mid: u64, to: u64, n: u64) -> u64 {
+    (((from + mid) << 30) / n ^ ((mid + to) << 30) / n).leading_zeros()
+}
+
+// JavaScriptCore's arrayStableSort step for step (WebKit 7624.5.1.11.3, runtime/StableSort.h):
+// the fuzzy comparator is not transitive, so the algorithm decides the order.
+priv fn stable_sort(mut v: Vec<u32>, mut s: Sorter, less: (u32, u32) -> bool) {
+    let n = v.len()
+    if n < SHORT_RUN {
+        insertion_sort(mut v, 0, std.num.min(1, n), n, less)
+        return
+    }
+    s.runs.clear()
+    let from: u64 = 0
+    let to = run_end(mut v, 0, less)
+    while to < n {
+        let next = run_end(mut v, to, less)
+        let power = boundary_power(from, to, next, n)
+        while s.runs.len() > 0 && s.runs[s.runs.len() - 1].power > power {
+            from = merge_last(mut v, mut s, from, to, less)
+        }
+        s.runs.push(Run { from, power })
+        from = to
+        to = next
+    }
+    while s.runs.len() > 0 { from = merge_last(mut v, mut s, from, to, less) }
+}
+
+priv fn merge_last(mut v: Vec<u32>, mut s: Sorter, mid: u64, to: u64, less: (u32, u32) -> bool) -> u64 {
+    let from = s.runs[s.runs.len() - 1].from
+    s.runs.truncate(s.runs.len() - 1)
+    merge(mut v, mut s.merged, from, mid, to, less)
+    from
+}

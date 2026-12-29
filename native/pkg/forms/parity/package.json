@@ -1,0 +1,17 @@
+{
+  "name": "forms-parity",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@tauri-apps/api": "2.10.1",
+    "@tauri-apps/plugin-clipboard-manager": "2.3.2",
+    "@tauri-apps/plugin-process": "2.3.1",
+    "@tauri-apps/plugin-updater": "2.10.1",
+    "@testing-library/dom": "10.4.0",
+    "@testing-library/user-event": "14.6.1",
+    "esbuild": "0.25.5",
+    "jsdom": "26.1.0",
+    "react": "19.2.5",
+    "react-dom": "19.2.5"
+  }
+}

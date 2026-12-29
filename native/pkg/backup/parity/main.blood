@@ -1,0 +1,124 @@
+namespace backup.parity
+
+pub fn main() needs { std.sys.Host, std.sys.ProcSys } fails { std.sys.IoError, std.json.Bad, std.NotFound } {
+    let op = std.json.Value.parse(std.os.args()[0])?
+    let result = provide { std.tasks.PoolTasks } {
+        run(op) catch {
+            live.Failed { why } => failed(why),
+            store.Corrupt { path, why } => failed("$path: $why"),
+            store.Missing { id } => failed("no snippet $id"),
+            std.os.Errno { code } => failed("errno $code"),
+            std.sys.IoError { path, kind } => failed(std.text.show(std.sys.IoError { path, kind })),
+            _ => ?,
+        }
+    }
+    std.sys.Stdio.write_out("${result.encode()}\n")?
+}
+
+priv fn run(op: std.json.Value) -> std.json.Value
+    needs { live.Programs, std.sys.Fs, std.sys.Random }
+    fails { live.Failed, std.sys.IoError, std.os.Errno, store.Corrupt, store.Missing, std.NotFound } {
+    let root = text(op, "root")?
+    let name = text(op, "op")?
+    if name == "churn" {
+        churn(root, op.get("count")?.as_u64() ?? 0)?
+        return .Null
+    }
+    if name == "list" { return .Str { value: store.snippets_text(store.open(root, root)?.snippets()?).to_str() ?? "" } }
+    if name == "change" {
+        let change = store.SnippetChange { text: maybe_text(op, "text"), sensitive: if op.get_view("sensitive") is .Some(v) { v.as_bool() } else { .None } }
+        store.open(root, root)?.update_snippet(text(op, "id")?, change)?
+        return .Null
+    }
+    if name == "delete" {
+        store.open(root, root)?.delete_snippet(text(op, "id")?)?
+        return .Null
+    }
+    if name == "round" { return .Bool { value: round(root, op.get("now")?.as_u64() ?? 0)? } }
+    let c = config(op.get("config")?)?
+    if name == "status" { return status(backup.status(root, c)?) }
+    if name == "due" {
+        let now = (std.sys.Clock.wall().ns / 1_000_000).to_u64()
+        return .Bool { value: backup.is_due(c, now) { => backup.status(root, c)?.dirty_count > 0 }? }
+    }
+    match name {
+        "init" => backup.init(root, c)?,
+        "sync" => backup.sync(root, c)?,
+        "pull" => backup.pull(root, c)?,
+        "force" => backup.force_push(root, c)?,
+        _ => fail std.NotFound {},
+    }
+    .Null
+}
+
+// What the app does when it looks whether to back up: the result goes into the settings.
+priv fn round(root: str, now_ms: u64) -> bool needs { live.Programs, std.sys.Fs } fails { live.Failed, std.sys.IoError, store.Corrupt } {
+    let s = store.open(root, root)?
+    let c = s.config.backup.clone()
+    let due = backup.is_due(c, now_ms) { =>
+        let now = backup.status(root, c)?
+        now.dirty_count > 0 || now.ahead > 0
+    }?
+    if !due { return false }
+    let failed: Option<str> = try { backup.sync(root, c)?; .None } catch { live.Failed { why } => .Some(why), _ => ? }
+    s.update_config { mut settings =>
+        if failed.is_none() { settings.backup.last_synced_ms = .Some(now_ms) }
+        settings.backup.last_error = failed.clone()
+    }?
+    true
+}
+
+// Every write the store can do, over and over.
+priv fn churn(root: str, count: u64) needs { std.sys.Fs, std.sys.Clock, std.sys.Random }
+    fails { std.sys.IoError, std.os.Errno, store.Corrupt } {
+    let s = store.open(root, root)?
+    let clipboard = store.open_clipboard(root)?
+    for n in 0..count {
+        s.create_snippet(store.NewSnippet { name: "mine $n", text: "text $n" })?
+        s.update_config { mut c => c.screenshot_dirs.push("mine/$n") }?
+        s.create_snippet(store.NewSnippet { name: "pr1vate $n", text: "pr1vate $n", sensitive: true })?
+        clipboard.record("pr1vate $n")?
+        store.append_events(root, [store.Event { ts: n, session_id: "s", kind: "execute", data: std.json.Value.parse(r#"{"kind":"clipboard","name":"pr1vate"}"#) ?? .Null }])?
+    }
+}
+
+priv fn config(v: std.json.Value) -> store.BackupConfig fails { std.NotFound } {
+    store.BackupConfig {
+        enabled: flag(v, "enabled"), remote: text(v, "remote")?, branch: text(v, "branch")?,
+        include_analytics: flag(v, "include_analytics"), last_synced_ms: v.get("last_synced_ms")?.as_u64(),
+        last_error: v.get("last_error")?.as_str(), auto_interval_min: v.get("auto_interval_min")?.as_u64() ?? 0, extra: [],
+    }
+}
+
+priv fn status(s: backup.Status) -> std.json.Value {
+    let o = std.json.object()
+    o.push("initialized", .Bool { value: s.initialized })
+    o.push("remote", maybe(s.remote))
+    o.push("branch", maybe(s.branch))
+    o.push("dirty_count", std.json.Value.from_u64(s.dirty_count))
+    o.push("ahead", std.json.Value.from_u64(s.ahead))
+    o.push("behind", std.json.Value.from_u64(s.behind))
+    o.push("last_synced_ms", if s.last_synced_ms is .Some(n) { std.json.Value.from_u64(n) } else { .Null })
+    o.push("last_error", maybe(s.last_error))
+    o.finish()
+}
+
+priv fn failed(why: str) -> std.json.Value {
+    let o = std.json.object()
+    o.push("error", .Str { value: why.clone() })
+    o.finish()
+}
+
+priv fn maybe(s: Option<str>) -> std.json.Value { if s is .Some(x) { .Str { value: x.clone() } } else { .Null } }
+
+priv fn text(v: std.json.Value, key: str) -> str fails { std.NotFound } { v.get(key)?.as_str() ?? "" }
+
+priv fn flag(v: std.json.Value, key: str) -> bool {
+    let .Some(b) = v.get_view(key) else { return false }
+    b.as_bool() ?? false
+}
+
+priv fn maybe_text(v: std.json.Value, key: str) -> Option<str> {
+    let .Some(x) = v.get_view(key) else { return .None }
+    x.as_str()
+}

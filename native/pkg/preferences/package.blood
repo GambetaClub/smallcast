@@ -1,0 +1,12 @@
+Package {
+    name: "preferences"
+    entry: "preferences.parity.main"
+    deps: [
+        Dep { name: "backup", source: .Path { path: "../backup" } }
+        Dep { name: "look", source: .Path { path: "../look" }, allow_ffi: true }
+        Dep { name: "rank", source: .Path { path: "../rank" }, allow_ffi: true }
+        Dep { name: "shortcuts", source: .Path { path: "../shortcuts" } }
+        Dep { name: "store", source: .Path { path: "../store" } }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+}

@@ -1,0 +1,45 @@
+namespace store
+
+pub struct Member { pub key: str, pub value: std.json.Value }
+
+priv struct Shape { why: str }
+
+// Only `Doc` can refuse a lone surrogate, and only `Value.parse_bytes` keeps the text of a number.
+priv fn parse(bytes: [u8]) -> std.json.Value fails { std.json.Bad } {
+    std.json.Doc.parse_bytes_with(bytes, std.json.ParseOptions { surrogates: .Reject })?
+    std.json.Value.parse_bytes(bytes)?
+}
+
+priv fn pretty(v: std.json.Value) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    std.json.encode_pretty_into(v, std.json.PrettyOptions { max_output: std.u64.MAX }, mut out)
+    out
+}
+
+priv fn as_text(v: std.json.Value, key: str) -> str fails { Shape } {
+    let .Some(s) = v.as_str() else { fail Shape { why: "`$key` is not a string" } }
+    s
+}
+
+priv fn as_count(v: std.json.Value, key: str) -> u64 fails { Shape } {
+    let .Some(n) = v.as_u64() else { fail Shape { why: "`$key` is not a whole number" } }
+    n
+}
+
+priv fn elements(v: std.json.Value, what: str) -> Vec<std.json.Value> fails { Shape } {
+    match v {
+        .List { items } => [items[i].clone() for i in 0..items.len()],
+        _ => fail Shape { why: "$what is not an array" }
+    }
+}
+
+priv fn json_text(s: str) -> std.json.Value { .Str { value: s.clone() } }
+
+priv fn json_flag(b: bool) -> std.json.Value { .Bool { value: b } }
+
+priv fn json_list(move items: Vec<std.json.Value>) -> std.json.Value { .List { items: items.items } }
+
+priv fn finish(move o: std.json.ObjectBuilder, extra: Vec<Member>) -> std.json.Value {
+    for m in extra { o.push(m.key, m.value) }
+    o.finish()
+}

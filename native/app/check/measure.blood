@@ -1,0 +1,145 @@
+namespace smallcast.check
+
+priv fn rested(mut r: Rig, desk: smallcast.Desk) needs { App } {
+    let opens: Vec<u64> = []
+    let keys: Vec<u64> = []
+    for _ in 0..40 {
+        while r.panel.spare { let _ = r.panel.turn(desk, 50) }
+        settle(mut r, desk, 100)
+        let began = std.sys.Clock.now()
+        Keys.shortcut(smallcast.OPEN_SHORTCUT)
+        while !r.panel.shown || r.panel.window.has_pending_submit() { let _ = r.panel.turn(desk, 100) }
+        opens.push(std.sys.Clock.now() - began)
+        settle(mut r, desk, 50)
+        let pressed = std.sys.Clock.now()
+        tap(S)
+        while r.panel.palette.query.value.is_empty() || r.panel.window.has_pending_submit() { let _ = r.panel.turn(desk, 100) }
+        keys.push(std.sys.Clock.now() - pressed)
+        tap(ESCAPE)
+        while r.panel.shown { let _ = r.panel.turn(desk, 100) }
+    }
+    opens.sort()
+    keys.sort()
+    std.sys.Stdio.eprintln("open after a rest: p50 ${percentile(opens, 50)} us, p95 ${percentile(opens, 95)} us, worst ${percentile(opens, 100)} us")
+    std.sys.Stdio.eprintln("first key after a rest: p50 ${percentile(keys, 50)} us, p95 ${percentile(keys, 95)} us, worst ${percentile(keys, 100)} us")
+}
+
+/// Every app row must show the app's own icon, not the general one.
+priv fn icons(mut r: Rig, desk: smallcast.Desk) needs { App } {
+    let loaded: u64 = 0
+    let count: u64 = 0
+    open(mut r, desk)
+    tap((0u32, 'a'))
+    settle(mut r, desk, 1000)
+    for row in 0..r.panel.palette.launcher.len() {
+        let top = smallcast.SEARCH_H + smallcast.LIST_GAP + 1.0 + row.to_f32() * smallcast.ROW_H - r.panel.palette.offset + (smallcast.ROW_H - smallcast.APP_ICON) / 2.0
+        if r.panel.palette.launcher.row(row, 0) is .Some(shown) && shown.icon is .App(path) && Keys.picture(NOW) == 1 {
+            count += 1
+            if Keys.icon_loaded(std.bytes.of_str(path), NOW, 18, top.to_u32(), smallcast.APP_ICON.to_u32()) == 1 {
+                loaded += 1
+            } else {
+                std.sys.Stdio.eprintln("no icon yet: $path")
+            }
+        }
+        tap(DOWN)
+        settle(mut r, desk, 100)
+    }
+    std.sys.Stdio.eprintln("icons loaded: $loaded of $count")
+    if loaded < count { r.failed += 1 }
+}
+
+priv fn weigh(what: str) needs { Keys, std.sys.Stdio } {
+    std.sys.Stdio.eprintln("memory $what: ${Keys.memory(0) / 1024} KB, peak ${Keys.memory(1) / 1024} KB")
+}
+
+priv fn percentile(sorted: Vec<u64>, percent: u64) -> u64 { sorted[(sorted.len() - 1) * percent / 100] / 1000 }
+
+priv fn measure(mut r: Rig, desk: smallcast.Desk, board: smallcast.Pasteboard) needs { App } {
+    weigh("at the start")
+    r.expect(desk, "the apps are found") { p => p.palette.launcher.lists.apps.len() > 0 }
+    weigh("with the apps found")
+    let opens: Vec<u64> = []
+    for round in 0..20 {
+        if round < 3 { weigh("before open ${round + 1}") }
+        let began = std.sys.Clock.now()
+        Keys.shortcut(smallcast.OPEN_SHORTCUT)
+        while !r.panel.shown || r.panel.window.has_pending_submit() { let _ = r.panel.turn(desk, 100) }
+        opens.push(std.sys.Clock.now() - began)
+        if round < 2 { std.sys.Stdio.eprintln("open ${round + 1}: ${opens[round] / 1000} us") }
+        for _ in 0..r.panel.palette.launcher.len() {
+            tap(DOWN)
+            let _ = r.panel.turn(desk, 100)
+        }
+        r.expect(desk, "every app was selected") { p => p.palette.launcher.selected + 1 == p.palette.launcher.len() }
+        tap(ESCAPE)
+        while r.panel.shown { let _ = r.panel.turn(desk, 100) }
+    }
+    weigh("after 20 opens")
+    rested(mut r, desk)
+    opens.sort()
+    std.sys.Stdio.eprintln("open to frame: p50 ${percentile(opens, 50)} us, p95 ${percentile(opens, 95)} us, 20 opens")
+
+    Keys.shortcut(smallcast.OPEN_SHORTCUT)
+    while !r.panel.shown { let _ = r.panel.turn(desk, 100) }
+    let times: Vec<u64> = Vec.with_capacity(320)
+    let work: Vec<u64> = Vec.with_capacity(320)
+    let allocations: Vec<u64> = Vec.with_capacity(320)
+    for round in 0..45 {
+        for key in [S, (0u32, 'a'), (3u32, 'f'), BACKSPACE, BACKSPACE, BACKSPACE, DOWN, UP] {
+            settle(mut r, desk, 30)
+            let rev = r.panel.palette.query.rev
+            let selected = r.panel.palette.launcher.selected
+            let before = std.perf.heap_allocs()
+            let cpu = Keys.cpu_ns()
+            let began = std.sys.Clock.now()
+            tap(key)
+            while (r.panel.palette.query.rev == rev && r.panel.palette.launcher.selected == selected) || r.panel.window.has_pending_submit() { let _ = r.panel.turn(desk, 100) }
+            let took = std.sys.Clock.now() - began
+            let made = std.perf.heap_allocs() - before
+            let worked = Keys.cpu_ns() - cpu
+            if round >= 5 {
+                times.push(took)
+                work.push(worked)
+                allocations.push(made * 1000)
+            }
+        }
+    }
+    times.sort()
+    work.sort()
+    allocations.sort()
+    std.sys.Stdio.eprintln("key to frame: p50 ${percentile(times, 50)} us, p95 ${percentile(times, 95)} us, worst ${percentile(times, 100)} us, ${times.len()} keys")
+    std.sys.Stdio.eprintln("CPU of all threads per key: p50 ${percentile(work, 50)} us, p95 ${percentile(work, 95)} us")
+    std.sys.Stdio.eprintln("allocations per key: p50 ${percentile(allocations, 50)}, worst ${percentile(allocations, 100)}")
+    std.sys.Stdio.eprintln("SHOWN")
+    weigh("just shown")
+    rest(mut r, desk, "shown and idle", 5)
+    tap(ESCAPE)
+    while r.panel.shown { let _ = r.panel.turn(desk, 100) }
+    std.sys.Stdio.eprintln("HIDDEN")
+    rest(mut r, desk, "hidden and idle", 30)
+    board.copy_text("something copied earlier", false)
+    board.watch(r.panel.window.host_handle())
+    rest(mut r, desk, "hidden and watching the clipboard", 30)
+    icons(mut r, desk)
+}
+
+priv fn rest(
+    mut r: Rig,
+    desk: smallcast.Desk,
+    what: str,
+    seconds: u64,
+) needs { App } {
+    let began = std.sys.Clock.now()
+    let cpu = Keys.cpu_ns()
+    let wakeups = Mac.wakeups()
+    let turns: u64 = 0
+    loop {
+        let spent = (std.sys.Clock.now() - began) / 1_000_000
+        if spent >= seconds * 1000 { break }
+        let _ = r.panel.turn(desk, seconds * 1000 - spent)
+        turns += 1
+    }
+    weigh(what)
+    std.sys.Stdio.eprintln("$what: ${(Keys.cpu_ns() - cpu) / 1000} us of CPU in $seconds s, $turns turns, ${Mac.wakeups() - wakeups} wakeups")
+}
+

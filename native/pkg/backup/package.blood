@@ -1,0 +1,9 @@
+Package {
+    name: "backup"
+    entry: "backup.parity.main"
+    deps: [
+        Dep { name: "live", source: .Path { path: "../live" } }
+        Dep { name: "store", source: .Path { path: "../store" } }
+    ]
+    ffi: Ffi { symbols: [] }
+}

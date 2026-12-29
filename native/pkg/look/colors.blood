@@ -1,0 +1,111 @@
+namespace look
+
+/// What the user chose in Preferences.
+@derive(Copy, Eq)
+pub enum Theme { Simple, Blood }
+
+pub const THEMES: [Theme; 2] = [Theme.Simple, Theme.Blood]
+pub const THEME_NAMES: [str; 2] = ["Simple", "Blood"]
+
+pub fn Theme.to_text(t: Theme) -> str { match t { .Simple => "simple", .Blood => "blood" } }
+
+/// Settings without a theme, or with one of a later version, are Simple.
+pub fn Theme.from_text(saved: Option<str>) -> Theme { if saved == .Some("blood") { .Blood } else { .Simple } }
+
+/// What a theme comes to while macOS is light or dark.
+@derive(Copy, Eq)
+pub enum Shade { Light, Dark, Blood }
+
+pub fn Theme.shade(t: Theme, light: bool) -> Shade {
+    match t {
+        .Simple => if light { .Light } else { .Dark }
+        .Blood => .Blood
+    }
+}
+
+@derive(Copy)
+pub struct Shine { pub surface: ui.Gradient, pub edge: ui.Color }
+
+pub struct Colors {
+    pub back: ui.Color,
+    pub active: ui.Color,
+    /// Drawn on the selected row in place of `active`.
+    pub shine: Option<Shine> = .None,
+    pub ink: ui.Color,
+    pub dim: ui.Color,
+    pub faint: ui.Color,
+    pub line: ui.Color,
+    pub line_strong: ui.Color,
+    pub fill_1: ui.Color,
+    pub fill_2: ui.Color,
+    pub fill_3: ui.Color,
+    pub fill_4: ui.Color,
+    pub accent: ui.Color,
+    pub caret: ui.Color,
+    /// Says that all is well.
+    pub good: ui.Color,
+    pub warn: ui.Color,
+    pub danger: ui.Color,
+    pub danger_ink: ui.Color,
+    pub danger_back: ui.Color,
+}
+
+priv fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
+
+// The GPU blends in linear light, CSS does not: mixed here, a faint line is as faint as in the old app.
+priv fn mix(back: ui.Color, ink: ui.Color, strength: f32) -> ui.Color { ui.Color.over_srgb(back, ink, strength) }
+
+pub fn Colors.tint(c: Colors, ink: ui.Color, strength: f32) -> ui.Color { mix(c.back, ink, strength) }
+
+/// As an SVG writes it.
+pub fn hex(c: ui.Color) -> str {
+    let out = "#"
+    for part in [c.r, c.g, c.b] {
+        let byte = ui.linear_to_srgb_u8(part).to_u64()
+        for digit in [byte / 16, byte % 16] { out.push("0123456789abcdef"[digit..digit + 1]) }
+    }
+    out
+}
+
+pub fn colors(shade: Shade) -> Colors {
+    match shade {
+        .Light => {
+            let back = rgb(0xffffff)
+            let ink = rgb(0x17181a)
+            Colors {
+                back, active: rgb(0xf1f1f0), ink, dim: rgb(0x6f6e68), faint: rgb(0x85847e),
+                line: mix(back, ink, 0.10), line_strong: mix(back, ink, 0.22),
+                fill_1: mix(back, ink, 0.03), fill_2: mix(back, ink, 0.05),
+                fill_3: mix(back, ink, 0.07), fill_4: mix(back, ink, 0.10),
+                accent: rgb(0x2f6fed), caret: ink, good: rgb(0x2f6fed), warn: rgb(0xb8431c),
+                danger: rgb(0xe11d48), danger_ink: rgb(0x9f1239), danger_back: rgb(0xfff1f2),
+            }
+        }
+        .Dark => {
+            let back = rgb(0x171717)
+            let white = rgb(0xffffff)
+            Colors {
+                back, active: rgb(0x262626), ink: rgb(0xf5f5f5), dim: rgb(0xa3a3a3), faint: rgb(0x8a8a8a),
+                line: mix(back, white, 0.10), line_strong: mix(back, white, 0.24),
+                fill_1: mix(back, white, 0.03), fill_2: mix(back, white, 0.06),
+                fill_3: mix(back, white, 0.09), fill_4: mix(back, white, 0.12),
+                accent: rgb(0x6b9bf7), caret: rgb(0xf5f5f5), good: rgb(0x6b9bf7), warn: rgb(0xf0a070),
+                danger: rgb(0xfb7185), danger_ink: rgb(0xfecdd3), danger_back: rgb(0x3b0d17),
+            }
+        }
+        .Blood => {
+            let back = rgb(0x0c0a0a)
+            let glow = rgb(0xffd9d6)
+            Colors {
+                back, active: rgb(0x3a0c11),
+                shine: .Some(Shine { surface: ui.Gradient { from: rgb(0x5a121b), to: rgb(0x2a070b), vertical: true }, edge: rgb(0xb02f3b) }),
+                ink: rgb(0xf6f1f0), dim: rgb(0xb3a6a4), faint: rgb(0x978987),
+                line: mix(back, glow, 0.12), line_strong: mix(back, glow, 0.26),
+                fill_1: mix(back, glow, 0.03), fill_2: mix(back, glow, 0.06),
+                fill_3: mix(back, glow, 0.09), fill_4: mix(back, glow, 0.14),
+                accent: rgb(0xf0444a), caret: rgb(0xf0444a), good: rgb(0xd8cfcd), warn: rgb(0xf2c14e),
+                danger: rgb(0xff9b45), danger_ink: rgb(0xffdcb8), danger_back: rgb(0x33200a),
+            }
+        }
+    }
+}

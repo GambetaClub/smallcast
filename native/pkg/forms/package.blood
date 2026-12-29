@@ -1,0 +1,10 @@
+Package {
+    name: "forms"
+    entry: "forms.parity.main"
+    deps: [
+        Dep { name: "look", allow_ffi: true }
+        Dep { name: "rank", allow_ffi: true }
+        Dep { name: "store" }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+}

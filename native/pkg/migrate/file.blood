@@ -1,0 +1,38 @@
+namespace migrate
+
+/// Follows links.
+priv fn kind_of(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } {
+    let .Ok(s) = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) else { return .None }
+    .Some(s.kind)
+}
+
+/// Another start doing the same step first is no failure.
+priv fn allow(kind: std.sys.IoKind, done: Result<(), std.sys.IoError>) fails { std.sys.IoError } {
+    if done is .Err(e) && e.kind != kind { fail std.sys.IoError { kind: e.kind, path: e.path.clone() } }
+}
+
+priv fn write_new(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    store.create_folder(std.path.parent(path) ?? ".")?
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, PRIVATE_FILE)?
+    defer std.sys.Fs.close(move fd)?
+    std.sys.Fs.write_all(fd, bytes)?
+    std.sys.Fs.sync(fd, .Stable)?
+}
+
+priv fn list_or_empty(dir: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } fails { std.sys.IoError } {
+    try { std.sys.Fs.list(dir)? } catch {
+        std.sys.IoError { kind: .NotFound, .. } => [],
+        _ => ?,
+    }
+}
+
+priv fn sync_dir(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(dir))?
+}
+
+priv fn sync_tree(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for entry in std.sys.Fs.list(dir)? {
+        if entry.kind is .Dir { sync_tree(std.path.join(dir, entry.name))? }
+    }
+    sync_dir(dir)?
+}

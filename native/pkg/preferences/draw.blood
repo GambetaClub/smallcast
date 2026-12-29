@@ -1,0 +1,77 @@
+namespace preferences
+
+priv const FIELD_W: f32 = 320.0
+
+pub fn draw(p: Preferences, mut v: ui.View<Input>) {
+    let c = look.colors(p.shade)
+    look.screen(mut v, "preferences", TITLE, c, Input.Close) { mut v =>
+        for section in sections(p) {
+            v.col(section.title, ui.Box { gap: 10.0, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 24.0 } }) { mut v =>
+                look.heading(mut v, "heading", section.title, c)
+                look.card(mut v, "card", c) { mut v =>
+                    for i in 0..section.rows.len() {
+                        if i > 0 { look.rule(mut v, "over $i", c) }
+                        draw_row(p, section.rows[i], i, mut v, c)
+                    }
+                }
+            }
+        }
+        let small = v.style(ui.Style { font: ui.Font.aligned(11.0, ui.FACE_REGULAR, .Center), color: .Some(c.dim) })
+        v.text("store", "Store: ${p.folder}", small)
+    }
+}
+
+priv fn draw_row(p: Preferences, r: Row, i: u64, mut v: ui.View<Input>, c: look.Colors) {
+    let key = "$i"
+    if r.controls.get_view(0) is .Some(.Switch { on, press }) {
+        look.switch_row(mut v, key, r.title, r.help, on, c, press.clone())
+    } else if r.controls.is_empty() {
+        v.col(key, ui.Box { gap: 2.0, pad: ui.Insets.xy(0.0, 12.0) }) { mut v => draw_words(r, mut v, c) }
+    } else if r.title.is_empty() {
+        v.row(key, ui.Box { gap: 8.0, align: .Center, pad: ui.Insets.xy(0.0, 12.0) }) { mut v => draw_controls(p, r, .Fill, mut v, c) }
+    } else {
+        look.row(mut v, key, r.title, r.help, c) { mut v => draw_controls(p, r, .Fixed(FIELD_W), mut v, c) }
+    }
+}
+
+priv fn draw_words(r: Row, mut v: ui.View<Input>, c: look.Colors) {
+    let title = look.text_style(mut v, 14.0, ui.FACE_REGULAR, c.ink)
+    let help = look.text_style(mut v, 12.0, ui.FACE_REGULAR, match r.tone { .Dim => c.dim, .Warning => c.warn, .Good => c.good })
+    let trouble = look.text_style(mut v, 11.0, ui.FACE_REGULAR, c.danger)
+    let line = look.text_style(mut v, 12.0, ui.FACE_MONO, c.dim)
+    if !r.title.is_empty() { v.text("title", r.title, title) }
+    if !r.help.is_empty() { v.text("help", r.help, help) }
+    if !r.trouble.is_empty() { v.text("trouble", r.trouble, trouble) }
+    for l in r.lines {
+        v.row(l.name, ui.Box { gap: 12.0, pad: ui.Insets.xy(0.0, 2.0) }) { mut v =>
+            v.text_box("name", l.name, .Fill, .Hug, line)
+            v.text_box("value", l.value, .Hug, .Hug, line)
+        }
+    }
+    if !r.note.is_empty() { look.note(mut v, "note", r.note, c) }
+}
+
+priv fn draw_controls(p: Preferences, r: Row, field_w: ui.Sizing, mut v: ui.View<Input>, c: look.Colors) {
+    for i in 0..r.controls.len() {
+        match r.controls[i] {
+            .Field { label, placeholder, field } => v.col("field", ui.Box { w: field_w }) { mut v =>
+                look.field(mut v, "text", if placeholder.is_empty() { label } else { placeholder }, p.text_in(field), c) { move change => .Typed { field, change } }
+                v.on_input { move e => if e.kind is .Blur { .Send(.Left(field)) } else { .Pass } }
+            },
+            .Button { label, kind, enabled, hint, press } => {
+                look.button(mut v, "button $i", label, kind, enabled, c, press.clone())
+                if enabled && !hint.is_empty() { v.describe(0, hint) }
+            }
+            .Themes { chosen } => look.choice(mut v, "themes", look.THEME_NAMES, look.THEMES.find_index { t => t == chosen } ?? 0, c) { i => .PickTheme(look.THEMES[i]) },
+            .Switch { .. } => {},
+        }
+    }
+}
+
+priv fn Preferences.text_in(p: Preferences, field: Field) -> view ui.TextField {
+    match field {
+        .ScreenshotDirs => p.dirs_text,
+        .BackupRemote => p.remote_text,
+        .BackupBranch => p.branch_text,
+    }
+}

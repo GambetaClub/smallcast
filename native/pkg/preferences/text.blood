@@ -1,0 +1,21 @@
+namespace preferences
+
+priv fn folders(s: str) -> Vec<str> { [rank.trim(part).to_owned() for part in s.split(",") if !rank.trim(part).is_empty()] }
+
+priv fn or_main(branch: str) -> str { if branch.is_empty() { "main" } else { branch.clone() } }
+
+priv fn ago(ms: u64, now_ms: u64) -> str {
+    let minutes = if now_ms > ms { (now_ms - ms) / 60_000 } else { 0 }
+    if minutes < 1 { return "just now" }
+    if minutes < 60 { return "${minutes}m ago" }
+    if minutes < 1440 { return "${minutes / 60}h ago" }
+    "${minutes / 1440}d ago"
+}
+
+// The old app read these numbers as decimal text, which can round differently from the f32 itself.
+priv fn fixed(x: f32, times: f64, decimals: u64) -> str {
+    let text: str = ""
+    text.push_f32_shortest(x)
+    // Adding zero turns -0 into 0.
+    std.text.fmt_f64_fixed((std.num.parse_f64(text) ?? 0.0) * times + 0.0, decimals)
+}

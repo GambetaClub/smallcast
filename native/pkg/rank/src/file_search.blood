@@ -1,0 +1,53 @@
+namespace rank
+
+@derive(std.Json)
+pub struct FileSearch {
+    @std.Json(omit_empty: true) pub query: str = ""
+    @std.Json(omit_empty: true) pub extensions: Vec<str> = []
+    pub images: bool = false
+    pub folders: bool = false
+    pub newest_first: bool = false
+    @std.Json(omit_empty: true) pub limit: Option<u64> = .None
+}
+
+pub fn FileSearch.parse(input: str) -> FileSearch {
+    let search = FileSearch {}
+    let rest: view str = trim_start(input)
+    if rest.starts_with("/") {
+        search.folders = true
+        rest = rest[1..rest.len()]
+    }
+    let units: Vec<u16> = []
+    std.utf16.utf8_to_utf16_into(rest, mut units)
+    let words: Vec<Span> = []
+    let _ = push_words(mut words, units, Span { from: 0, to: units.len() })
+    for w in words {
+        let word = std.utf16.utf16_to_utf8_lossy(units.view_of()[w.from..w.to])
+        if !word.starts_with(":") {
+            if !search.query.is_empty() { search.query.push(" ") }
+            search.query.push(word)
+            continue
+        }
+        let lower: Vec<u16> = []
+        lower_into(word[1..word.len()], mut lower)
+        let key = std.utf16.utf16_to_utf8_lossy(lower)
+        if key == "newest" {
+            search.newest_first = true
+        } else if key == "img" || key == "image" {
+            search.images = true
+        } else if !key.is_empty() && !is_not_extension(key) {
+            search.extensions.push(key)
+        }
+    }
+    if search.query.is_empty() && search.extensions.is_empty() && !search.images && !search.newest_first {
+        search.newest_first = true
+        search.limit = .Some(50)
+    }
+    search
+}
+
+priv fn is_not_extension(key: str) -> bool {
+    let bytes: [u8] = key
+    for b in bytes { if !std.text.is_ascii_lower(b) && !std.text.is_ascii_digit(b) { return true } }
+    false
+}

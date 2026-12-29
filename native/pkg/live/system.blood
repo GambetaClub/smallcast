@@ -1,0 +1,74 @@
+namespace live
+
+@derive(Copy, std.Eq)
+pub enum SystemAction { Lock, Sleep, EmptyTrash, Restart, ShutDown, LogOut }
+
+@derive(Copy, std.Eq)
+pub enum Browser { Default, Chrome, Safari }
+
+pub struct BadTarget { pub target: str }
+
+pub fn system_action(a: SystemAction) -> Action {
+    match a {
+        .Lock => osascript(r#"tell application "System Events" to keystroke "q" using {control down, command down}"#),
+        .Sleep => Action { program: "pmset", args: ["sleepnow"], seconds: 8 },
+        .EmptyTrash => osascript(r#"tell application "Finder" to empty trash"#),
+        .Restart => osascript(r#"tell application "System Events" to restart"#),
+        .ShutDown => osascript(r#"tell application "System Events" to shut down"#),
+        .LogOut => osascript(r#"tell application "System Events" to log out"#),
+    }
+}
+
+/// Opens a pane of System Settings by its id, such as `com.apple.Sound-Settings.extension`.
+pub fn open_settings(pane: str) -> Action fails { BadTarget } {
+    if !is_plain(pane, ".-") { fail BadTarget { target: pane.clone() } }
+    open(["x-apple.systempreferences:$pane"])
+}
+
+/// Opens what the user saved, of any scheme or none, with each `{name}` replaced by its answer.
+/// `open` takes an argument for an option when it begins with `-`, so that is refused once the answers are in.
+pub fn open_quicklink(url: str, answers: Map<str, str>, browser: Browser) -> Action fails { BadTarget } {
+    let target = fill(url, answers)
+    if target.starts_with("-") { fail BadTarget { target } }
+    match browser {
+        .Default => open([target]),
+        .Chrome => open(["-a", "Google Chrome", target]),
+        .Safari => open(["-a", "Safari", target]),
+    }
+}
+
+/// Opens a file, a folder or an application.
+pub fn open_file(path: str) -> Action fails { BadTarget } { open([absolute(path)?]) }
+
+pub fn reveal_file(path: str) -> Action fails { BadTarget } { open(["-R", absolute(path)?]) }
+
+// Answers are not searched for placeholders, and a name without an answer stays as written.
+priv fn fill(template: str, answers: Map<str, str>) -> str {
+    let out = ""
+    let at = 0u64
+    while (try template.find_from("{", at)) is .Ok(start) {
+        let .Ok(end) = try template.find_from("}", start) else { break }
+        out.push(template[at..start])
+        out.push(answers.get_view(template[start + 1..end]) ?? template[start..end + 1])
+        at = end + 1
+    }
+    out.push(template[at..template.len()])
+    out
+}
+
+priv fn absolute(path: str) -> str fails { BadTarget } {
+    if !path.starts_with("/") { fail BadTarget { target: path.clone() } }
+    path.clone()
+}
+
+priv fn open(args: Vec<str>) -> Action { Action { program: "open", args: args.clone(), seconds: 5 } }
+
+priv fn osascript(script: str) -> Action { Action { program: "osascript", args: ["-e", script.clone()], seconds: 8 } }
+
+priv fn is_plain(s: str, also: str) -> bool {
+    for b in std.bytes.of_str(s) {
+        let letter = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+        if !letter && !std.bytes.of_str(also).contains(b) { return false }
+    }
+    !s.is_empty()
+}

@@ -1,0 +1,36 @@
+namespace smallcast.check
+
+/// The real panel beside a feed made by `updates.sh`. The hidden library keeps Sparkle from starting its installer, so `updater.m` does the installing.
+priv fn updates(mut r: Rig, desk: smallcast.Desk, what: str) needs { App, std.sys.Host } {
+    r.expect(desk, "$what: the lists are loaded") { p => p.palette.launcher.lists.apps.len() > 0 && p.config.is_some() }
+    open(mut r, desk)
+    match what {
+        "waiting" => {
+            r.panel.away_s = 0
+            Mac.stage_update()
+            settle(mut r, desk, 1000)
+            note(mut r, Mac.installs() == 0, "waiting: nothing is installed while the panel is open")
+            r.panel.away_s = 1_000_000
+            close(mut r, desk)
+            settle(mut r, desk, 1000)
+            note(mut r, Mac.installs() == 0, "waiting: nor while somebody uses the Mac")
+            r.panel.away_s = 0
+            settle(mut r, desk, 1000)
+            note(mut r, Mac.installs() == 1, "waiting: it is installed once, when nobody does")
+        }
+        "off" => settle(mut r, desk, 5000)
+        "older" => {
+            ask_for_update(mut r, desk)
+            r.expect(desk, "older: the panel says that this is the newest") { p => p.palette.launcher.message.starts_with("You're up to date (v9.0.1).") }
+        }
+        _ => {
+            settle(mut r, desk, 5000)
+            note(mut r, r.panel.palette.launcher.error.is_empty(), "$what: the check by itself says nothing")
+            ask_for_update(mut r, desk)
+            r.expect(desk, "$what: the user's check says what is wrong") { p => p.palette.launcher.error.starts_with("Update check failed: ") }
+            std.sys.Stdio.eprintln("      \"${r.panel.palette.launcher.error}\"")
+        }
+    }
+}
+
+priv fn ask_for_update(mut r: Rig, desk: smallcast.Desk) needs { App } { pick(mut r, desk, "check for updates", "Check for Updates") }

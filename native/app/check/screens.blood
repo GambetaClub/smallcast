@@ -1,0 +1,223 @@
+namespace smallcast.check
+
+priv const N: (u32, u32) = (45, 'n')
+priv const E: (u32, u32) = (14, 'e')
+priv const A: (u32, u32) = (0, 'a')
+priv const C: (u32, u32) = (8, 'c')
+priv const V: (u32, u32) = (9, 'v')
+priv const TAB: (u32, u32) = (48, 9)
+priv const PAGE_DOWN: (u32, u32) = (121, 0xF72D)
+priv const SPACE: (u32, u32) = (49, ' ')
+
+priv fn on_disk(home: str, name: str) -> str needs { std.sys.Fs } {
+    std.sys.Fs.read_text(std.path.join(home, "Library/Application Support/smallcast-blood/$name")) ?? ""
+}
+
+priv const SNIPPETS: str = "workspaces/default/snippets.json"
+priv const PRIVATE_SNIPPETS: str = "workspaces/default/snippets.private.json"
+priv const QUICKLINKS: str = "workspaces/default/quicklinks.json"
+
+priv fn is_list(p: smallcast.Panel) -> bool { p.shown && p.palette.launcher.view is .Palette && p.palette.form.is_none() }
+
+priv fn filled_in(p: smallcast.Panel, name: str) -> bool { p.palette.form is .Some(f) && f.name.value == name }
+
+/// Letters come in at once and keys through the queue of the app, so letters must wait until a key has worked.
+priv fn tab_to(mut r: Rig, desk: smallcast.Desk, stop: forms.Stop, what: str) needs { App } {
+    tap(TAB)
+    r.expect(desk, "Tab goes to $what") { p => p.palette.form is .Some(f) && f.stop == stop }
+}
+
+priv fn is_ringed(p: smallcast.Panel) -> bool {
+    let id = p.scene.focused()
+    let tree = p.scene.slab.v.decl
+    !id.is_none() && tree.style.any { s => tree.styles[s.to_u64()].focus_for == id }
+}
+
+/// Selects a row of the list by its name and opens it with Command E.
+priv fn edit(mut r: Rig, desk: smallcast.Desk, title: str) needs { App } {
+    open(mut r, desk)
+    typed(title)
+    r.expect(desk, "\"$title\" is the first row") { p => p.palette.query.value == title && title_of(p, 0) == title }
+    command(E)
+    r.expect(desk, "Command E opens its form") { p => filled_in(p, title) }
+}
+
+priv fn snippet_forms(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host } {
+    let home = r.home.clone()
+    let board = own_board().name
+    let _ = other(["copy", board.clone(), "copied for a new snippet"])
+    settle(mut r, desk, 1200)
+    open(mut r, desk)
+    command(N)
+    r.expect(desk, "Command N opens a new snippet with the text of the clipboard") { p => p.palette.form is .Some(f) && f.text.text() == "copied for a new snippet" }
+    command(ENTER)
+    r.expect(desk, "a snippet without a name is refused") { p => p.palette.form is .Some(f) && f.error == "Name is required" && !f.saving }
+    typed("Quokka note")
+    r.expect(desk, "the form opens with the name in focus") { p => filled_in(p, "Quokka note") }
+    tab_to(mut r, desk, .Text, "the text")
+    command(A)
+    tap(BACKSPACE)
+    r.expect(desk, "Command A and Delete empty the text") { p => p.palette.form is .Some(f) && f.text.text() == "" }
+    command(V)
+    r.expect(desk, "Command V pastes") { p => p.palette.form is .Some(f) && f.text.text() == "copied for a new snippet" }
+    typed(", and more")
+    tab_to(mut r, desk, .Sensitive, "the switch")
+    tap(SPACE)
+    tab_to(mut r, desk, .Keyword, "the keyword")
+    typed("gn")
+    r.expect(desk, "the text is pasted, the switch is on and the keyword typed") { p => p.palette.form is .Some(f) && f.text.text() == "copied for a new snippet, and more" && f.sensitive && f.keyword.value == "gn" }
+    command(ENTER)
+    r.expect(desk, "Command Return saves it and goes back to the list") { p => is_list(p) }
+    note(mut r, on_disk(home, PRIVATE_SNIPPETS).contains("copied for a new snippet, and more") && on_disk(home, PRIVATE_SNIPPETS).contains("\"gn\""), "the sensitive snippet is in the private file")
+    note(mut r, on_disk(home, SNIPPETS).contains("Blue reply") && !on_disk(home, SNIPPETS).contains("copied for a new snippet"), "and its text is not among the other snippets")
+    typed("quokka")
+    r.expect(desk, "and in the list, with its text hidden") { p => title_of(p, 0) == "Quokka note" && !p.palette.shown[0].row.subtitle.contains("copied") }
+    close(mut r, desk)
+
+    edit(mut r, desk, "Quokka note")
+    r.expect(desk, "a sensitive text is masked") { p => p.palette.form is .Some(f) && f.masked() }
+    typed("x")
+    tap(ESCAPE)
+    r.expect(desk, "Escape goes back to the list") { p => is_list(p) }
+    note(mut r, !on_disk(home, SNIPPETS).contains("Quokka notex") && !on_disk(home, PRIVATE_SNIPPETS).contains("Quokka notex"), "and saves nothing")
+    close(mut r, desk)
+
+    edit(mut r, desk, "Quokka note")
+    tap(TAB)
+    command(A)
+    command(C)
+    settle(mut r, desk, 300)
+    note(mut r, !on_board(board).contains(", and more"), "a masked text cannot be copied")
+    tap(TAB)
+    tap(SPACE)
+    tap(SPACE)
+    r.expect(desk, "turning sensitive off and on keeps it masked") { p => p.palette.form is .Some(f) && f.sensitive && f.masked() }
+    tap(ESCAPE)
+    r.expect(desk, "Escape goes back") { p => is_list(p) }
+    close(mut r, desk)
+
+    edit(mut r, desk, "Quokka note")
+    typed("book")
+    tap(TAB)
+    tap(TAB)
+    tap(SPACE)
+    command(ENTER)
+    r.expect(desk, "a changed snippet is saved") { p => is_list(p) && on_disk(home, SNIPPETS).contains("Quokka notebook") }
+    typed("quokka notebook")
+    r.expect(desk, "and is in the list with its new name") { p => title_of(p, 0) == "Quokka notebook" }
+    close(mut r, desk)
+}
+
+priv fn quicklink_forms(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host } {
+    let home = r.home.clone()
+    let _ = other(["copy", own_board().name, "https://example.com/quokka"])
+    settle(mut r, desk, 100)
+    pick(mut r, desk, "create quicklink", "Create Quicklink")
+    r.expect(desk, "a new quicklink starts with the address on the clipboard") { p => p.palette.form is .Some(f) && f.url.value == "https://example.com/quokka" }
+    typed("Quokka site")
+    tab_to(mut r, desk, .Url, "the address")
+    tab_to(mut r, desk, .OpenIn, "the browser")
+    r.expect(desk, "which is ringed") { p => is_ringed(p) }
+    Keys.press(124, 0, 0xF703)
+    r.expect(desk, "the arrow keys choose the browser, and the ring goes along") { p => p.palette.form is .Some(f) && f.browser() == 1 && focused(p) == "Google Chrome" && is_ringed(p) }
+    command(ENTER)
+    r.expect(desk, "Command Return saves the quicklink") { p => is_list(p) && on_disk(home, QUICKLINKS).contains("https://example.com/quokka") }
+    typed("quokka site")
+    r.expect(desk, "it is in the list") { p => title_of(p, 0) == "Quokka site" }
+    tap(ENTER)
+    does(mut r, desk, "and opens in that browser", "open -a Google Chrome https://example.com/quokka\n")
+
+    edit(mut r, desk, "Quokka site")
+    command(BACKSPACE)
+    r.expect(desk, "Command Delete in the form asks first") { p => p.palette.form is .Some(f) && f.confirming }
+    tap(ESCAPE)
+    r.expect(desk, "Escape takes the question back and the form stays") { p => p.palette.form is .Some(f) && !f.confirming }
+    command(BACKSPACE)
+    r.expect(desk, "it asks again") { p => p.palette.form is .Some(f) && f.confirming }
+    r.expect(desk, "and stops asking by itself") { p => p.palette.form is .Some(f) && !f.confirming }
+    command(BACKSPACE)
+    command(BACKSPACE)
+    r.expect(desk, "pressing it twice deletes the quicklink") { p => is_list(p) && on_disk(home, QUICKLINKS).contains("\"deleted\": true") }
+    typed("quokka site")
+    r.expect(desk, "and it is gone from the list") { p => p.palette.launcher.query == "quokka site" && find_row(p, "Quokka site").is_none() }
+    close(mut r, desk)
+}
+
+priv fn form_troubles(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host } {
+    let home = r.home.clone()
+    let file = std.path.join(r.home, "Library/Application Support/smallcast-blood/$SNIPPETS")
+    let good = on_disk(home, SNIPPETS)
+    edit(mut r, desk, "Blue reply")
+    let broken = (try std.sys.write_text(file, "[{\"id")).is_ok()
+    typed(" again")
+    command(ENTER)
+    r.expect(desk, "a save into a damaged file fails and says which") { p => broken && p.palette.form is .Some(f) && f.error.contains("snippets.json") && !f.saving && f.name.value == "Blue reply again" }
+    note(mut r, on_disk(home, SNIPPETS) == "[{\"id", "the damaged file is left as it is")
+    note(mut r, (try std.sys.write_text(file, good)).is_ok(), "the file is repaired")
+    command(ENTER)
+    r.expect(desk, "then the same form saves") { p => is_list(p) && on_disk(home, SNIPPETS).contains("Blue reply again") }
+    close(mut r, desk)
+
+    edit(mut r, desk, "Blue reply again")
+    typed("!")
+    command(ENTER)
+    tap(ESCAPE)
+    r.expect(desk, "Escape closes a form that is saving") { p => is_list(p) }
+    typed("reply")
+    r.expect(desk, "a form closed while it saves still updates the list, and what is typed there stays") { p => is_list(p) && p.palette.launcher.query == "reply" && title_of(p, 0) == "Blue reply again!" }
+    close(mut r, desk)
+}
+
+priv fn back(mut r: Rig, desk: smallcast.Desk) needs { App } {
+    tap(ESCAPE)
+    r.expect(desk, "Escape goes back to the list") { p => is_list(p) && p.palette.reports.page().is_none() }
+    tap(S)
+    r.expect(desk, "and the field takes keys again") { p => p.palette.query.value == "s" }
+    close(mut r, desk)
+}
+
+priv fn analytics_of(p: smallcast.Panel) -> Option<reports.AnalyticsPage> {
+    let page = p.palette.reports.page()?
+    if page.body is .Analytics(a) { .Some(a) } else { .None }
+}
+
+priv fn lines_with(text: str, part: str) -> u64 {
+    let count: u64 = 0
+    for line in text.lines() { if line.contains(part) { count += 1 } }
+    count
+}
+
+priv fn report_screens(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host } {
+    let home = r.home.clone()
+    pick(mut r, desk, "show help", "Show Help")
+    r.expect(desk, "Help shows") { p => p.palette.reports.page() is .Some(page) && page.body is .Help { .. } }
+    back(mut r, desk)
+
+    pick(mut r, desk, "show help", "Show Help")
+    r.expect(desk, "Help shows again") { p => p.palette.reports.page().is_some() }
+    Keys.lose_focus()
+    r.expect(desk, "losing focus hides the panel") { p => !p.shown }
+    open(mut r, desk)
+    r.expect(desk, "the panel opens with the list again") { p => is_list(p) && p.palette.reports.page().is_none() }
+    close(mut r, desk)
+
+    pick(mut r, desk, "show analytics", "Show Analytics")
+    r.expect(desk, "Analytics counts the last run too") { p => analytics_of(p) is .Some(a) && a.tiles[1].value == "${lines_with(on_disk(home, "analytics.jsonl"), "\"execute\"")}" }
+    note(mut r, on_disk(home, "analytics.jsonl").contains("\"execute\""), "the log is on disk")
+    for _ in 0..4 { tap(PAGE_DOWN) }
+    for _ in 0..3 { tap(TAB) }
+    tap(SPACE)
+    r.expect(desk, "Clear log asks first") { p => analytics_of(p) is .Some(a) && a.question.is_some() }
+    tap(ESCAPE)
+    r.expect(desk, "Escape takes the question back and the screen stays") { p => analytics_of(p) is .Some(a) && a.question.is_none() }
+    note(mut r, !on_disk(home, "analytics.jsonl").is_empty(), "and the log is still there")
+    // One step up leaves the button in view and the room for the question below the edge.
+    tap(UP)
+    for _ in 0..3 { tap(TAB) }
+    tap(SPACE)
+    r.expect(desk, "it asks again") { p => analytics_of(p) is .Some(a) && a.question.is_some() }
+    for _ in 0..3 { tap(TAB) }
+    tap(SPACE)
+    r.expect(desk, "Delete empties the log") { p => p.palette.reports.page() is .Some(page) && page.body is .Notice { .. } && on_disk(home, "analytics.jsonl").is_empty() }
+    back(mut r, desk)
+}

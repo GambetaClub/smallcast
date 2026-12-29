@@ -1,0 +1,62 @@
+namespace launcher
+
+pub struct App { pub name: str, pub path: str }
+
+pub struct Lists {
+    pub commands: Vec<Command> = commands()
+    pub snippets: Vec<store.Snippet> = []
+    pub quicklinks: Vec<store.Quicklink> = []
+    pub apps: Vec<App> = []
+    pub clipboard: Vec<store.ClipboardEntry> = []
+    pub files: Vec<live.FileEntry> = []
+    pub skills: Vec<store.Skill> = []
+}
+
+@derive(Copy, Eq, std.Show)
+pub enum Item {
+    Calc
+    Command { at: u64 }
+    Snippet { at: u64 }
+    Quicklink { at: u64 }
+    App { at: u64 }
+    Clipboard { at: u64 }
+    File { at: u64 }
+    Skill { at: u64 }
+}
+
+@derive(Copy, Eq)
+pub struct Settings { pub show_snippets: bool = true, pub show_quicklinks: bool = true, pub recommend: bool = false }
+
+/// Everything the unfiltered list searches, in the order that breaks ties.
+fn Lists.unfiltered(l: Lists, s: Settings) -> Vec<Item> {
+    let out = [Item.Command(i) for i in 0..l.commands.len()]
+    if s.show_snippets { for i in 0..l.snippets.len() { out.push(.Snippet(i)) } }
+    if s.show_quicklinks { for i in 0..l.quicklinks.len() { out.push(.Quicklink(i)) } }
+    for i in 0..l.apps.len() { out.push(.App(i)) }
+    out
+}
+
+fn Lists.entry(l: Lists, item: Item) -> rank.Entry {
+    match item {
+        .Calc => .App { name: "", path: "" },
+        .Command { at } => {
+            let c = l.commands[at]
+            .Command { id: c.id.clone(), name: c.name.clone(), subtitle: c.subtitle.clone(), keyword: c.keyword.clone() }
+        }
+        .Snippet { at } => {
+            let s = l.snippets[at]
+            .Snippet { id: s.id.clone(), name: s.name.clone(), keyword: s.keyword.clone() ?? "", text: s.text.clone() }
+        }
+        .Quicklink { at } => {
+            let q = l.quicklinks[at]
+            .Quicklink { id: q.id.clone(), name: q.name.clone(), keyword: q.keyword.clone() ?? "", url: q.url.clone() }
+        }
+        .App { at } => .App { name: l.apps[at].name.clone(), path: l.apps[at].path.clone() },
+        .Clipboard { at } => .Clipboard { id: l.clipboard[at].id.clone(), text: l.clipboard[at].text.clone() },
+        .File { at } => .File { path: l.files[at].path.clone(), name: l.files[at].name.clone() },
+        .Skill { at } => {
+            let s = l.skills[at]
+            .Skill { id: s.id.clone(), name: s.name.clone(), description: s.description.clone(), path: s.path.clone() }
+        }
+    }
+}

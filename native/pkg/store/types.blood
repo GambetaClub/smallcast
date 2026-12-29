@@ -1,0 +1,298 @@
+namespace store
+
+/// `extra` holds fields this version does not know, so a save writes them back.
+pub struct Snippet {
+    pub id: str,
+    pub name: str,
+    pub keyword: Option<str>,
+    pub text: str,
+    pub created_at: str,
+    pub updated_at: str,
+    pub deleted: bool,
+    pub rev: u64,
+    pub sensitive: bool,
+    pub extra: Vec<Member>,
+}
+
+pub struct Quicklink {
+    pub id: str,
+    pub name: str,
+    pub keyword: Option<str>,
+    pub url: str,
+    pub open_in: OpenIn,
+    pub created_at: str,
+    pub updated_at: str,
+    pub deleted: bool,
+    pub rev: u64,
+    pub extra: Vec<Member>,
+}
+
+@derive(Copy, Eq)
+pub enum OpenIn { DefaultBrowser, Chrome, Safari }
+
+pub struct Workspace {
+    pub id: str,
+    pub name: str,
+    pub color: Option<str>,
+    pub extra: Vec<Member>,
+}
+
+pub struct Config {
+    pub active_workspace: str,
+    pub workspaces: Vec<Workspace>,
+    pub show_snippets_inline: bool,
+    pub show_quicklinks_inline: bool,
+    pub screenshot_dirs: Vec<str>,
+    pub check_updates_on_launch: bool,
+    pub backup: BackupConfig,
+    pub enable_recommendations: bool,
+    pub theme: Option<str>,
+    pub extra: Vec<Member>,
+}
+
+pub struct BackupConfig {
+    pub enabled: bool,
+    pub remote: str,
+    pub branch: str,
+    pub include_analytics: bool,
+    pub last_synced_ms: Option<u64>,
+    pub last_error: Option<str>,
+    pub auto_interval_min: u64,
+    pub extra: Vec<Member>,
+}
+
+priv struct Fields { rest: Vec<Member> }
+
+priv fn Fields.of(v: std.json.Value, what: str) -> Fields fails { Shape } {
+    match v {
+        .Object { keys, values } => {
+            Fields { rest: [Member { key: keys[i].clone(), value: values[i].clone() } for i in 0..keys.len()] }
+        }
+        _ => fail Shape { why: "$what is not an object" }
+    }
+}
+
+priv fn Fields.take(mut f: Fields, key: str) -> Option<std.json.Value> fails { Shape } {
+    let .Some(i) = f.rest.find_index { m => m.key == key } else { return .None }
+    let .Some(found) = f.rest.try_remove(i) else { return .None }
+    if (f.rest.find_index { m => m.key == key }).is_some() {
+        fail Shape { why: "duplicate field `$key`" }
+    }
+    let Member { value, .. } = move found
+    .Some(value)
+}
+
+priv fn Fields.need(mut f: Fields, key: str) -> std.json.Value fails { Shape } {
+    let .Some(v) = f.take(key)? else { fail Shape { why: "missing field `$key`" } }
+    v
+}
+
+priv fn Fields.text(mut f: Fields, key: str) -> str fails { Shape } {
+    as_text(f.need(key)?, key)?
+}
+
+priv fn Fields.text_or(mut f: Fields, key: str, fallback: str) -> str fails { Shape } {
+    let .Some(v) = f.take(key)? else { return fallback.clone() }
+    as_text(v, key)?
+}
+
+priv fn Fields.optional_text(mut f: Fields, key: str) -> Option<str> fails { Shape } {
+    let .Some(v) = f.take(key)? else { return .None }
+    if v.is_null() { return .None }
+    .Some(as_text(v, key)?)
+}
+
+priv fn Fields.flag(mut f: Fields, key: str, fallback: bool) -> bool fails { Shape } {
+    let .Some(v) = f.take(key)? else { return fallback }
+    let .Some(b) = v.as_bool() else { fail Shape { why: "`$key` is not a boolean" } }
+    b
+}
+
+priv fn Fields.count(mut f: Fields, key: str, fallback: u64) -> u64 fails { Shape } {
+    let .Some(v) = f.take(key)? else { return fallback }
+    as_count(v, key)?
+}
+
+priv fn snippet_of(v: std.json.Value) -> Snippet fails { Shape } {
+    let f = Fields.of(v, "snippet")?
+    let id = f.text("id")?
+    let name = f.text("name")?
+    let keyword = f.optional_text("keyword")?
+    let text = f.text("text")?
+    let created_at = f.text("created_at")?
+    let updated_at = f.text("updated_at")?
+    let deleted = f.flag("deleted", false)?
+    let rev = f.count("rev", 0)?
+    let sensitive = f.flag("sensitive", false)?
+    Snippet { id, name, keyword, text, created_at, updated_at, deleted, rev, sensitive, extra: f.rest }
+}
+
+pub fn Snippet.to_json(s: Snippet) -> std.json.Value {
+    let o = std.json.object()
+    o.push("id", json_text(s.id))
+    o.push("name", json_text(s.name))
+    if s.keyword is .Some(k) { o.push("keyword", json_text(k)) }
+    o.push("text", json_text(s.text))
+    o.push("created_at", json_text(s.created_at))
+    o.push("updated_at", json_text(s.updated_at))
+    o.push("deleted", json_flag(s.deleted))
+    o.push("rev", std.json.Value.from_u64(s.rev))
+    o.push("sensitive", json_flag(s.sensitive))
+    finish(move o, s.extra)
+}
+
+priv fn quicklink_of(v: std.json.Value) -> Quicklink fails { Shape } {
+    let f = Fields.of(v, "quicklink")?
+    let id = f.text("id")?
+    let name = f.text("name")?
+    let keyword = f.optional_text("keyword")?
+    let url = f.text("url")?
+    let open_in = OpenIn.of_text(f.text_or("open_in", "default_browser")?)?
+    let created_at = f.text("created_at")?
+    let updated_at = f.text("updated_at")?
+    let deleted = f.flag("deleted", false)?
+    let rev = f.count("rev", 0)?
+    Quicklink { id, name, keyword, url, open_in, created_at, updated_at, deleted, rev, extra: f.rest }
+}
+
+pub fn Quicklink.to_json(q: Quicklink) -> std.json.Value {
+    let o = std.json.object()
+    o.push("id", json_text(q.id))
+    o.push("name", json_text(q.name))
+    if q.keyword is .Some(k) { o.push("keyword", json_text(k)) }
+    o.push("url", json_text(q.url))
+    o.push("open_in", json_text(q.open_in.to_text()))
+    o.push("created_at", json_text(q.created_at))
+    o.push("updated_at", json_text(q.updated_at))
+    o.push("deleted", json_flag(q.deleted))
+    o.push("rev", std.json.Value.from_u64(q.rev))
+    finish(move o, q.extra)
+}
+
+priv fn clipboard_entry_of(v: std.json.Value) -> ClipboardEntry fails { Shape } {
+    let f = Fields.of(v, "clipboard entry")?
+    let id = f.text("id")?
+    let text = f.text("text")?
+    let copied_at = f.text("copied_at")?
+    let char_count = f.count("char_count", 0)?
+    ClipboardEntry { id, text, copied_at, char_count, extra: f.rest }
+}
+
+priv fn OpenIn.of_text(s: str) -> OpenIn fails { Shape } {
+    if s == "default_browser" { return .DefaultBrowser }
+    if s == "chrome" { return .Chrome }
+    if s == "safari" { return .Safari }
+    fail Shape { why: "unknown open_in `$s`" }
+}
+
+priv fn OpenIn.to_text(o: OpenIn) -> str {
+    match o {
+        .DefaultBrowser => "default_browser",
+        .Chrome => "chrome",
+        .Safari => "safari",
+    }
+}
+
+priv fn Workspace.of_json(v: std.json.Value) -> Workspace fails { Shape } {
+    let f = Fields.of(v, "workspace")?
+    let id = f.text("id")?
+    let name = f.text("name")?
+    let color = f.optional_text("color")?
+    Workspace { id, name, color, extra: f.rest }
+}
+
+priv fn Workspace.to_json(w: Workspace) -> std.json.Value {
+    let o = std.json.object()
+    o.push("id", json_text(w.id))
+    o.push("name", json_text(w.name))
+    if w.color is .Some(c) { o.push("color", json_text(c)) }
+    finish(move o, w.extra)
+}
+
+priv fn BackupConfig.of_json(v: std.json.Value) -> BackupConfig fails { Shape } {
+    let f = Fields.of(v, "backup")?
+    let enabled = f.flag("enabled", false)?
+    let remote = f.text_or("remote", "")?
+    let branch = f.text_or("branch", "main")?
+    let include_analytics = f.flag("include_analytics", false)?
+    let last_synced_ms: Option<u64> = match f.take("last_synced_ms")? {
+        .None | .Some(.Null) => .None,
+        .Some(n) => .Some(as_count(n, "last_synced_ms")?),
+    }
+    let last_error = f.optional_text("last_error")?
+    let auto_interval_min = f.count("auto_interval_min", 10)?
+    if auto_interval_min > std.u32.MAX_U64 { fail Shape { why: "`auto_interval_min` is too large" } }
+    BackupConfig {
+        enabled, remote, branch, include_analytics, last_synced_ms, last_error, auto_interval_min, extra: f.rest,
+    }
+}
+
+priv fn BackupConfig.to_json(b: BackupConfig) -> std.json.Value {
+    let o = std.json.object()
+    o.push("enabled", json_flag(b.enabled))
+    o.push("remote", json_text(b.remote))
+    o.push("branch", json_text(b.branch))
+    o.push("include_analytics", json_flag(b.include_analytics))
+    o.push("last_synced_ms", if b.last_synced_ms is .Some(n) { std.json.Value.from_u64(n) } else { .Null })
+    o.push("last_error", if b.last_error is .Some(e) { json_text(e) } else { .Null })
+    o.push("auto_interval_min", std.json.Value.from_u64(b.auto_interval_min))
+    finish(move o, b.extra)
+}
+
+priv fn config_of(v: std.json.Value, home: str) -> Config needs { std.sys.Fs } fails { Shape, std.sys.IoError } {
+    let f = Fields.of(v, "config")?
+    let active_workspace = f.text("active_workspace")?
+    let workspaces = [Workspace.of_json(w)? for w in elements(f.need("workspaces")?, "`workspaces`")?]
+    let show_snippets_inline = f.flag("show_snippets_inline", true)?
+    let show_quicklinks_inline = f.flag("show_quicklinks_inline", true)?
+    let screenshot_dirs = match f.take("screenshot_dirs")? {
+        .Some(x) => texts(x, "screenshot_dirs")?,
+        .None => default_screenshot_dirs(home)?,
+    }
+    let check_updates_on_launch = f.flag("check_updates_on_launch", true)?
+    let backup = BackupConfig.of_json(f.take("backup")? ?? std.json.object().finish())?
+    let enable_recommendations = f.flag("enable_recommendations", false)?
+    let theme: Option<str> = if f.take("theme")? is .Some(t) { t.as_str() } else { .None }
+    Config {
+        active_workspace, workspaces, show_snippets_inline, show_quicklinks_inline, screenshot_dirs, check_updates_on_launch, backup,
+        enable_recommendations, theme, extra: f.rest,
+    }
+}
+
+pub fn Config.to_json(c: Config) -> std.json.Value {
+    let o = std.json.object()
+    o.push("active_workspace", json_text(c.active_workspace))
+    o.push("workspaces", json_list([w.to_json() for w in c.workspaces]))
+    o.push("show_snippets_inline", json_flag(c.show_snippets_inline))
+    o.push("show_quicklinks_inline", json_flag(c.show_quicklinks_inline))
+    o.push("screenshot_dirs", json_list([json_text(d) for d in c.screenshot_dirs]))
+    o.push("check_updates_on_launch", json_flag(c.check_updates_on_launch))
+    o.push("backup", c.backup.to_json())
+    o.push("enable_recommendations", json_flag(c.enable_recommendations))
+    if c.theme is .Some(t) { o.push("theme", json_text(t)) }
+    finish(move o, c.extra)
+}
+
+priv fn initial_config(folders: Vec<str>, home: str) -> Config needs { std.sys.Fs } fails { Shape, std.sys.IoError } {
+    let ids: Vec<str> = if folders.is_empty() { ["personal"] } else { folders.clone() }
+    let o = std.json.object()
+    o.push("active_workspace", json_text(ids[0]))
+    o.push("workspaces", json_list([initial_workspace(id).to_json() for id in ids]))
+    config_of(o.finish(), home)?
+}
+
+priv fn initial_workspace(id: str) -> Workspace {
+    if id == "personal" { return Workspace { id: id.clone(), name: "Personal", color: .Some("#7bd88f"), extra: [] } }
+    Workspace { id: id.clone(), name: id.clone(), color: .None, extra: [] }
+}
+
+priv fn texts(v: std.json.Value, key: str) -> Vec<str> fails { Shape } {
+    [as_text(x, key)? for x in elements(v, "`$key`")?]
+}
+
+priv fn default_screenshot_dirs(home: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dirs: Vec<str> = [std.path.join(home, "Desktop")]
+    let pictures = std.path.join(home, "Pictures/Screenshots")
+    if std.sys.Fs.exists(pictures)? { dirs.push(pictures) }
+    dirs
+}

@@ -1,0 +1,177 @@
+namespace backup
+
+// Never in a commit. Git reads each as a path argument, and `.gitignore` gets them too.
+// The model names every snippet that was used, and is trained again from the search log.
+priv const PRIVATE: [str; 8] = [
+    "lock", store.SYNCED, "clipboard.json", "recommender_state.json", "migration", "workspaces/*/${store.PRIVATE_SNIPPETS}", "*.damaged-*", "*.corrupt",
+]
+priv const SETTINGS_FILE: str = "config.json"
+priv const SNIPPETS: str = "workspaces/*/snippets.json"
+
+priv struct Blob { workspace: str, path: str, id: str }
+
+priv fn ignored() -> str {
+    let out: str = ""
+    for p in PRIVATE { out.push(if p.starts_with("*") { "$p\n" } else { "/$p\n" }) }
+    out
+}
+
+// A snippet can be sensitive here and plain in a commit: made before it was marked, or on another machine.
+priv fn is_private(x: store.Snippet, here: Vec<store.Snippet>) -> bool { x.sensitive || here.any { mine => mine.id == x.id } }
+
+priv fn is_replaced(x: store.Snippet, here: Vec<store.Snippet>) -> bool { x.sensitive || here.any { mine => mine.id == x.id && mine.rev >= x.rev } }
+
+priv fn private_here(root: str, blob: Blob) -> Vec<store.Snippet> needs { std.sys.Fs } fails { live.Failed, std.sys.IoError } {
+    store.private_snippets(root, blob.workspace) catch { store.Corrupt { path, .. } => fail damaged(path), _ => ? }
+}
+
+// Without the reason: the settings, which are backed up, keep the last error.
+priv fn damaged(path: str) -> live.Failed {
+    live.Failed { why: "$path is damaged, so there is no telling what in it is private. Nothing was backed up. Repair it or move it away, and sync again." }
+}
+
+// Call with the store's lock held.
+priv fn separate(root: str, c: store.BackupConfig) needs { std.sys.Fs } fails { live.Failed, std.sys.IoError } {
+    store.separate_snippets(root) catch { store.Corrupt { path, .. } => fail damaged(path), _ => ? }
+    store.separate_synced(root)?
+    if c.include_analytics { store.separate_clips(root)? }
+}
+
+// Call with the store's lock held. Commits after `base` that hold something private become one that does not.
+priv fn tidy(root: str, c: store.BackupConfig, base: Option<str>) needs { live.Programs, std.sys.Fs } fails { live.Failed, std.sys.IoError } {
+    if is_private_since(root, c, base)? { done(git(root, ["reset", "--soft", squashed(root, c, base)?])?, "git reset")? }
+}
+
+// HEAD itself is clean, `commit` sees to that, but for a log from before it was left out: that stays as it is in `base`.
+priv fn squashed(root: str, c: store.BackupConfig, base: Option<str>) -> str needs { live.Programs } fails { live.Failed } {
+    let args: Vec<str> = ["commit-tree", "-m", "smallcast: backup"]
+    if base is .Some(b) { args.append_move(["-p", b.clone()]) }
+    if !c.include_analytics {
+        let back: Vec<str> = if base is .Some(b) { ["reset", "--quiet", b.clone(), "--", ANALYTICS] } else { ["rm", "--cached", "--quiet", "--ignore-unmatch", "--", ANALYTICS] }
+        done(git(root, back)?, "git ${back[0]}")?
+    }
+    args.push(said(git(root, ["write-tree"])?, "git write-tree")?.trim())
+    said(git(root, args)?, "git commit-tree")?.trim()
+}
+
+priv fn is_private_since(root: str, c: store.BackupConfig, base: Option<str>) -> bool needs { live.Programs, std.sys.Fs } fails { live.Failed, std.sys.IoError } {
+    let args: Vec<str> = [
+        "-c", "log.showRoot=true", "-c", "core.quotePath=false", "log", "--format=", "--no-show-signature", "--no-color", "--raw", "--no-abbrev", "--no-renames", "--diff-filter=AMT", "-m", "--full-history",
+        "HEAD",
+    ]
+    if base is .Some(b) { args.append_move(["--not", b.clone()]) }
+    args.append_move(["--", SNIPPETS, SETTINGS_FILE, ANALYTICS])
+    for p in PRIVATE { args.push(p.clone()) }
+    // ":<old mode> <new mode> <old id> <new id> M\t<path>"
+    for line in said(git(root, args)?, "git log")?.lines() {
+        if line.is_empty() { continue }
+        if !line.starts_with(":") { return true }
+        let sides = line.split("\t")
+        let id = sides[0].split(" ")[3].clone()
+        if sides[1] == SETTINGS_FILE {
+            if settings_only(root, id)?.is_some() { return true }
+            continue
+        }
+        if sides[1] == ANALYTICS {
+            if !c.include_analytics || without_clips(root, id)?.is_some() { return true }
+            continue
+        }
+        let .Some(blob) = blob_of(sides[1], id) else { return true }
+        let .Some(items) = snippets(root, blob)? else { return true }
+        let here = private_here(root, blob)?
+        if (items.any { x => is_private(x, here) }) { return true }
+    }
+    false
+}
+
+priv fn blob_of(path: str, id: str) -> Option<Blob> {
+    let parts = path.split("/")
+    if parts.len() != 3 || parts[0] != "workspaces" || parts[2] != "snippets.json" { return .None }
+    .Some(Blob { workspace: parts[1].clone(), path: path.clone(), id: id.clone() })
+}
+
+priv fn snippets(root: str, blob: Blob) -> Option<Vec<store.Snippet>> needs { live.Programs } fails { live.Failed } {
+    store.snippets_in(text_of(root, blob.id)?)
+}
+
+// Every machine has its own time of the last backup, so in the settings two of them would never agree.
+priv fn settings_only(root: str, id: str) -> Option<std.bytes.Bytes> needs { live.Programs } fails { live.Failed } {
+    store.settings_only(text_of(root, id)?)
+}
+
+// By way of a file: a log can be longer than what a program may print.
+priv fn without_clips(root: str, id: str) -> Option<std.bytes.Bytes> needs { live.Programs, std.sys.Fs } fails { live.Failed, std.sys.IoError } {
+    let dir = std.path.join(git_dir(root), "log")
+    if std.sys.Fs.exists(dir)? { std.sys.Fs.remove_tree(dir)? }
+    std.sys.Fs.create_dir_mode(dir, 0o700)?
+    defer std.sys.Fs.remove_tree(dir) ?? ()
+    let ran = plain_git(["-C", dir.clone(), "--git-dir", git_dir(root), "--work-tree", dir.clone(), "unpack-file", id.clone()])?
+    store.without_clips(std.sys.Fs.read(std.path.join(dir, said(ran, "git unpack-file")?.trim()))?)
+}
+
+priv fn text_of(root: str, id: str) -> std.bytes.Bytes needs { live.Programs } fails { live.Failed } {
+    let ran = git(root, ["cat-file", "blob", id.clone()])?
+    done(ran, "git cat-file")?
+    ran.out
+}
+
+priv fn snippet_files(root: str, commit: str) -> Vec<Blob> needs { live.Programs } fails { live.Failed } {
+    let out: Vec<Blob> = []
+    // "100644 blob <id>\t<path>\0"
+    for line in said(git(root, ["ls-tree", "-r", "-z", commit.clone(), "--", "workspaces"])?, "git ls-tree")?.split("\0") {
+        let at = line.find("\t") catch { NotFound {} => { continue } }
+        if !line.starts_with("100") { continue }
+        let path = line[at + 1..line.len()].clone()
+        let id = line["100644 blob ".len()..at].clone()
+        if blob_of(path, id) is .Some(b) { out.push(b) }
+    }
+    out
+}
+
+// Call with the store's lock held. An older version backed up sensitive snippets, and its commit may be the only place that has them.
+priv fn keep_theirs(root: str, theirs: str) -> bool needs { live.Programs, std.sys.Fs } fails { live.Failed, std.sys.IoError } {
+    let changed = false
+    for blob in snippet_files(root, theirs)? {
+        let items = snippets(root, blob)? ?? []
+        items.retain { x => x.sensitive }
+        if items.is_empty() { continue }
+        if store.keep_snippets(root, blob.workspace, items) catch { store.Corrupt { path, .. } => fail damaged(path), _ => ? } { changed = true }
+    }
+    changed
+}
+
+// `commit`, or one on top of it that lacks what is private. Uses the index of the merge folder.
+priv fn cleaned(root: str, c: store.BackupConfig, commit: str, leaves: (store.Snippet, Vec<store.Snippet>) -> bool) -> str needs { live.Programs, std.sys.Fs } fails { live.Failed, std.sys.IoError } {
+    done(git_in_merge(root, ["read-tree", commit.clone()])?, "git read-tree")?
+    done(git_in_merge(root, untracking())?, "git rm")?
+    for blob in snippet_files(root, commit)? {
+        let .Some(items) = snippets(root, blob)? else { continue }
+        let here = private_here(root, blob)?
+        let kept = [x.clone() for x in items if !leaves(x, here)]
+        if kept.len() < items.len() { put(root, blob.path, store.snippets_text(kept))? }
+    }
+    if line_of(root, ["rev-parse", "--verify", "--quiet", "$commit:$SETTINGS_FILE"])? is .Some(id) {
+        if settings_only(root, id)? is .Some(text) { put(root, SETTINGS_FILE, text)? }
+    }
+    if c.include_analytics && line_of(root, ["rev-parse", "--verify", "--quiet", "$commit:$ANALYTICS"])? is .Some(id) {
+        if without_clips(root, id)? is .Some(log) { put(root, ANALYTICS, log)? }
+    }
+    if succeeded(git_in_merge(root, ["diff-index", "--cached", "--quiet", commit.clone()])?) { return commit.clone() }
+    put(root, ".gitignore", std.sys.Fs.read(std.path.join(root, ".gitignore"))?)?
+    let tree = said(git_in_merge(root, ["write-tree"])?, "git write-tree")?.trim()
+    said(git(root, ["commit-tree", "-m", "smallcast: leave out private data", "-p", commit.clone(), tree])?, "git commit-tree")?.trim()
+}
+
+priv fn put(root: str, path: str, bytes: [u8]) needs { live.Programs, std.sys.Fs } fails { live.Failed, std.sys.IoError } {
+    let file = std.path.join(merge_dir(root), "text.tmp")
+    store.replace(file, bytes)?
+    let id = said(git(root, ["hash-object", "-w", "--no-filters", file])?, "git hash-object")?.trim()
+    done(git_in_merge(root, ["update-index", "--add", "--cacheinfo", "100644,$id,$path"])?, "git update-index")?
+}
+
+// Only the index: the files stay.
+priv fn untracking() -> Vec<str> {
+    let args: Vec<str> = ["rm", "-r", "-f", "--cached", "--quiet", "--ignore-unmatch", "--"]
+    for p in PRIVATE { args.push(p.clone()) }
+    args
+}

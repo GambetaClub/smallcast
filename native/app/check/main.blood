@@ -1,0 +1,141 @@
+namespace smallcast.check
+
+priv shareable extern service Keys {
+    fn press(code: u32, flags: u32, character: u32) = "ck_press"
+    fn mouse(type: u32, x: i32, y: i32, flags: u32) = "ck_mouse"
+    fn shortcut(number: u32) = "ck_shortcut"
+    fn lose_focus() = "ck_lose_focus"
+    fn on_screen() -> i32 = "ck_on_screen"
+    fn has_dock_icon() -> i32 = "ck_has_dock_icon"
+    fn compose(text: [u8]) = "ck_compose"
+    fn commit(text: [u8]) = "ck_commit"
+    fn picture(slot: u32) -> i32 = "ck_picture"
+    fn difference(one: u32, other: u32) -> u32 = "ck_difference"
+    fn icon_loaded(path: [u8], slot: u32, x: u32, y: u32, points: u32) -> i32 = "ck_icon_loaded"
+    fn cpu_ns() -> u64 = "ck_cpu_ns"
+    fn memory(peak: i32) -> u64 = "ck_memory"
+}
+
+/// Counts the pastes and types nothing.
+priv layer smallcast.Typist.Counter: smallcast.Typist needs { Mac } {
+    fn paste() fails { smallcast.PasteError } { if Mac.paste() == 0 { fail .NotAllowed } }
+}
+
+priv bundle App = { smallcast.Front, Keys, Mac, std.sys.Stdio, std.sys.Fs }
+
+pub struct Rig {
+    panel: smallcast.Panel
+    home: str
+    failed: u64 = 0
+}
+
+priv const EMPTY: u32 = 0
+priv const TYPED: u32 = 1
+priv const NOW: u32 = 2
+priv const CONTROL: u32 = 0x40000
+priv const COMMAND: u32 = 0x100000
+
+priv const F18: u32 = 79
+priv const F19: u32 = 80
+
+/// The user's own shortcuts would let a hidden check answer the user's keys.
+priv fn chord(key: u32) -> shortcuts.Shortcut { shortcuts.Shortcut { key, cmd: true, shift: true, ctrl: true, opt: true, label: "" } }
+
+priv const DOWN: (u32, u32) = (125, 0xF701)
+priv const UP: (u32, u32) = (126, 0xF700)
+priv const ENTER: (u32, u32) = (36, 13)
+priv const ESCAPE: (u32, u32) = (53, 27)
+priv const BACKSPACE: (u32, u32) = (51, 127)
+priv const S: (u32, u32) = (1, 's')
+
+priv fn tap(key: (u32, u32)) needs { Keys } { Keys.press(key.0, 0, key.1) }
+
+priv fn command(key: (u32, u32)) needs { Keys } { Keys.press(key.0, COMMAND, key.1) }
+
+priv fn typed(text: str) needs { Keys } { Keys.commit(std.bytes.of_str(text)) }
+
+priv fn title_of(p: smallcast.Panel, row: u64) -> str {
+    match p.palette.launcher.row(row, p.palette.now) { .Some(r) => r.title, .None => "nothing" }
+}
+
+priv fn screen_of(p: smallcast.Panel) -> str {
+    if p.palette.form is .Some(f) { return ", form \"${f.name.value}\" \"${f.text.text()}\" \"${f.url.value}\", on the name ${f.stop == .Name}, saving ${f.saving}, asking ${f.confirming}, error \"${f.error}\"" }
+    if p.palette.launcher.view is .Palette { "" } else { ", another screen" }
+}
+
+pub fn Rig.expect(mut r: Rig, desk: smallcast.Desk, what: str, holds: |smallcast.Panel| -> bool) needs { smallcast.Front, std.sys.Stdio } {
+    let began = std.sys.Clock.now()
+    let end = began + 8_000_000_000
+    let held = holds(r.panel)
+    while !held && std.sys.Clock.now() < end {
+        let _ = r.panel.turn(desk, 20)
+        held = holds(r.panel)
+    }
+    if held {
+        let ms = (std.sys.Clock.now() - began) / 1_000_000
+        std.sys.Stdio.eprintln(if ms < 1500 { "ok    $what" } else { "ok    $what (after $ms ms)" })
+    } else {
+        r.failed += 1
+        let l = r.panel.palette.launcher
+        std.sys.Stdio.eprintln("FAIL  $what: shown ${r.panel.shown}, query \"${l.query}\", mode ${l.mode}, message \"${l.message}\", error \"${l.error}\", row ${l.selected} of ${l.len()} is ${title_of(r.panel, l.selected)}${screen_of(r.panel)}")
+    }
+}
+
+priv fn settle(mut r: Rig, desk: smallcast.Desk, ms: u64) needs { smallcast.Front } {
+    let end = std.sys.Clock.now() + ms * 1_000_000
+    while std.sys.Clock.now() < end { let _ = r.panel.turn(desk, 10) }
+}
+
+pub fn main() -> u8 {
+    let failed = provide { std.sys.Host, std.tasks.PoolTasks, std.sys.ProcSys, ui.WindowHost, smallcast.NativeSys, rank.Libm, Keys, Mac, smallcast.Typist.Counter } {
+        let args = std.os.args()
+        let start_of: Option<str> = if args.len() == 2 && args[0] == "start" { .Some(args[1].clone()) } else { .None }
+        if start_of is .Some(what) && what == "hidden" { Mac.start_hidden() }
+        smallcast.NativeSys.make_app()
+        Mac.guard()
+        let home = std.sys.Env.var("HOME") ?? ""
+        let folder = std.path.join(home, "Library/Application Support/smallcast-blood")
+        let board = own_board()
+        let start = smallcast.bring_over(folder, home)
+        let rig = Rig { panel: smallcast.Panel.create(start, board), home: home.clone() }
+        if !smallcast.take_shortcut(mut rig.panel.window, smallcast.OPEN_SHORTCUT, chord(F18)) {
+            std.sys.Stdio.eprintln("FAIL  the shortcut of the check is taken")
+            rig.failed += 1
+        }
+        let host = rig.panel.window.host_handle()
+        let measuring = std.os.args().contains("measure")
+        if start_of is .Some(_) { board.watch(host) } else if !measuring { system_functions(mut rig, board) }
+        let desk = smallcast.Desk.new(home, host, board)
+        scope {
+            let workers = fork { smallcast.work(desk, start) }
+            rig.panel.begin(desk)
+            if start_of is .Some(what) {
+                if what.starts_with("update ") { updates(mut rig, desk, what[7..what.len()].clone()) } else if what.starts_with("quit ") { quits(mut rig, desk, what[5..what.len()].clone()) } else { starts(mut rig, desk, board, what) }
+            } else if measuring {
+                measure(mut rig, desk, board)
+                measure_system(mut rig)
+            } else {
+                script(mut rig, desk)
+                lists(mut rig, desk)
+                snippet_forms(mut rig, desk)
+                quicklink_forms(mut rig, desk)
+                form_troubles(mut rig, desk)
+                report_screens(mut rig, desk)
+                preferences_screen(mut rig, desk)
+                asking(mut rig, desk)
+                trouble(mut rig, desk)
+            }
+            let began = std.sys.Clock.now()
+            desk.close()
+            std.tasks.Task.join_ok(move workers)
+            let took = (std.sys.Clock.now() - began) / 1_000_000
+            note(mut rig, took < 500, "the workers end at once, also with a program that hangs ($took ms)")
+        }
+        if !measuring && start_of.is_none() { afterwards(mut rig, folder) }
+        smallcast.Desk.release(move desk)
+        rig.panel.window.close()
+        Mac.release_board()
+        rig.failed
+    }
+    if failed == 0 { 0 } else { 1 }
+}

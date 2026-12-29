@@ -1,0 +1,159 @@
+namespace smallcast.check
+
+/// One start of the app, in a home folder that `starts.sh` has prepared for `what`.
+priv fn starts(mut r: Rig, desk: smallcast.Desk, board: smallcast.Pasteboard, what: str) needs { App, std.sys.Host } {
+    r.expect(desk, "$what: the lists are loaded") { p => p.palette.launcher.lists.apps.len() > 0 }
+    settle(mut r, desk, 100)
+    open(mut r, desk)
+    settle(mut r, desk, 100)
+    let error = r.panel.palette.launcher.error.clone()
+    let home = r.home.clone()
+    match what {
+        "copied" => {
+            note(mut r, error.is_empty(), "copied: no notice: \"$error\"")
+            r.expect(desk, "copied: the recent item of the old app is the first row") { p => title_of(p, 0) == "Old docs" }
+            finds_old_data(mut r, desk, what)
+        }
+        "partly" => note(mut r, error.starts_with("Not everything came over") && error.contains("snippets.json"), "partly: one notice names what is missing: \"$error\"")
+        "quiet" => note(mut r, error.is_empty(), "quiet: no notice again: \"$error\"")
+        "hidden" => {
+            note(mut r, Mac.was_hidden() == 1, "hidden: macOS starts the app hidden")
+            r.expect(desk, "hidden: the shortcut still puts the panel on the screen") { p => p.shown && Keys.on_screen() == 1 }
+            close(mut r, desk)
+            note(mut r, Mac.hide() == 1, "hidden: macOS hides the app later")
+            open(mut r, desk)
+            r.expect(desk, "hidden: the shortcut puts the panel on the screen again") { p => p.shown && Keys.on_screen() == 1 }
+        }
+        "older" => {
+            note(mut r, error.is_empty(), "older: no notice: \"$error\"")
+            r.expect(desk, "older: of the recent rows only the one that still exists is shown, first") { p => title_of(p, 0) == "Old docs" && removed_rows(p) == "" }
+            for name in REMOVED {
+                typed(name)
+                r.expect(desk, "older: \"$name\" finds no command") { p => p.palette.query.value == name && p.palette.launcher.query == name && find_row(p, name).is_none() }
+                command(A)
+                tap(BACKSPACE)
+                r.expect(desk, "older: the field is empty again") { p => p.palette.query.value.is_empty() }
+            }
+            finds_old_data(mut r, desk, what)
+            pick(mut r, desk, "open preferences", "Open Preferences")
+            r.expect(desk, "older: Preferences shows what was learned, without what is gone") { p => learned_only_what_is_left(p, 32) }
+            press(mut r, desk, "Retrain now")
+            r.expect(desk, "older: and so after a new training on the old log") { p => learned_only_what_is_left(p, 32) && says(p, "just now") && on_disk(home, "recommender_state.json").contains("docker:blue-db") }
+            press(mut r, desk, "Include snippets in search")
+            r.expect(desk, "older: a setting is changed") { _ => has(home, "\"show_snippets_inline\": false") }
+            escape(mut r, desk)
+            pick(mut r, desk, "show analytics", "Show Analytics")
+            r.expect(desk, "older: Analytics still counts the old uses") { p => analytics_of(p) is .Some(a) && says(p, "blue-db · shell") && a.tiles.len() > 0 }
+            escape(mut r, desk)
+        }
+        "restored" => {
+            pick(mut r, desk, "open preferences", "Open Preferences")
+            press(mut r, desk, "Include snippets in search")
+            r.expect(desk, "restored: the settings are saved once") { _ => has(home, "\"show_snippets_inline\": false") }
+            press(mut r, desk, "Connect")
+            r.expect(desk, "restored: Connect pushes a first commit") { p => place(p, "Sync now", "").is_some() && commits(home) == 1 }
+            note(mut r, elsewhere(home, "older version") == "done", "restored: a machine with an older version backs up its files")
+            press(mut r, desk, "Pull")
+            r.expect(desk, "restored: Pull brings the backup of an older version") { p => p.config is .Some(c) && c.screenshot_dirs.contains("/made/up") && p.palette.launcher.lists.snippets.len() == 1 }
+            escape(mut r, desk)
+            finds_old_data(mut r, desk, what)
+        }
+        "blood" | "simple" => {
+            note(mut r, error.is_empty(), "$what: no notice: \"$error\"")
+            for light in [0i32, 1i32] {
+                Mac.look(light)
+                let wanted: look.Shade = if what == "blood" { .Blood } else if light == 1 { .Light } else { .Dark }
+                r.expect(desk, "$what: the colours are right while macOS is ${if light == 1 { "light" } else { "dark" }}") { p => p.palette.shade == wanted }
+            }
+            let home = r.home.clone()
+            let saved = on_disk(home, "config.json")
+            preferences_open(mut r, desk)
+            press(mut r, desk, "Include snippets in search")
+            r.expect(desk, "$what: another setting is saved") { _ => on_disk(home, "config.json") != saved }
+            escape(mut r, desk)
+        }
+        "picking" => {
+            let home = r.home.clone()
+            preferences_open(mut r, desk)
+            press(mut r, desk, "Blood")
+            r.expect(desk, "picking: Blood is on disk") { _ => has(home, "\"theme\": \"blood\"") }
+            escape(mut r, desk)
+        }
+        "damaged" => {
+            note(mut r, error.starts_with("config.json could not be read"), "damaged: a notice names the config: \"$error\"")
+            enter(mut r, desk, "clipboard history", "Show Clipboard History")
+            r.expect(desk, "damaged: the clipboard list adds its own") { p => p.palette.launcher.error.contains("\nclipboard.json could not be read") }
+            tap(ESCAPE)
+            tap(ESCAPE)
+            refuses(mut r, desk, what, "config.json could not be read")
+        }
+        "spoiled" => {
+            note(mut r, error.is_empty(), "spoiled: at first all is well: \"$error\"")
+            pick(mut r, desk, "open preferences", "Open Preferences")
+            r.expect(desk, "spoiled: Preferences shows") { p => place(p, "Connect", "").is_some() }
+            let config = std.path.join(r.home, "${smallcast.DATA}/config.json")
+            note(mut r, (try std.sys.write_text(config, "{\"active")).is_ok(), "spoiled: the config is damaged meanwhile")
+            press(mut r, desk, "Connect")
+            r.expect(desk, "spoiled: the backup cannot note its end, and Preferences says why nothing is saved") { p => p.palette.launcher.error.contains("config.json could not be read") && says(p, "config.json could not be read") && place(p, "Connect", "").is_none() }
+            escape(mut r, desk)
+            refuses(mut r, desk, what, "config.json could not be read")
+        }
+        _ => {
+            note(mut r, error.contains("could not be copied") && error.contains("tries again"), "$what: a notice says so: \"$error\"")
+            note(mut r, find_row(r.panel, "Old reply").is_none(), "$what: no old snippet is shown")
+            let _ = other(["copy", board.name.clone(), "copied while nothing may be saved"])
+            Keys.press(24, COMMAND, '=')
+            r.expect(desk, "$what: the panel works") { p => p.palette.zoom > 1.0 }
+            refuses(mut r, desk, what, "could not be copied")
+        }
+    }
+    close(mut r, desk)
+}
+
+priv const REMOVED: [str; 7] = [
+    "Show Running Agents", "Show Vite Ports", "Show Docker Containers", "Show System Stats", "Show GitHub PRs", "Search GitHub Issues", "GitHub Issues Assigned to Me",
+]
+
+priv fn removed_rows(p: smallcast.Panel) -> str {
+    let out = ""
+    for row in 0..p.palette.launcher.len() { if REMOVED.any({ name => name == title_of(p, row) }) { out.push(title_of(p, row)) } }
+    out
+}
+
+priv fn learned_only_what_is_left(p: smallcast.Panel, events: u64) -> bool {
+    says(p, "with $events uses") && says(p, "quicklink:Old docs") && !(["docker:", "github_pr:", "github_issue:", "agent:", "vite:"].any { kind => says(p, kind) })
+}
+
+/// The list says at every opening why nothing is saved, and so do the forms and Preferences.
+priv fn refuses(mut r: Rig, desk: smallcast.Desk, what: str, why: str) needs { App } {
+    close(mut r, desk)
+    open(mut r, desk)
+    r.expect(desk, "$what: the next opening says so again") { p => is_list(p) && p.palette.launcher.error.contains(why) }
+    command(N)
+    r.expect(desk, "$what: a form opens") { p => p.palette.form.is_some() }
+    typed("Not to be saved")
+    tab_to(mut r, desk, .Text, "the text")
+    typed("a text")
+    command(ENTER)
+    r.expect(desk, "$what: it refuses to save and says why") { p => p.palette.form is .Some(f) && f.error.contains(why) && !f.saving }
+    tap(ESCAPE)
+    r.expect(desk, "$what: Escape goes back") { p => is_list(p) }
+    pick(mut r, desk, "open preferences", "Open Preferences")
+    r.expect(desk, "$what: Preferences says why it can save nothing") { p => says(p, why) && place(p, "Include snippets in search", "").is_none() }
+    note(mut r, times_said(r.panel, why) == 1, "$what: and says it once")
+    tap(ESCAPE)
+    r.expect(desk, "$what: Escape goes back from there too") { p => is_list(p) }
+}
+
+priv fn times_said(p: smallcast.Panel, text: str) -> u64 {
+    let times = 0u64
+    for i in 0..p.scene.slab.v.decl.len() { if name_at(p, i).contains(text) { times += 1 } }
+    times
+}
+
+priv fn finds_old_data(mut r: Rig, desk: smallcast.Desk, what: str) needs { App } {
+    typed("old")
+    r.expect(desk, "$what: the old snippet and quicklink are found") { p => find_row(p, "Old reply").is_some() && find_row(p, "Old docs").is_some() }
+    tap(ESCAPE)
+    r.expect(desk, "$what: Escape empties the field") { p => p.palette.query.value.is_empty() }
+}

@@ -1,0 +1,422 @@
+namespace launcher
+
+@derive(Copy, Eq)
+priv enum Outcome { Filter, Executed, Cancelled }
+
+@derive(Copy)
+priv enum Next { Nothing, Paste, PasteSoon, LoadLists, LoadClipboard, CopyLatest, Confirmed { action: live.SystemAction } }
+
+priv struct Execution {
+    session: Session
+    kind: str
+    name: str
+    started_ms: u64
+    query: str
+    rows: u64
+    filter: Option<rank.Kind>
+}
+
+priv struct Running {
+    number: u64
+    execution: Option<Execution> = .None
+    // The key the row counts as recently used under, once it has worked.
+    recent: str = ""
+    message: str = ""
+    message_ms: u64 = 0
+    next: Next = .Nothing
+    trouble: str = ""
+    quiet: bool = false
+}
+
+priv struct Asking { names: Vec<str>, answers: Map<str, str>, url: str, open_in: store.OpenIn, run: Running }
+
+fn Launcher.press(mut l: Launcher, key: Key, mods: Mods, now_ms: u64, mut out: Vec<Request>) needs { rank.Libm } {
+    l.menu = .None
+    if l.view is .Placeholder { .. } {
+        if key == .Escape { l.cancel_asking(now_ms, mut out) }
+        return
+    }
+    if !(l.view is .Palette) { return }
+    let ctrl = mods.ctrl && !mods.cmd && !mods.opt
+    match key {
+        .Down => l.move_down(),
+        .Up => l.move_up(),
+        .Enter => l.press_enter(mods.cmd, now_ms, mut out),
+        .Escape => {
+            l.pending_delete = .None
+            out.push(.Hide)
+        }
+        // With text in the field, ⌘⌫ edits it.
+        .Backspace => if mods.cmd && l.query.is_empty() { l.press_delete(now_ms, mut out) }
+        .Delete => if mods.cmd { l.press_delete(now_ms, mut out) }
+        .Char { c } => if ctrl {
+            if c == 'n' || c == 'j' { l.move_down() }
+            if c == 'p' || c == 'k' { l.move_up() }
+            if c == 'u' { l.set_query("", now_ms, mut out) }
+        } else if mods.cmd {
+            match std.text.lower_char(c) {
+                'c' => l.press_copy(mods.shift, mut out),
+                'r' => if l.target() is .Some(item) && l.path_of(item) is .Some(path) {
+                    out.push(.Hide)
+                    out.push(.RevealFile { number: l.start(Running { number: 0 }), path })
+                }
+                'n' => l.change_view(.CreateSnippet, now_ms, mut out),
+                ',' => l.change_view(.Preferences, now_ms, mut out),
+                'e' => if l.target() is .Some(item) {
+                    if item is .Snippet(at) { l.change_view(.EditSnippet(l.lists.snippets[at].clone()), now_ms, mut out) }
+                    if item is .Quicklink(at) { l.change_view(.EditQuicklink(l.lists.quicklinks[at].clone()), now_ms, mut out) }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+fn Launcher.move_down(mut l: Launcher) { if l.selected + 1 < l.len() { l.select(l.selected + 1) } }
+
+fn Launcher.move_up(mut l: Launcher) { if l.selected > 0 { l.select(l.selected - 1) } }
+
+/// The row the keys act on: none while the files on screen still belong to an earlier search.
+fn Launcher.target(l: Launcher) -> Option<Item> {
+    if l.mode is .Files | .Screenshots && !l.files_fit() { return .None }
+    l.item(l.selected)
+}
+
+fn Launcher.path_of(l: Launcher, item: Item) -> Option<str> {
+    match item {
+        .File { at } => .Some(l.lists.files[at].path.clone()),
+        .Skill { at } => .Some(l.lists.skills[at].path.clone()),
+        _ => .None,
+    }
+}
+
+fn Launcher.press_enter(mut l: Launcher, cmd: bool, now_ms: u64, mut out: Vec<Request>) needs { rank.Libm } {
+    let .Some(item) = l.target() else {
+        if l.mode == .All && !rank.trim(l.query).is_empty() { l.enter(.Files, now_ms, mut out) }
+        return
+    }
+    if cmd && l.path_of(item) is .Some(path) {
+        out.push(.Hide)
+        out.push(.OpenFile { number: l.start(Running { number: 0 }), path })
+        return
+    }
+    l.run(item, now_ms, mut out)
+}
+
+fn Launcher.press_copy(mut l: Launcher, shift: bool, mut out: Vec<Request>) {
+    let .Some(item) = l.target() else { return }
+    let .Some(path) = l.path_of(item) else { return }
+    if shift && item is .Skill { .. } {
+        out.push(.CopySkill { number: l.start(Running { number: 0, message: "Skill copied to clipboard", message_ms: 900 }), path })
+        return
+    }
+    if shift && item is .File(at) && l.lists.files[at].is_image {
+        out.push(.Hide)
+        out.push(.CopyImage { number: l.start(Running { number: 0, message: "Image copied to clipboard", message_ms: 1100 }), path })
+        return
+    }
+    l.copy_path(path, mut out)
+}
+
+fn Launcher.copy_path(mut l: Launcher, path: str, mut out: Vec<Request>) {
+    out.push(.Hide)
+    out.push(.CopyText { number: l.start(Running { number: 0, message: "Path copied", message_ms: 700 }), text: path.clone(), private: false })
+}
+
+fn Launcher.press_delete(mut l: Launcher, now_ms: u64, mut out: Vec<Request>) {
+    let .Some(item) = l.target() else { return }
+    let (id, name, snippet) = match item {
+        .Clipboard { at } => {
+            let id = l.lists.clipboard[at].id.clone()
+            out.push(.DeleteClipboard { number: l.start(Running { number: 0, next: .LoadClipboard }), id })
+            return
+        }
+        .Snippet { at } => (l.lists.snippets[at].id.clone(), l.lists.snippets[at].name.clone(), true),
+        .Quicklink { at } => (l.lists.quicklinks[at].id.clone(), l.lists.quicklinks[at].name.clone(), false),
+        _ => return,
+    }
+    if l.pending_delete is .Some(p) && p.id == id && p.snippet == snippet {
+        l.pending_delete = .None
+        let number = l.start(Running { number: 0, next: .LoadLists })
+        out.push(if snippet { .DeleteSnippet { number, id } } else { .DeleteQuicklink { number, id } })
+        return
+    }
+    l.pending_delete = .Some(PendingDelete { id, name, snippet, until: now_ms + DELETE_WAIT_MS })
+}
+
+fn Launcher.start(mut l: Launcher, move run: Running) -> u64 {
+    run.number = l.number()
+    let number = run.number
+    l.running.push(run)
+    number
+}
+
+fn Launcher.take_running(mut l: Launcher, number: u64) -> Option<Running> {
+    let at = l.running.find_index { run => run.number == number }?
+    l.running.try_remove(at)
+}
+
+fn Launcher.run(mut l: Launcher, item: Item, now_ms: u64, mut out: Vec<Request>) needs { rank.Libm } {
+    let entry = l.lists.entry(item)
+    let calc = item == .Calc
+    // Files and sums are never ranked by use, so they must not push out the rows that are.
+    let recent = if calc || item is .File { .. } | .Clipboard { .. } { "" } else { entry.key() }
+    let named = entry.usage_key()
+    let colon = named.find(":") ?? 0
+    // A clip is named by its text, which may be a password.
+    let name = if item is .Clipboard { .. } { store.CLIPBOARD_ENTRY } else { named[colon + 1..named.len()].clone() }
+    let run = Running {
+        number: 0, recent
+        execution: .Some(Execution {
+            session: l.session.clone(), kind: if calc { "calc" } else { named[0..colon].clone() }, name
+            started_ms: now_ms, query: l.query.clone(), rows: l.len(), filter: l.mode.kind()
+        })
+    }
+    match item {
+        .Command { at } => l.run_command(l.lists.commands[at].id.clone(), move run, now_ms, mut out),
+        .App { at } => {
+            out.push(.Hide)
+            out.push(.RunApp { number: l.start(move run), path: l.lists.apps[at].path.clone() })
+        }
+        .Snippet { at } => {
+            run.message = "Copied to clipboard"
+            run.message_ms = 1100
+            run.next = .PasteSoon
+            out.push(.CopyText { number: l.start(move run), text: l.lists.snippets[at].text.clone(), private: true })
+        }
+        .Quicklink { at } => l.run_quicklink(at, move run, mut out),
+        .Clipboard { at } => {
+            run.message = "Pasted from history"
+            run.message_ms = 800
+            run.next = .Paste
+            out.push(.CopyText { number: l.start(move run), text: l.lists.clipboard[at].text.clone(), private: true })
+        }
+        .File { at } => {
+            let path = l.lists.files[at].path.clone()
+            let image = l.lists.files[at].is_image
+            out.push(.Hide)
+            if l.mode != .Screenshots {
+                out.push(.OpenFile { number: l.start(move run), path })
+                return
+            }
+            run.message = if image { "Screenshot copied to clipboard" } else { "Path copied" }
+            run.message_ms = 1100
+            let number = l.start(move run)
+            out.push(if image { .CopyImage { number, path } } else { .CopyText { number, text: path, private: false } })
+        }
+        .Skill { at } => {
+            run.message = "Path copied"
+            run.message_ms = 700
+            out.push(.Hide)
+            out.push(.CopyText { number: l.start(move run), text: l.lists.skills[at].path.clone(), private: false })
+        }
+        .Calc => {
+            let .Some(sum) = l.results.calc else { return }
+            let text = sum.result.clone()
+            run.message = "= $text copied"
+            run.message_ms = 1100
+            out.push(.CopyText { number: l.start(move run), text, private: false })
+        }
+    }
+}
+
+priv fn mode_of(command: str) -> Option<Mode> {
+    match command {
+        "search.snippets" => .Some(.Snippets),
+        "search.quicklinks" => .Some(.Quicklinks),
+        "show.clipboard" => .Some(.Clipboard),
+        "files.find" => .Some(.Files),
+        "files.screenshots" => .Some(.Screenshots),
+        "skills.search" => .Some(.Skills),
+        _ => .None,
+    }
+}
+
+priv fn view_of(command: str) -> Option<View> {
+    match command {
+        "create.snippet" => .Some(.CreateSnippet),
+        "create.quicklink" => .Some(.CreateQuicklink),
+        "open.preferences" => .Some(.Preferences),
+        "help.show" => .Some(.Help),
+        "show.analytics" => .Some(.Analytics),
+        _ => .None,
+    }
+}
+
+priv struct Question { title: str, message: str, yes: str, action: live.SystemAction }
+
+priv fn question_of(command: str) -> Option<Question> {
+    let unsaved = "macOS will close all apps. Unsaved work may be lost."
+    match command {
+        "system.empty_trash" => .Some(Question { title: "Empty Trash?", message: "This permanently deletes everything in your Trash.", yes: "Empty Trash", action: .EmptyTrash }),
+        "system.restart" => .Some(Question { title: "Restart your Mac?", message: unsaved, yes: "Restart", action: .Restart }),
+        "system.shut_down" => .Some(Question { title: "Shut down your Mac?", message: unsaved, yes: "Shut Down", action: .ShutDown }),
+        "system.log_out" => .Some(Question { title: "Log out of your account?", message: "macOS will close all apps in this session.", yes: "Log Out", action: .LogOut }),
+        _ => .None,
+    }
+}
+
+fn Launcher.run_command(mut l: Launcher, id: str, move run: Running, now_ms: u64, mut out: Vec<Request>) needs { rank.Libm } {
+    if mode_of(id) is .Some(mode) {
+        l.finish(move run, .Filter, now_ms, mut out)
+        l.query = ""
+        l.enter(mode, now_ms, mut out)
+        return
+    }
+    if view_of(id) is .Some(view) {
+        l.finish(move run, .Executed, now_ms, mut out)
+        l.change_view(move view, now_ms, mut out)
+        return
+    }
+    if question_of(id) is .Some(question) {
+        run.next = .Confirmed(question.action)
+        out.push(.Hide)
+        out.push(.Confirm { number: l.start(move run), title: question.title, message: question.message, yes: question.yes })
+        return
+    }
+    match id {
+        "screenshots.copy_latest_path" => {
+            run.next = .CopyLatest
+            out.push(.LoadScreenshots { number: l.start(move run), limit: 1 })
+        }
+        "app.check_updates" => {
+            run.trouble = "Update check failed: "
+            out.push(.CheckUpdates(l.start(move run)))
+        }
+        "system.lock" | "system.sleep" => {
+            out.push(.Hide)
+            out.push(.System { number: l.start(move run), action: if id == "system.lock" { .Lock } else { .Sleep } })
+        }
+        _ => if id.starts_with(PANE) {
+            out.push(.OpenPane { number: l.start(move run), pane: id[PANE.len()..id.len()].clone() })
+        }
+    }
+}
+
+fn Launcher.run_quicklink(mut l: Launcher, at: u64, move run: Running, mut out: Vec<Request>) {
+    let url = l.lists.quicklinks[at].url.clone()
+    let names = placeholders(url)
+    let open_in = l.lists.quicklinks[at].open_in
+    if names.is_empty() {
+        out.push(.Hide)
+        out.push(.OpenQuicklink { number: l.start(move run), url, answers: Map.new<str, str>(), open_in })
+        return
+    }
+    l.view = .Placeholder(names[0].clone())
+    l.asking = .Some(Asking { names, answers: Map.new<str, str>(), url, open_in, run })
+}
+
+fn Launcher.answer(mut l: Launcher, move text: str, mut out: Vec<Request>) {
+    let .Some(asking) = std.mem.take(mut l.asking) else { return }
+    let given = asking.answers.len()
+    asking.answers.insert(asking.names[given].clone(), text)
+    if given + 1 < asking.names.len() {
+        l.view = .Placeholder(asking.names[given + 1].clone())
+        l.asking = .Some(asking)
+        return
+    }
+    l.view = .Palette
+    let Asking { answers, url, open_in, run, .. } = move asking
+    out.push(.Hide)
+    out.push(.OpenQuicklink { number: l.start(move run), url, answers, open_in })
+}
+
+fn Launcher.cancel_asking(mut l: Launcher, now_ms: u64, mut out: Vec<Request>) {
+    let .Some(asking) = std.mem.take(mut l.asking) else { return }
+    l.view = .Palette
+    let Asking { run, .. } = move asking
+    l.finish(move run, .Cancelled, now_ms, mut out)
+}
+
+fn Launcher.copy_latest(mut l: Launcher, number: u64, files: Vec<live.FileEntry>, now_ms: u64, mut out: Vec<Request>) {
+    let .Some(run) = l.take_running(number) else { return }
+    if !(run.next is .CopyLatest) { return }
+    run.next = .Nothing
+    run.message_ms = 1100
+    if files.is_empty() {
+        run.message = "No screenshots found"
+        l.succeed(move run, now_ms, mut out)
+        return
+    }
+    run.message = "Copied: ${files[0].name}"
+    out.push(.Hide)
+    out.push(.CopyText { number: l.start(move run), text: files[0].path.clone(), private: false })
+}
+
+fn Launcher.succeed(mut l: Launcher, move run: Running, now_ms: u64, mut out: Vec<Request>) {
+    if !run.message.is_empty() && !run.quiet { l.say(run.message, run.message_ms, now_ms) }
+    match run.next {
+        .Nothing | .CopyLatest => {}
+        .Paste => l.paste(mut out),
+        .PasteSoon => l.paste_at = .Some(now_ms + run.message_ms),
+        .LoadLists => l.load_lists(mut out),
+        .LoadClipboard => l.load_clipboard(mut out),
+        .Confirmed { action } => {
+            out.push(.Hide)
+            out.push(.System { number: l.start(Running { number: 0 }), action })
+        }
+    }
+    l.finish(move run, .Executed, now_ms, mut out)
+}
+
+fn Launcher.paste(mut l: Launcher, mut out: Vec<Request>) {
+    out.push(.Hide)
+    out.push(.Paste(l.start(Running { number: 0 })))
+}
+
+fn Launcher.fail(mut l: Launcher, number: u64, why: str, now_ms: u64, mut out: Vec<Request>) needs { rank.Libm } {
+    if l.take_running(number) is .Some(run) {
+        if run.next is .LoadClipboard { l.load_clipboard(mut out) }
+        if run.execution is .Some(e) { l.record_execution(e, .Executed, .Some(why.clone()), now_ms, mut out) }
+        l.show_error("${run.trouble}$why", now_ms)
+        return
+    }
+    let a = l.asked
+    // An answer that newer ones have replaced must not complain either.
+    if number != a.lists && number != a.files && number != a.clipboard && number != a.skills { return }
+    l.show_error(why, now_ms)
+    if number == a.lists { l.go_back(number, now_ms, mut out) }
+}
+
+fn Launcher.finish(mut l: Launcher, move run: Running, outcome: Outcome, now_ms: u64, mut out: Vec<Request>) {
+    let .Some(e) = run.execution else { return }
+    l.record_execution(e, outcome, .None, now_ms, mut out)
+    if run.recent.is_empty() || outcome == .Cancelled { return }
+    l.recents.touch(run.recent, now_ms)
+    l.ranking += 1
+    out.push(.SaveRecents)
+}
+
+fn Launcher.record_execution(l: Launcher, e: Execution, outcome: Outcome, error: Option<str>, now_ms: u64, mut out: Vec<Request>) {
+    let o = std.json.object()
+    o.push("kind", string(e.kind))
+    o.push("name", string(e.name))
+    o.push("outcome", string(match outcome { .Filter => "filter", .Executed => "executed", .Cancelled => "cancelled" }))
+    o.push("success", .Bool { value: error.is_none() })
+    if error is .Some(why) { o.push("error", string(why)) }
+    o.push("duration_ms", number(now_ms.saturating_sub(e.started_ms)))
+    o.push("q", string(e.query))
+    o.push("result_count", number(e.rows))
+    o.push("dwell_ms", number(now_ms.saturating_sub(e.session.started_ms)))
+    o.push("kind_filter", kind_name(e.filter))
+    out.push(.Record(store.Event { ts: now_ms, session_id: e.session.id.clone(), kind: "execute", data: o.finish() }))
+}
+
+fn Launcher.record(l: Launcher, kind: str, move data: std.json.Value, now_ms: u64, mut out: Vec<Request>) {
+    out.push(.Record(store.Event { ts: now_ms, session_id: l.session.id.clone(), kind: kind.clone(), data }))
+}
+
+priv fn string(s: str) -> std.json.Value { .Str { value: s.clone() } }
+
+priv fn number(n: u64) -> std.json.Value { std.json.Value.from_u64(n) }
+
+priv fn kind_name(kind: Option<rank.Kind>) -> std.json.Value {
+    let .Some(k) = kind else { return .Null }
+    .Str { value: std.json.encode(k).trim_matches("\"") }
+}
+
+priv fn object(members: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let o = std.json.object()
+    for m in members { o.push(m.0, m.1) }
+    o.finish()
+}

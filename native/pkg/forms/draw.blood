@@ -1,0 +1,107 @@
+namespace forms
+
+const PAGE_PAD: f32 = 14.0
+const TEXT_H: f32 = 120.0
+
+priv fn shortcuts(f: Form, mut v: ui.View<Msg>) {
+    v.key(.Tab, ui.Mods {}, .Tab { back: false })
+    v.key(.Tab, ui.Mods { shift: true }, .Tab { back: true })
+    for bits in 0u32..16 {
+        let mods = ui.Mods { cmd: bits & 1 != 0, ctrl: bits & 2 != 0, shift: bits & 4 != 0, opt: bits & 8 != 0 }
+        v.key(.Escape, mods, .Escape)
+        if mods.cmd || mods.ctrl { v.key(.Enter, mods, .Save) }
+        if f.editing.is_some() && mods.cmd && !mods.ctrl && !mods.opt {
+            v.key(.Backspace, mods, .Delete)
+            v.key(.Delete, mods, .Delete)
+        }
+    }
+}
+
+priv fn header(f: Form, mut v: ui.View<Msg>, c: look.Colors) {
+    let title = look.text_style(mut v, 14.0, ui.FACE_MEDIUM, c.ink)
+    v.row("header", ui.Box { gap: 8.0, align: .Center, pad: ui.Insets { left: PAGE_PAD, top: 12.0, right: PAGE_PAD, bottom: 8.0 } }) { mut v =>
+        v.text_box("title", if f.editing.is_some() { "Edit item" } else { "New item" }, .Fill, .Hug, title)
+        if f.editing.is_none() {
+            look.choice(mut v, "kind", ["Snippet", "Quicklink"], if f.kind is .Snippet { 0 } else { 1 }, c) { i => .Show { kind: if i == 0 { .Snippet } else { .Quicklink } } }
+        }
+    }
+    look.rule(mut v, "under header", c)
+}
+
+priv fn label(mut v: ui.View<Msg>, text: str, stop: Stop, c: look.Colors) {
+    look.label(mut v, "name", text, c)
+    v.on_click(.Go { stop })
+}
+
+priv fn line(mut v: ui.View<Msg>, key: str, text: str, hint: str, f: ui.TextField, stop: Stop, c: look.Colors, send: |move ui.FieldChange| -> Msg from {}) {
+    v.col(key, ui.Box { gap: 4.0 }) { mut v =>
+        label(mut v, text, stop, c)
+        look.field(mut v, "field", hint, f, c) { move change => send(move change) }
+        v.on_input { move e => if e.kind is .Focus { .Send(.At { stop }) } else { .Pass } }
+    }
+}
+
+priv fn snippet_fields(f: Form, mut v: ui.View<Msg>, c: look.Colors) {
+    v.col("text", ui.Box { gap: 4.0 }) { mut v =>
+        v.row("label", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+            label(mut v, "Text", .Text, c)
+            if f.sensitive {
+                let link = v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_REGULAR), color: .Some(c.accent), bg: .Some(ui.Color.clear()), hover_opacity: .Some(0.8), pad: ui.Insets.zero() })
+                v.button_styled("peek", if f.peeking { "Hide" } else { "Peek" }, link, .Peek)
+            }
+        }
+        look.area(mut v, "field", "Paste content…", f.text, look.AreaSpec { w: f.width - 2.0 * look.BORDER - 2.0 * PAGE_PAD, h: TEXT_H, hidden: f.masked(), erases_line: f.editing.is_none() }, c) { move change => .Text { change: move change } }
+    }
+    look.switch_row(mut v, "sensitive", "Treat as sensitive", "Hides the value in the palette list and masks it here. Run / paste still works as normal.", f.sensitive, c, .Sensitive)
+}
+
+priv fn quicklink_fields(f: Form, mut v: ui.View<Msg>, c: look.Colors) {
+    line(mut v, "url", "URL (use {placeholder} for arguments)", "https://github.com/search?q={query}", f.url, .Url, c) { move change => .Url { change: move change } }
+    v.col("open in", ui.Box { gap: 4.0 }) { mut v =>
+        label(mut v, "Open in", .OpenIn, c)
+        look.choice(mut v, "choice", BROWSER_NAMES, f.browser(), c) { choice => .OpenIn { choice } }
+    }
+}
+
+priv fn delete_banner(name: str, mut v: ui.View<Msg>, c: look.Colors) {
+    let back = v.style(ui.Style {
+        bg: .Some(c.tint(c.danger, 0.10)), radius: 8.0, border_w: 1.0, border: .Some(c.tint(c.danger, 0.45)),
+        shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.15,
+    })
+    let ink = look.text_style(mut v, 13.0, ui.FACE_REGULAR, c.danger_ink)
+    let strong = look.text_style(mut v, 13.0, ui.FACE_MEDIUM, c.danger_ink)
+    let cap = c.tint(c.danger, 0.15)
+    v.col("confirm", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 42.0 } }) { mut v =>
+        v.row("banner", ui.Box { gap: 4.0, align: .Center, justify: .Center, style: back, pad: ui.Insets.xy(15.0, 11.0) }) { mut v =>
+            v.text_box("delete", "Delete", .Hug, .Hug, ink)
+            v.col("name", ui.Box { w: .Hug, max_w: 320.0 }) { mut v => v.text_box("name", name, .Hug, .Hug, strong) }
+            v.text_box("press", "? Press", .Hug, .Hug, ink)
+            look.key_cap(mut v, "again key", "⌘⌫", c.danger_ink, cap)
+            v.text_box("again", "again to confirm,", .Hug, .Hug, ink)
+            look.key_cap(mut v, "cancel key", "esc", c.danger_ink, cap)
+            v.text_box("cancel", "to cancel.", .Hug, .Hug, ink)
+        }
+    }
+}
+
+pub fn draw(f: Form, mut v: ui.View<Msg>) {
+    let c = look.colors(f.shade)
+    shortcuts(f, mut v)
+    let outer = look.frame_box(mut v, c)
+    v.stack("form", outer) { mut v =>
+        v.col("page", ui.Box { h: .Fill }) { mut v =>
+            header(f, mut v, c)
+            v.col("body", ui.Box { h: .Fill, gap: 10.0, pad: ui.Insets.all(PAGE_PAD) }) { mut v =>
+                line(mut v, "name", "Name", "e.g. Email signature", f.name, .Name, c) { move change => .Name { change: move change } }
+                if f.kind is .Snippet { snippet_fields(f, mut v, c) } else { quicklink_fields(f, mut v, c) }
+                line(mut v, "keyword", "Keyword (optional)", "e.g. sig", f.keyword, .Keyword, c) { move change => .Keyword { change: move change } }
+            }
+            let hints: Vec<look.Hint> = [look.Hint { keys: "⌘↵", what: "Save" }]
+            if f.editing.is_some() { hints.push(look.Hint { keys: "⌘⌫", what: "Delete" }) }
+            hints.push(look.Hint { keys: "esc", what: "Cancel" })
+            look.footer(mut v, c, hints, if f.saving { "Saving…" } else { "" })
+        }
+        if f.confirming && f.editing is .Some(e) { delete_banner(e.name, mut v, c) }
+        if !f.error.is_empty() { look.banner(mut v, "error", f.error, c, .Forget { number: f.error_number }) }
+    }
+}

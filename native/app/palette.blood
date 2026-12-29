@@ -1,0 +1,330 @@
+namespace smallcast
+
+pub const SEARCH_H: f32 = 52.0
+pub const LIST_GAP: f32 = 6.0
+pub const ROW_H: f32 = 48.0
+pub const PREVIEW_W: f32 = 320.0
+pub const PREVIEW_PAD: f32 = 12.0
+const PULL: f32 = 4.0
+const ZOOM_STEP: f64 = 0.1
+
+pub enum Msg {
+    Edit { change: ui.FieldChange }
+    Answer { change: ui.FieldChange }
+    Give
+    Key { key: launcher.Key, mods: launcher.Mods }
+    Press { x: f32, y: f32 }
+    Move { x: f32, y: f32 }
+    Release { y: f32 }
+    Menu { x: f32, y: f32, row_y: f32 }
+    MenuCopy
+    Wheel { dy: f32 }
+    CloseChip
+    CloseError
+    Form { inner: forms.Msg }
+    Report { inner: reports.Msg }
+    Preferences { inner: preferences.Input }
+    Scroll { dy: f32 }
+    Back
+    Zoom { steps: i64 }
+    Focus
+}
+
+pub enum Wish {
+    Step { input: launcher.Input }
+    Zoom { zoom: f64 }
+    Drag { path: str }
+    Form { request: forms.Request }
+    Scroll { dy: f32 }
+    Report { msg: reports.Msg }
+    Prefer { request: preferences.Request }
+}
+
+pub struct Shown { pub item: launcher.Item, pub row: launcher.Row, pub icon: ui.ImageId, pub kind: ui.ImageId }
+
+/// `image` is `.None` for a picture that cannot be read.
+@derive(Copy)
+pub struct Picture { pub image: Option<ui.ImageId>, pub w: f32 = 0.0, pub h: f32 = 0.0 }
+
+priv struct Press { on: Option<str>, x: f32, y: f32 }
+
+pub struct Palette {
+    pub launcher: launcher.Launcher
+    pub now: u64
+    pub query: ui.TextField = ui.TextField {}
+    pub answer: ui.TextField = ui.TextField {}
+    pub shade: look.Shade = look.Shade.Dark
+    pub zoom: f64 = 1.0
+    pub offset: f32 = 0.0
+    pub wishes: Vec<Wish> = []
+    /// The rows on screen, from `first` on.
+    pub shown: Vec<Shown> = []
+    pub first: u64 = 0
+    pub label: str = ""
+    pub hint: str = ""
+    pub footer: launcher.Footer = launcher.Footer { left: [], right: [] }
+    pub preview: Option<launcher.Preview> = .None
+    pub menu_x: f32 = 0.0
+    pub menu_y: f32 = 0.0
+    pub icons: Map<str, ui.ImageId> = Map.new<str, ui.ImageId>()
+    pub pictures: Map<str, Picture> = Map.new<str, Picture>()
+    pub large: Option<(str, Picture)> = .None
+    pub body: Option<(str, str)> = .None
+    pub form: Option<forms.Form> = .None
+    /// Tells an answer for this form from one for a form that has been closed.
+    pub form_number: u64 = 0
+    pub reports: reports.Reports
+    /// `.None` until the config is read.
+    pub preferences: Option<preferences.Preferences> = .None
+    /// Why nothing can be saved, if so.
+    pub refusal: str = ""
+    mode: Option<launcher.Mode> = .None
+    pressed: Option<Press> = .None
+    looked: Look = Look {}
+}
+
+pub fn Palette.size(p: Palette) -> ui.Size {
+    ui.Size { w: (look.WIDTH.to_f64() / p.zoom).round().to_f32(), h: (look.HEIGHT.to_f64() / p.zoom).round().to_f32() }
+}
+
+/// How wide the list and its footer are beside a preview.
+pub fn Palette.list_w(p: Palette) -> f32 { p.size().w - 2.0 * look.BORDER - (if p.preview.is_some() { PREVIEW_W } else { 0.0 }) }
+
+pub fn Palette.list_h(p: Palette) -> f32 { p.size().h - 2.0 * look.BORDER - SEARCH_H - look.FOOTER_H - 2.0 * LIST_GAP }
+
+priv fn Palette.row_at(p: Palette, y: f32) -> u64 { (std.num.max(y + p.offset, 0.0) / ROW_H).to_u64() }
+
+/// Names what stands at `y`, also after the lists have changed.
+priv fn Palette.thing_at(p: Palette, y: f32) -> Option<str> {
+    let lists = p.launcher.lists
+    .Some(match p.launcher.item(p.row_at(y))? {
+        .Calc => "sum ${p.launcher.query}"
+        .Command { at } => "command ${lists.commands[at].id}"
+        .Snippet { at } => "snippet ${lists.snippets[at].id}"
+        .Quicklink { at } => "quicklink ${lists.quicklinks[at].id}"
+        .App { at } => "app ${lists.apps[at].path}"
+        .Clipboard { at } => "clip ${lists.clipboard[at].id}"
+        .File { at } => "file ${lists.files[at].path}"
+        .Skill { at } => "skill ${lists.skills[at].path}"
+    })
+}
+
+priv fn Palette.scroll_to(mut p: Palette, offset: f32) {
+    let most = std.num.max(p.launcher.len().to_f32() * ROW_H - p.list_h(), 0.0)
+    p.offset = std.num.clamp(offset, 0.0, most)
+}
+
+priv fn Palette.step(mut p: Palette, move input: launcher.Input) { p.wishes.push(.Step(input)) }
+
+priv fn Palette.point(mut p: Palette, x: f32, y: f32) {
+    if p.pressed is .Some(press) {
+        if std.num.max((x - press.x).abs(), (y - press.y).abs()) < PULL { return }
+        if p.launcher.item(p.row_at(press.y)) is .Some(.File { at }) && p.thing_at(press.y) == press.on {
+            p.wishes.push(.Drag(p.launcher.lists.files[at].path.clone()))
+            p.pressed = .None
+        }
+        return
+    }
+    let row = p.row_at(y)
+    if row != p.launcher.selected && p.launcher.menu.is_none() { p.step(.Pointed(row)) }
+}
+
+pub fn update(mut p: Palette, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .Edit { change } => {
+            let _ = p.query.apply_change(change)
+            if p.query.value != p.launcher.query { p.step(.Query(p.query.value.clone())) }
+        }
+        .Answer { change } => { let _ = p.answer.apply_change(change) }
+        .Give => {
+            p.step(.Answered(p.answer.value.clone()))
+            p.answer = ui.TextField {}
+        }
+        .Key { key, mods } => p.step(.Key { key, mods })
+        .Press { x, y } => {
+            if p.launcher.menu.is_some() { p.step(.MenuClosed) }
+            p.pressed = .Some(Press { on: p.thing_at(y), x, y })
+        }
+        .Move { x, y } => p.point(x, y)
+        .Release { y } => if std.mem.take(mut p.pressed) is .Some(press) && press.on.is_some() && press.on == p.thing_at(y) { p.step(.Clicked(p.row_at(y))) }
+        .Menu { x, y, row_y } => {
+            p.menu_x = x
+            p.menu_y = y
+            p.step(.RightClicked(p.row_at(row_y)))
+        }
+        .MenuCopy => p.step(.MenuCopyPath)
+        .Wheel { dy } => {
+            p.scroll_to(p.offset + dy)
+            p.show_rows(false)
+        }
+        .CloseChip => p.step(.ChipClosed)
+        .CloseError => p.step(.ErrorClosed)
+        .Back => p.step(.Back)
+        .Zoom { steps } => p.wishes.push(.Zoom(if steps == 0 { 1.0 } else { std.num.clamp(p.zoom + steps.to_f64() * ZOOM_STEP, SMALLEST, LARGEST) }))
+        .Focus => match p.launcher.view {
+            .Palette => cmds.focus(ui.key("palette").child("main").child("search").child("query"))
+            .Placeholder { .. } => cmds.focus(ui.key("over").child("ask").child("body").child("answer"))
+            _ => p.tell_form(.Open, mut cmds)
+        }
+        .Form { inner } => p.tell_form(move inner, mut cmds)
+        .Report { inner } => p.wishes.push(.Report(move inner))
+        .Preferences { inner } => p.prefer(move inner)
+        .Scroll { dy } => p.wishes.push(.Scroll(dy))
+    }
+    cmds
+}
+
+priv fn Palette.tell_form(mut p: Palette, move msg: forms.Msg, mut cmds: ui.Cmds<Msg>) {
+    let .Some(f) = std.mem.take(mut p.form) else { return }
+    let own = ui.Cmds.new<forms.Msg>()
+    forms.update(mut f, move msg, mut own)
+    own.drain { move effect => cmds.push(effect.map { move m => Msg.Form(move m) }) }
+    for request in move std.mem.take(mut f.requests) { p.wishes.push(.Form(move request)) }
+    p.form = .Some(move f)
+}
+
+pub fn Palette.prefer(mut p: Palette, move input: preferences.Input) {
+    let .Some(f) = std.mem.take(mut p.preferences) else { return }
+    f.update(move input)
+    for request in move std.mem.take(mut f.requests) { p.wishes.push(.Prefer(move request)) }
+    p.preferences = .Some(move f)
+}
+
+/// Makes the form when its view opens and drops it when the view closes.
+priv fn Palette.follow_form(mut p: Palette) {
+    let wanted: Option<forms.Form> = match p.launcher.view {
+        .CreateSnippet => .Some(forms.Form.create(.Snippet))
+        .CreateQuicklink => .Some(forms.Form.create(.Quicklink))
+        .EditSnippet { snippet } => .Some(forms.Form.edit_snippet(snippet))
+        .EditQuicklink { quicklink } => .Some(forms.Form.edit_quicklink(quicklink))
+        _ => .None
+    }
+    let old = std.mem.take(mut p.form)
+    let .Some(f) = move wanted else { return }
+    if move old is .Some(same) { f = same } else { p.form_number += 1 }
+    f.within = ui.key("over").child("item")
+    f.shade = p.shade
+    f.width = p.size().w
+    p.form = .Some(move f)
+}
+
+/// The report that the launcher's view asks for.
+pub fn Palette.wanted_report(p: Palette) -> reports.Screen {
+    match p.launcher.view {
+        .Help => .Help
+        .Analytics => .Analytics
+        _ => .None
+    }
+}
+
+/// What an event leaves as it was: the lists themselves, or also which part of them is on screen.
+@derive(Copy, Eq)
+pub enum Kept { Nothing, Lists, Scroll }
+
+/// Brings what is drawn in line with the launcher.
+pub fn Palette.follow(mut p: Palette, kept: Kept) {
+    if p.query.value != p.launcher.query { p.query.set(p.launcher.query) }
+    if p.mode != .Some(p.launcher.mode) {
+        p.mode = .Some(p.launcher.mode)
+        p.label = p.launcher.mode.label()
+        p.hint = p.launcher.mode.placeholder()
+        p.footer = p.launcher.mode.footer()
+    }
+    p.follow_form()
+    if std.mem.take(mut p.preferences) is .Some(f) {
+        f.shade = p.shade
+        f.now_ms = p.now
+        p.preferences = .Some(move f)
+    }
+    let top = p.launcher.selected.to_f32() * ROW_H
+    p.scroll_to(if kept != .Scroll { std.num.clamp(p.offset, top + ROW_H - p.list_h(), top) } else { p.offset })
+    p.show_rows(kept == .Nothing)
+    p.preview = p.launcher.preview(p.now)
+}
+
+pub fn Palette.show_rows(mut p: Palette, renewed: bool) {
+    p.first = p.row_at(0.0)
+    let end = std.num.min(p.row_at(p.list_h()) + 1, p.launcher.len())
+    let old = std.mem.take(mut p.shown)
+    for row in p.first..end {
+        let .Some(item) = p.launcher.item(row) else { break }
+        if !renewed && item != .Calc && (old.find_index { s => s.item == item }) is .Some(at) {
+            if (try old.swap_remove(at)) is .Ok(same) { p.shown.push(same) }
+            continue
+        }
+        if p.launcher.row(row, p.now) is .Some(text) {
+            let icon = match text.icon {
+                .Command { id } => p.icon(ICON, command_shape(id))
+                .Folder => p.icon(ICON, "folder")
+                .Kind { mark } => p.icon(GLYPH, tile(mark).0)
+                _ => ui.ImageId.none()
+            }
+            p.shown.push(Shown { item, kind: p.icon(KIND_ICON, kind_shape(text.mark)), icon, row: text })
+        }
+    }
+}
+
+priv fn Palette.icon(p: Palette, side: f32, name: str) -> ui.ImageId { p.icons.get(icon_key(side, name)) ?? ui.ImageId.none() }
+
+/// What a worker should load for the rows and the preview on screen, if that has changed.
+pub fn Palette.next_look(mut p: Palette) -> Option<Look> {
+    let look = Look {}
+    match p.preview {
+        .Some(.Screenshot { path, .. }) => if !(p.large is .Some(l) && l.0 == path) {
+            look.pictures.push(Want { path: path.clone(), side: p.pixels(PREVIEW_W - 2.0 * PREVIEW_PAD), large: true })
+        }
+        .Some(.Skill { path, .. }) => if !(p.body is .Some(b) && b.0 == path) { look.body = .Some(path.clone()) }
+        _ => ()
+    }
+    for s in p.shown {
+        if s.row.icon is .Picture(path) && !p.pictures.contains(path) { look.pictures.push(Want { path: path.clone(), side: p.pixels(ICON), large: false }) }
+    }
+    if look == p.looked { return .None }
+    p.looked = look.clone()
+    .Some(look)
+}
+
+priv fn Palette.pixels(p: Palette, side: f32) -> u32 { (side.to_f64() * PIXELS.to_f64() * p.zoom).ceil().to_u32() }
+
+priv const MOST_PICTURES: u64 = 200
+
+priv fn upload(mut window: ui.Window, picture: Option<Thumbnail>) -> Picture needs { ui.WindowHost } {
+    let .Some(t) = picture else { return Picture { image: .None } }
+    Picture { image: .Some(window.upload_image(std.buf.slice<u8>(t.rgba, 0, t.width * t.height * 4), t.width, t.height)), w: t.width.to_f32(), h: t.height.to_f32() }
+}
+
+priv fn drop(mut window: ui.Window, picture: Picture) needs { ui.WindowHost } {
+    if picture.image is .Some(image) { window.release_image(image) }
+}
+
+pub fn Palette.keep_icons(mut p: Palette, mut window: ui.Window, icons: Vec<Drawn>) needs { ui.WindowHost } {
+    for icon in icons {
+        let t = icon.picture
+        let image = window.upload_image(std.buf.slice<u8>(t.rgba, 0, t.width * t.height * 4), t.width, t.height)
+        if p.icons.lookup(icon.key) is .Some(old) { window.release_image(old) }
+        p.icons.insert(icon.key.clone(), image)
+    }
+}
+
+pub fn Palette.keep_picture(mut p: Palette, mut window: ui.Window, path: str, large: bool, picture: Option<Thumbnail>) needs { ui.WindowHost } {
+    let kept = upload(mut window, picture)
+    if large {
+        if std.mem.replace(mut p.large, .Some((path.clone(), move kept))) is .Some(old) { drop(mut window, old.1) }
+        return
+    }
+    if p.pictures.len() >= MOST_PICTURES { p.drop_rows(mut window) }
+    if p.pictures.remove(path) is .Some(old) { drop(mut window, old) }
+    p.pictures.insert(path.clone(), move kept)
+}
+
+priv fn Palette.drop_rows(mut p: Palette, mut window: ui.Window) needs { ui.WindowHost } {
+    p.pictures.for_each { _, picture => drop(mut window, picture) }
+    p.pictures.clear()
+    p.looked = Look {}
+}
+
+pub fn Palette.drop_pictures(mut p: Palette, mut window: ui.Window) needs { ui.WindowHost } {
+    if p.pictures.len() > 0 { p.drop_rows(mut window) }
+    if std.mem.take(mut p.large) is .Some(old) { drop(mut window, old.1) }
+    p.body = .None
+}

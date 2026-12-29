@@ -1,0 +1,29 @@
+namespace smallcast
+
+/// Where the data is, inside the home folder.
+pub const DATA: str = "Library/Application Support/smallcast-blood"
+
+/// `folder` is `.None` when the old data could not be copied: nothing may be saved then, or the next start would find own data and not copy.
+pub struct Start { pub folder: Option<str>, pub notice: str = "" }
+
+/// Copies the old app's data once, before anything reads the folder.
+pub fn bring_over(folder: str, home: str) -> Start needs { std.sys.Fs, std.sys.Stdio } {
+    let old = std.path.join(home, "Library/Application Support/smallcast")
+    let outcome = try { migrate.copy_once(old, folder, home)? } catch {
+        std.sys.IoError { kind, path } => {
+            std.sys.Stdio.eprintln("smallcast: could not copy the old data: $path: $kind")
+            return Start { folder: .None, notice: "Your data from the old smallcast could not be copied: $kind. Nothing is saved until it is. The next start tries again." }
+        }
+    }
+    Start { folder: .Some(folder.clone()), notice: if outcome is .Copied(report) { left_behind(report) } else { "" } }
+}
+
+priv fn left_behind(report: migrate.Report) -> str {
+    let count = report.problems.len()
+    if count == 0 { return "" }
+    let first = report.problems[0]
+    let more = if count == 1 { "" } else { ", and ${count - 1} more" }
+    "Not everything came over from the old smallcast: ${file_name(first.path)}: ${first.why}$more. The list is in migration/report.json."
+}
+
+priv fn file_name(path: str) -> str { path[(path.rfind("/") catch { NotFound {} => return path.clone() }) + 1..path.len()].clone() }

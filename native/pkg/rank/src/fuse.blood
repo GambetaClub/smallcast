@@ -1,0 +1,144 @@
+namespace rank
+
+priv const MAX_BITS: u64 = 32
+priv const MAX_ERRORS: u64 = 11
+priv const THRESHOLD: f64 = 0.35
+
+@derive(Copy)
+struct Field { text: Span, exponent: f64, letters: u64 }
+
+/// What each long field answered for up to 32 letters of a query.
+struct Distances { pattern: Vec<u16>, errors: Vec<Option<u64>> }
+
+struct Matcher {
+    masks: Vec<u32> = Vec.filled(65536, 0)
+    totals: Vec<f64> = []
+    matched: Vec<bool> = []
+}
+
+priv fn field_norm(text: str) -> f64 {
+    (1.0 / std.f64.sqrt(count_words(text).to_f64()) * 1000.0 + 0.5).floor() / 1000.0
+}
+
+// The weight stays raw: Fuse 7.3.0 normalizes weights in its key store but scores with the index's keys.
+priv fn push_field(mut fields: Vec<Field>, mut table: Vec<u16>, mut units: Vec<u16>, weight: f64, text: str) {
+    if trim_start(text).is_empty() { return }
+    let span = push_lower(text, mut table, mut units)
+    // A long text has nearly every letter, so finding out which is no help.
+    let letters: u64 = if span.len() > LONG { ~0u64 } else { 0 }
+    if letters == 0 { for i in span.from..span.to { letters = letters | (1 << (units[i] & 63).to_u64()) } }
+    fields.push(Field { text: span, exponent: weight * field_norm(text), letters })
+}
+
+priv fn max_errors(len: u64) -> u64 {
+    let n: u64 = 0
+    while (n + 1).to_f64() / len.to_f64() <= THRESHOLD { n += 1 }
+    n
+}
+
+// Fuse's bitap for ignoreLocation: every error level advances together, right to left.
+priv fn fewest_errors(text: [u16], masks: Vec<u32>, len: u64, allowed: u64) -> Option<u64> {
+    let rows: [u32; 12] = [0, 1, 3, 7, 15, 31, 63, 127, 255, 511, 1023, 2047]
+    let done: u32 = 1 << (len - 1).to_u32()
+    let levels = allowed + 1
+    let best: Option<u64> = .None
+    let i = text.len()
+    while i > 0 {
+        i -= 1
+        let hit = masks[text[i].to_u64()]
+        let below_old: u32 = 0
+        let below_new: u32 = 0
+        for d in 0..levels {
+            let old = rows[d]
+            let new = ((old << 1) | 1) & hit
+            if d > 0 { new = new | ((below_old | below_new) << 1) | 1 | below_old }
+            rows[d] = new
+            if new & done != 0 {
+                best = .Some(d)
+                levels = d
+                break
+            }
+            below_old = old
+            below_new = new
+        }
+        if levels == 0 { break }
+    }
+    best
+}
+
+priv fn same_units(a: [u16], b: [u16]) -> bool { a.len() == b.len() && starts_with(a, b) }
+
+fn Matcher.search(mut m: Matcher, pattern: [u16], units: Vec<u16>, fields: Vec<Field>, mut known: Vec<Distances>) {
+    m.totals.clear()
+    m.matched.clear()
+    for _ in fields {
+        m.totals.push(0.0)
+        m.matched.push(false)
+    }
+    let found: Vec<Distances> = []
+    let at: u64 = 0
+    let chunks: u64 = 0
+    while at < pattern.len() {
+        let from = if pattern.len() <= MAX_BITS { 0 } else { std.num.min(at, pattern.len() - MAX_BITS) }
+        let len = std.num.min(MAX_BITS, pattern.len())
+        at += MAX_BITS
+        chunks += 1
+        let counts: [u8; 64] = [0; 64]
+        let letters: u64 = 0
+        for i in 0..len {
+            let unit = pattern[from + i].to_u64()
+            m.masks[unit] = m.masks[unit] | (1 << (len - i - 1).to_u32())
+            counts[unit & 63] += 1
+            letters = letters | (1 << (unit & 63))
+        }
+        let allowed = max_errors(len)
+        // Typing past 32 letters changes only the last stretch of the query, and a long text is slow to search again.
+        let same = known.find_index { d => same_units(d.pattern, pattern[from..from + len]) }
+        let errors: Vec<Option<u64>> = []
+        for f in 0..fields.len() {
+            let absent = letters & ~fields[f].letters
+            let missing: u64 = 0
+            while absent != 0 {
+                missing += counts[absent.trailing_zeros()].to_u64()
+                absent = absent & (absent - 1)
+            }
+            let text = fields[f].text
+            let best: Option<u64> = if missing > allowed { .None } else if text.len() <= LONG {
+                fewest_errors(units.view_of()[text.from..text.to], m.masks, len, allowed)
+            } else if same is .Some(i) { known[i].errors[errors.len()] } else {
+                fewest_errors_long(units.view_of()[text.from..text.to], m.masks, len, allowed)
+            }
+            if text.len() > LONG { errors.push(best) }
+            if best is .Some(errors) {
+                m.matched[f] = true
+                m.totals[f] += std.num.max(0.001, errors.to_f64() / len.to_f64())
+            } else {
+                m.totals[f] += 1.0
+            }
+        }
+        for i in 0..len { m.masks[pattern[from + i].to_u64()] = 0 }
+        if !errors.is_empty() { found.push(Distances { pattern: pattern[from..from + len].to_vec(), errors }) }
+    }
+    known = found
+    for f in 0..fields.len() {
+        let text = fields[f].text
+        if same_units(units.view_of()[text.from..text.to], pattern) {
+            m.matched[f] = true
+            m.totals[f] = std.f64.EPSILON
+        } else {
+            m.totals[f] = m.totals[f] / chunks.to_f64()
+        }
+    }
+}
+
+fn Matcher.score(m: Matcher, fields: Vec<Field>, own: Span) -> Option<f64> needs { Libm } {
+    let any = false
+    let score: f64 = 1.0
+    for f in own.from..own.to {
+        if m.matched[f] {
+            any = true
+            score = score * js_pow(m.totals[f], fields[f].exponent)
+        }
+    }
+    if any { .Some(score) } else { .None }
+}

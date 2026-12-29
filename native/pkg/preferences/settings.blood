@@ -1,0 +1,63 @@
+namespace preferences
+
+@derive(Copy, Eq)
+pub enum Switch { Login, Updates, Snippets, Quicklinks, Recommendations, Backup, BackupAnalytics }
+
+pub enum Change {
+    Flip { switch: Switch, on: bool },
+    Theme(look.Theme),
+    ScreenshotDirs(Vec<str>),
+    BackupRemote(str),
+    BackupBranch(str),
+}
+
+priv struct Waiting { id: u64, change: Change }
+
+/// Starting at login is not in the config; it is asked for with `Request.StartAtLogin`.
+pub fn Change.apply(c: Change, mut config: store.Config) {
+    match c {
+        .Flip { switch, on } => match switch {
+            .Login => {},
+            .Updates => config.check_updates_on_launch = on,
+            .Snippets => config.show_snippets_inline = on,
+            .Quicklinks => config.show_quicklinks_inline = on,
+            .Recommendations => config.enable_recommendations = on,
+            .Backup => config.backup.enabled = on,
+            .BackupAnalytics => config.backup.include_analytics = on,
+        },
+        .Theme(theme) => config.theme = .Some(theme.to_text()),
+        .ScreenshotDirs(dirs) => config.screenshot_dirs = dirs.clone(),
+        .BackupRemote(remote) => config.backup.remote = remote.clone(),
+        .BackupBranch(branch) => config.backup.branch = branch.clone(),
+    }
+}
+
+priv fn same_setting(a: Change, b: Change) -> bool {
+    match a {
+        .Flip { switch, .. } => b is .Flip { switch: other, .. } && switch == other,
+        .Theme(_) => b is .Theme(_),
+        .ScreenshotDirs(_) => b is .ScreenshotDirs(_),
+        .BackupRemote(_) => b is .BackupRemote(_),
+        .BackupBranch(_) => b is .BackupBranch(_),
+    }
+}
+
+priv struct Settings { config: store.Config, login: bool }
+
+priv fn put(mut s: Settings, c: Change) {
+    if c is .Flip { switch: .Login, on } { s.login = on }
+    c.apply(mut s.config)
+}
+
+priv fn is_on(s: Settings, switch: Switch) -> bool {
+    let c = s.config
+    match switch {
+        .Login => s.login,
+        .Updates => c.check_updates_on_launch,
+        .Snippets => c.show_snippets_inline,
+        .Quicklinks => c.show_quicklinks_inline,
+        .Recommendations => c.enable_recommendations,
+        .Backup => c.backup.enabled,
+        .BackupAnalytics => c.backup.include_analytics,
+    }
+}

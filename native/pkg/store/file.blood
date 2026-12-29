@@ -1,0 +1,106 @@
+namespace store
+
+/// A file the app cannot read, or a value it would not read back. The file is left as it is.
+pub struct Corrupt { pub path: str, pub why: str }
+
+/// A file that could not be read when the app started: it is kept as `kept_as`, and the app began without it.
+pub struct Damaged { pub path: str, pub kept_as: str, pub why: str }
+
+pub struct Missing { pub id: str }
+
+priv const ZERO: std.text.Char = std.text.Char(48)
+priv const PRIVATE_FILE: u32 = 0o600
+priv const PRIVATE_DIR: u32 = 0o700
+
+/// Every change to the folder holds this until it is on disk. Give it back with `Fs.close_quiet`.
+pub fn lock(root: str) -> std.os.Fd needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(root, .Read)?
+    errdefer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.lock(fd, .Exclusive)?
+    fd
+}
+
+priv fn read(path: str) -> Option<std.json.Value> needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
+    let .Some(bytes) = bytes_of(path)? else { return .None }
+    try { .Some(parse(bytes)?) } catch {
+        e => fail Corrupt { path: path.clone(), why: e.format_in(bytes) }
+    }
+}
+
+priv fn bytes_of(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } fails { std.sys.IoError } {
+    try { .Some(std.sys.Fs.read(path)?) } catch {
+        std.sys.IoError { kind: .NotFound, .. } => .None,
+        _ => ?,
+    }
+}
+
+priv fn write(path: str, v: std.json.Value) needs { std.sys.Fs } fails { std.sys.IoError } { replace(path, pretty(v))? }
+
+/// Swaps in the whole file at once: a crash or a full disk leaves either the old one or the new one.
+// The name must end in `.tmp`: the backup ignores those, so a crash cannot push private data.
+pub fn replace(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    stage(path, bytes)?
+    errdefer remove_quiet("$path.tmp")
+    std.sys.Fs.rename("$path.tmp", path)?
+    sync_parent(path)?
+}
+
+priv fn stage(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let tmp = "$path.tmp"
+    if std.sys.Fs.exists(tmp)? { std.sys.Fs.remove(tmp)? }
+    write_new(tmp, bytes)?
+}
+
+priv fn keep_damaged(c: Corrupt) -> Damaged needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = std.sys.Fs.read(c.path)?
+    let n = 1u64
+    while std.sys.Fs.exists("${c.path}.damaged-$n")? { n += 1 }
+    let kept_as = "${c.path}.damaged-$n"
+    write_new(kept_as, bytes)?
+    sync_parent(kept_as)?
+    Damaged { path: c.path.clone(), kept_as, why: c.why.clone() }
+}
+
+priv fn write_new(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, PRIVATE_FILE)?
+    errdefer remove_quiet(path)
+    defer std.sys.Fs.close(move fd)?
+    std.sys.Fs.write_all(fd, bytes)?
+    std.sys.Fs.sync(fd, .Stable)?
+}
+
+priv fn remove_quiet(path: str) needs { std.sys.Fs } {
+    std.sys.Fs.remove(path) ?? ()
+}
+
+priv fn sync_parent(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(std.path.parent(path) ?? "."))?
+}
+
+/// Makes a folder only the user can open, and the missing ones above it.
+pub fn create_folder(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.exists(path)? { return }
+    create_folder(std.path.parent(path) catch { NotFound {} => { return } })?
+    // Another process may make it first.
+    if (try std.sys.Fs.create_dir_mode(path, PRIVATE_DIR)) is .Err(e) && !(e.kind is .Exists) { fail e }
+    sync_parent(path)?
+}
+
+priv fn now() -> str needs { std.sys.Clock } {
+    let ns = std.sys.Clock.wall().ns
+    let part = (ns % 1_000_000_000).to_u64()
+    let whole = std.time.format_rfc3339(std.time.Timestamp { ns: ns - ns % 1_000_000_000 })
+    let out = whole[0..whole.len() - 1].clone()
+    if part % 1_000 != 0 {
+        out.push(".")
+        out.push_u64_pad_start(part, 9, ZERO)
+    } else if part % 1_000_000 != 0 {
+        out.push(".")
+        out.push_u64_pad_start(part / 1_000, 6, ZERO)
+    } else if part != 0 {
+        out.push(".")
+        out.push_u64_pad_start(part / 1_000_000, 3, ZERO)
+    }
+    out.push("+00:00")
+    out
+}

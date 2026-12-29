@@ -1,0 +1,148 @@
+namespace migrate
+
+priv struct Copy { old: str, data: str, kept: str, report: Report }
+
+priv fn old_folder(mut c: Copy, home: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let files: Vec<str> = ["config.json", "clipboard.json", "analytics.jsonl", "recommender_state.json"]
+    for name in files { c.file(name, c.data)? }
+    let ids: Vec<str> = []
+    for entry in std.sys.Fs.list(c.old)? {
+        if entry.name == "workspaces" && kind_of(std.path.join(c.old, entry.name)) is .Some(.Dir) {
+            ids = c.workspaces()?
+        } else if !files.contains(entry.name) && !is_disposable(entry.name) {
+            c.extra(entry.name, entry.kind)?
+        }
+    }
+    let s = c.open_store(home)?
+    // Two apps must not push to one remote by themselves; the rest stays, ready to be switched on.
+    try {
+        s.update_config { mut config =>
+            config.backup.enabled = false
+            config.backup.last_synced_ms = .None
+            config.backup.last_error = .None
+        }?
+    } catch {
+        store.Corrupt { path, .. } => fail std.sys.IoError { kind: .Invalid, path }
+        _ => ?,
+    }
+    for id in ids {
+        s.config.active_workspace = id.clone()
+        let dir = std.path.join("workspaces", id)
+        try { s.snippets()?; () } catch {
+            store.Corrupt { why, .. } => c.set_aside(std.path.join(dir, "snippets.json"), why)?,
+            _ => ?,
+        }
+        try { s.quicklinks()?; () } catch {
+            store.Corrupt { why, .. } => c.set_aside(std.path.join(dir, "quicklinks.json"), why)?,
+            _ => ?,
+        }
+    }
+    if store.open_clipboard(c.data)?.damaged is .Some(damaged) {
+        // The store starts an empty history in its place, which the new app does not need.
+        std.sys.Fs.remove(std.path.join(c.data, "clipboard.json"))?
+        c.keep(damaged.kept_as, "clipboard.json", damaged.why)?
+    }
+    c.check_text("analytics.jsonl", false)?
+    c.check_text("recommender_state.json", true)?
+}
+
+priv fn is_disposable(name: str) -> bool {
+    let names: Vec<str> = [".backup-git", ".gitignore", ".DS_Store", "apps_cache.json", "icons", "instance.lock"]
+    names.contains(name) || name.ends_with(".tmp")
+}
+
+priv fn Copy.workspaces(mut c: Copy) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let ids: Vec<str> = []
+    for entry in c.entries("workspaces") {
+        let dir = std.path.join("workspaces", entry.name)
+        if !(kind_of(std.path.join(c.old, dir)) is .Some(.Dir)) {
+            if !is_disposable(entry.name) { c.extra(dir, entry.kind)? }
+            continue
+        }
+        store.create_folder(std.path.join(c.data, dir))?
+        for item in c.entries(dir) {
+            let path = std.path.join(dir, item.name)
+            if item.name == "snippets.json" || item.name == "quicklinks.json" {
+                c.file(path, c.data)?
+            } else if !is_disposable(item.name) {
+                c.extra(path, item.kind)?
+            }
+        }
+        ids.push(entry.name.clone())
+    }
+    ids
+}
+
+priv fn Copy.entries(mut c: Copy, dir: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } {
+    try { std.sys.Fs.list(std.path.join(c.old, dir))? } catch {
+        std.sys.IoError { kind, .. } => {
+            problem(mut c, dir, "cannot be listed: $kind")
+            []
+        }
+    }
+}
+
+priv fn Copy.extra(mut c: Copy, path: str, kind: std.sys.FileKind) needs { std.sys.Fs } fails { std.sys.IoError } {
+    match kind {
+        .Dir => for entry in c.entries(path) {
+            if !is_disposable(entry.name) { c.extra(std.path.join(path, entry.name), entry.kind)? }
+        }
+        .File => if c.file(path, c.kept)? { c.report.extras.push(path.clone()) }
+        _ => problem(mut c, path, "not a file or a folder, so not copied"),
+    }
+}
+
+/// Whether the file was copied. Only a failure to write stops the migration.
+priv fn Copy.file(mut c: Copy, path: str, into: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let from = std.path.join(c.old, path)
+    let bytes = try {
+        if kind_of(from) is .Some(k) && !(k is .File) {
+            problem(mut c, path, "not a file")
+            return false
+        }
+        std.sys.Fs.read(from)?
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            if !(kind is .NotFound) || std.sys.Fs.exists(from)? { problem(mut c, path, "cannot be read: $kind") }
+            return false
+        }
+    }
+    write_new(std.path.join(into, path), bytes)?
+    true
+}
+
+/// The store itself decides what is damaged, and writes its first config when there is none.
+priv fn Copy.open_store(mut c: Copy, home: str) -> store.Store needs { std.sys.Fs } fails { std.sys.IoError } {
+    let s = try { store.open(c.data, home)? } catch {
+        store.Corrupt { path, .. } => fail std.sys.IoError { kind: .Invalid, path }
+        _ => ?,
+    }
+    if s.damaged is .Some(damaged) { c.keep(damaged.kept_as, "config.json", damaged.why)? }
+    s
+}
+
+priv fn Copy.check_text(mut c: Copy, name: str, json: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = std.path.join(c.data, name)
+    if !std.sys.Fs.exists(path)? { return }
+    let bytes = std.sys.Fs.read(path)?
+    if (try std.bytes.validate_utf8(bytes)).is_err() {
+        c.set_aside(name, "not UTF-8")?
+    } else if json && (try std.json.Value.parse_bytes(bytes)).is_err() {
+        c.set_aside(name, "not JSON")?
+    }
+}
+
+priv fn Copy.set_aside(mut c: Copy, path: str, why: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    c.keep(std.path.join(c.data, path), path, why)?
+}
+
+priv fn Copy.keep(mut c: Copy, from: str, path: str, why: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let to = std.path.join(c.kept, path)
+    store.create_folder(std.path.parent(to) ?? ".")?
+    std.sys.Fs.rename(from, to)?
+    problem(mut c, path, why)
+}
+
+priv fn problem(mut c: Copy, path: str, why: str) {
+    c.report.problems.push(Problem { path: path.clone(), why: why.clone() })
+}

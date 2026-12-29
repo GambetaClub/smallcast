@@ -1,0 +1,8 @@
+Package {
+    name: "migrate"
+    entry: "migrate.parity.main"
+    deps: [
+        Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
+        Dep { name: "store", source: .Path { path: "../store" } }
+    ]
+}

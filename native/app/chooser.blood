@@ -1,0 +1,13 @@
+namespace smallcast
+
+pub const CHOSEN: u32 = 0x500A
+
+// Hide the panel first: it floats above the chooser. A `CHOSEN` event follows, also when the user cancels.
+pub fn choose_files(host: u64, title: str, extension: str) needs { NativeSys } {
+    NativeSys.choose_files(host, CHOSEN.to_u64(), std.bytes.of_str(title), std.bytes.of_str(extension))
+}
+
+pub fn chosen_files(ev: ui.engine.HostEvent) -> Vec<str> needs { NativeSys } {
+    if ev.a == 0 { return [] }
+    if take(CHOICES) is .Some(paths) { [path.clone() for path in paths.split("\0")] } else { [] }
+}

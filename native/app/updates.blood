@@ -1,0 +1,26 @@
+namespace smallcast
+
+pub const UPDATE: u32 = 0x500B
+const UPDATES: u32 = 3
+const CURRENT: i32 = 0
+const FOUND: i32 = 1
+const SHOWN: i32 = 2
+const FAILED: i32 = 3
+
+pub fn follow_updates(host: u64, automatic: bool) needs { NativeSys } { NativeSys.follow_updates(host, UPDATE.to_u64(), if automatic { 1 } else { 0 }) }
+
+/// An `UPDATE` event with the answer follows.
+pub fn check_updates(host: u64, number: u64) needs { NativeSys } { NativeSys.check_updates(host, UPDATE.to_u64(), number.to_i64()) }
+
+/// Each `UPDATE` event stands for one of these.
+pub fn update_news(ev: ui.engine.HostEvent) -> launcher.Input needs { NativeSys } {
+    let number = ev.b.to_u64()
+    let text = take(UPDATES) ?? ""
+    match ev.a {
+        CURRENT => .UpToDate { number, version: text }
+        FOUND => .Updating { number, version: text }
+        SHOWN => .Done(number)
+        FAILED => .Failed { number, why: text }
+        _ => .Notice(text)
+    }
+}

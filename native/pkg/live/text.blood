@@ -1,0 +1,48 @@
+namespace live
+
+// `std.text.trim` and `split_whitespace` only know ASCII whitespace; the old app uses all of Unicode's.
+priv fn trim_start(s: str) -> view str {
+    for (at, c) in std.text.char_indices(s) {
+        if !std.text.is_whitespace(c) { return s[at..s.len()] }
+    }
+    s[s.len()..s.len()]
+}
+
+priv fn trim_end(s: str) -> view str {
+    let end = 0u64
+    for (at, c) in std.text.char_indices(s) {
+        if !std.text.is_whitespace(c) { end = at + std.text.decode_char(s, at).len }
+    }
+    s[0..end]
+}
+
+priv fn trim(s: str) -> view str { trim_start(trim_end(s)) }
+
+priv fn word_end(s: str) -> Option<u64> {
+    for (at, c) in std.text.char_indices(s) {
+        if std.text.is_whitespace(c) { return .Some(at) }
+    }
+    .None
+}
+
+priv fn words(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let rest = trim(s).to_owned()
+    while word_end(rest) is .Some(end) {
+        out.push(rest[0..end].clone())
+        rest = trim_start(rest[end..rest.len()]).to_owned()
+    }
+    if !rest.is_empty() { out.push(rest) }
+    out
+}
+
+priv fn after(s: str, prefix: str) -> Option<view str> {
+    if s.starts_with(prefix) { .Some(s[prefix.len()..s.len()]) } else { .None }
+}
+
+priv fn one_of(list: [str], s: str) -> bool {
+    for x in list { if x == s { return true } }
+    false
+}
+
+priv fn last_part(path: str) -> str { std.path.file_name(path) ?? path.clone() }

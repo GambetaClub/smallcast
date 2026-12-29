@@ -1,0 +1,108 @@
+namespace rank.cli
+
+@derive(std.Json)
+priv struct RankCase {
+    entries: Vec<rank.Entry>
+    files: Vec<rank.Entry>
+    recents: Map<str, u64>
+    scores: Map<str, f32>
+    filter: Option<rank.Kind>
+    query: str
+    // What was typed into the same list before `query`.
+    before: Option<Vec<str>>
+}
+
+@derive(std.Json)
+priv struct CalcOutput { expr: str, result: str, raw: f64 }
+
+@derive(std.Json)
+priv struct RecentsCase { recents: Map<str, u64>, key: str, now_ms: u64 }
+
+@derive(std.Json)
+priv struct TrainCase { log: str, now_ms: u64, score_at_ms: u64 }
+
+@derive(std.Json)
+priv struct LoadCase { saved: str, score_at_ms: u64 }
+
+@derive(std.Json)
+priv struct TrainOutput { state: rank.Model, scores: Map<str, f32> }
+
+priv fn recents_of(map: Map<str, u64>) -> rank.Recents {
+    let r = rank.Recents {}
+    map.for_each { key, at => r.items.push(rank.Recent { key: key.clone(), at_ms: at }) }
+    r
+}
+
+priv fn rank_line(line: str, mut out: rank.Results) -> str needs { rank.Libm } fails { std.json.Bad } {
+    let c = std.json.decode<RankCase>(line)?
+    let ix = rank.Index.new(c.entries.clone())
+    ix.set_recents(recents_of(c.recents))
+    ix.set_usage(c.scores)
+    if c.before is .Some(typed) { for text in typed { ix.query(text, c.filter, c.files.len(), mut out) } }
+    ix.query(c.query, c.filter, c.files.len(), mut out)
+    let keys: Vec<str> = []
+    for row in out.rows {
+        match row {
+            .Entry(at) => keys.push(c.entries[at].key()),
+            .File(at) => keys.push(c.files[at].key()),
+            .Calc => if out.calc is .Some(calc) { keys.push("calc:calc:${calc.expr}") },
+        }
+    }
+    std.json.encode(keys)
+}
+
+priv fn calc_line(line: str) -> str needs { rank.Libm } fails { std.json.Bad } {
+    let .Some(c) = rank.evaluate(std.json.decode<str>(line)?) else { return "null" }
+    std.json.encode(CalcOutput { expr: c.expr, result: c.result, raw: c.raw })
+}
+
+priv fn recents_line(line: str) -> str fails { std.json.Bad } {
+    let c = std.json.decode<RecentsCase>(line)?
+    let r = recents_of(c.recents)
+    r.touch(c.key, c.now_ms)
+    std.json.encode(r.items)
+}
+
+priv fn load_line(line: str) -> str needs { rank.Libm } fails { std.json.Bad } {
+    let c = std.json.decode<LoadCase>(line)?
+    let state = rank.Model.from_json(c.saved)
+    let scores = state.scores(c.score_at_ms)
+    std.json.encode(TrainOutput { state, scores })
+}
+
+priv fn train_line(line: str) -> str needs { rank.Libm } fails { std.json.Bad } {
+    let c = std.json.decode<TrainCase>(line)?
+    let state = rank.Model.from_json(rank.Model.train(c.log, c.now_ms).to_json())
+    let scores = state.scores(c.score_at_ms)
+    std.json.encode(TrainOutput { state, scores })
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let args = std.os.args()
+    let mode = if args.is_empty() { "rank" } else { args[0].clone() }
+    let input = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut input)? > 0 {}
+    let text = input.to_str()?
+    let out = std.bytes.Bytes.new()
+    let results = rank.Results.new()
+    for line in text.lines_views() {
+        let answer = provide { rank.Libm } {
+            match mode {
+                "rank" => rank_line(line, mut results)?,
+                "calc" => calc_line(line)?,
+                "files" => std.json.encode(rank.FileSearch.parse(std.json.decode<str>(line)?)),
+                "recents" => recents_line(line)?,
+                "train" => train_line(line)?,
+                "load" => load_line(line)?,
+                _ => {
+                    std.sys.Stdio.eprintln("usage: rank [rank|calc|files|recents|train|load] < cases.jsonl")
+                    return 2
+                }
+            }
+        }
+        out.push_str(answer)
+        out.push_byte('\n')
+    }
+    std.sys.Stdio.write_out(out)?
+    0
+}

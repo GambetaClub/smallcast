@@ -1,0 +1,112 @@
+namespace look
+
+pub const WIDTH: f32 = 760.0
+pub const HEIGHT: f32 = 500.0
+pub const RADIUS: f32 = 14.0
+pub const BORDER: f32 = 1.0
+pub const FOOTER_H: f32 = 32.0
+const TOPBAR_H: f32 = 32.0
+
+pub fn frame_box<Msg>(mut v: ui.View<Msg>, c: Colors) -> ui.Box {
+    let style = v.style(ui.Style {
+        bg: .Some(c.back), radius: RADIUS, squircle: true, border_w: BORDER, border: .Some(c.line), clip_children: true,
+        pad: ui.Insets.all(BORDER),
+    })
+    ui.Box { h: .Fill, style }
+}
+
+@inline
+pub fn screen<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, title: str, c: Colors, close: Msg, body: |mut ui.View<Msg>| -> ()) {
+    v.key(.Escape, ui.Mods {}, close.clone())
+    let outer = frame_box(mut v, c)
+    v.col(key, outer) { mut v =>
+        let name = text_style(mut v, 13.0, ui.FACE_MEDIUM, c.ink)
+        v.row("topbar", ui.Box { h: .Fixed(TOPBAR_H), gap: 10.0, align: .Center, pad: ui.Insets { left: 14.0, top: 10.0, right: 14.0, bottom: 0.0 } }) { mut v =>
+            v.text_box("title", title, .Fill, .Hug, name)
+            let back = v.style(ui.Style {
+                font: ui.Font.sized(11.0, ui.FACE_REGULAR), color: .Some(c.tint(c.dim, 0.6)), hover_color: .Some(c.dim), bg: .Some(ui.Color.clear()),
+                pad: ui.Insets.zero(),
+            })
+            v.button_styled("back", "esc to close", back, close.clone())
+        }
+        v.scroll("body", ui.Box { h: .Fill, pad: ui.Insets { left: 18.0, top: 12.0, right: 18.0, bottom: 18.0 } }) { mut v => body(mut v) }
+    }
+}
+
+pub fn rule<Msg>(mut v: ui.View<Msg>, key: str, c: Colors) {
+    let style = v.style(ui.Style { bg: .Some(c.line) })
+    v.rect(key, ui.Box { h: .Fixed(1.0), style })
+}
+
+pub fn heading<Msg>(mut v: ui.View<Msg>, key: str, text: str, c: Colors) {
+    let style = text_style(mut v, 12.0, ui.FACE_MEDIUM, c.dim)
+    v.text(key, std.text.upper(text), style)
+}
+
+@inline
+pub fn card<Msg>(mut v: ui.View<Msg>, key: str, c: Colors, body: |mut ui.View<Msg>| -> ()) {
+    let style = v.style(ui.Style { bg: .Some(c.fill_1), radius: 8.0, border_w: 1.0, border: .Some(c.line) })
+    v.col(key, ui.Box { style, pad: ui.Insets.xy(15.0, 5.0) }) { mut v => body(mut v) }
+}
+
+pub fn note<Msg>(mut v: ui.View<Msg>, key: str, text: str, c: Colors) {
+    let style = text_style(mut v, 12.0, ui.FACE_REGULAR, c.dim)
+    v.text(key, text, style)
+}
+
+pub fn error<Msg>(mut v: ui.View<Msg>, key: str, text: str, c: Colors) {
+    let style = v.style(ui.Style {
+        bg: .Some(c.tint(c.danger, 0.10)), radius: 6.0, border_w: 1.0, border: .Some(c.tint(c.danger, 0.35)),
+    })
+    let ink = text_style(mut v, 13.0, ui.FACE_REGULAR, c.danger)
+    v.col(key, ui.Box { style, pad: ui.Insets.xy(13.0, 9.0) }) { mut v => v.text("text", text, ink) }
+}
+
+/// What went wrong, at the top of the window over whatever is shown.
+pub fn banner<Msg>(mut v: ui.View<Msg>, key: str, why: str, c: Colors, move close: Msg) {
+    let back = v.style(ui.Style { bg: .Some(c.danger_back), radius: 10.0, border_w: 1.0, border: .Some(c.tint(c.danger, 0.45)), shadow_blur: 32.0, shadow_dy: 12.0, shadow_alpha: 0.15 })
+    let ink = text_style(mut v, 12.0, ui.FACE_REGULAR, c.danger_ink)
+    let cross = v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(c.danger_ink), bg: .Some(ui.Color.clear()), opacity: 0.65, hover_opacity: .Some(1.0), pad: ui.Insets.xy(4.0, 2.0) })
+    v.col(key, ui.Box { pad: ui.Insets.all(6.0) }) { mut v =>
+        v.row("banner", ui.Box { gap: 12.0, align: .Center, style: back, pad: ui.Insets.xy(15.0, 10.0) }) { mut v =>
+            v.text_box("why", why, .Fill, .Hug, ink)
+            v.button_box("close", "✕", .Hug, .Hug, cross, move close)
+        }
+    }
+}
+
+pub fn key_cap<Msg>(mut v: ui.View<Msg>, key: str, text: str, ink: ui.Color, back: ui.Color) {
+    let style = ui.Style { font: ui.Font.sized(11.0, ui.FACE_REGULAR), color: .Some(ink), bg: .Some(back), radius: 4.0, pad: ui.Insets.xy(6.0, 1.0) }
+    plate(mut v, key, text, style, 0)
+}
+
+// A text node paints no background or corners, so a box around it does.
+fn plate<Msg>(mut v: ui.View<Msg>, key: str, text: str, style: ui.Style, states: u8) {
+    let back = v.style(style)
+    let ink = v.style(ui.Style { font: style.font, color: style.color })
+    v.col(key, ui.Box { w: .Hug, style: back }) { mut v =>
+        v.text_box("text", text, .Hug, .Hug, ink)
+        if states != 0 { v.describe(states, "") }
+    }
+}
+
+pub struct Hint { pub keys: str, pub what: str }
+
+pub fn footer<Msg>(mut v: ui.View<Msg>, c: Colors, hints: [Hint], status: str) {
+    let ink = text_style(mut v, 11.0, ui.FACE_REGULAR, c.dim)
+    rule(mut v, "over footer", c)
+    v.row("footer", ui.Box { h: .Fixed(FOOTER_H - 1.0), gap: 16.0, align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
+        for i in 0..hints.len() {
+            v.row_ix(i, ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                key_cap(mut v, "keys", hints[i].keys, c.dim, c.fill_3)
+                v.text_box("what", hints[i].what, .Hug, .Hug, ink)
+            }
+        }
+        v.spacer("space", .Fill, .Fixed(1.0))
+        if !status.is_empty() { v.text_box("status", status, .Hug, .Hug, ink) }
+    }
+}
+
+pub fn text_style<Msg>(mut v: ui.View<Msg>, size: f32, face: u8, color: ui.Color) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(color) })
+}

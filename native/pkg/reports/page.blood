@@ -1,0 +1,37 @@
+namespace reports
+
+/// Everything a screen shows. `visit` changes when the whole of it is replaced and starts again at the top.
+pub struct Page { pub title: str, pub hint: str = "esc to close", pub visit: u64, pub body: Body }
+
+pub enum Body {
+    Help { groups: Vec<HelpGroup>, footer: str }
+    Analytics { page: AnalyticsPage }
+    /// `path` is set in code type between `text` and `rest`.
+    Notice { text: str, path: str, rest: str, buttons: Vec<Button> }
+}
+
+pub struct Button { pub label: str, pub send: Msg }
+
+pub fn Reports.page(r: Reports) -> Option<Page> {
+    match r.screen {
+        .None => .None
+        .Help => .Some(Page { title: "Help · smallcast", visit: r.visit, body: help() })
+        .Analytics => .Some(Page { title: "Analytics · smallcast", visit: r.visit, body: r.analytics_body() })
+    }
+}
+
+priv fn Reports.analytics_body(r: Reports) -> Body {
+    let loading = r.work == .Load || r.work == .OutdatedLoad
+    let .Some(u) = r.usage else { return r.notice(loading || r.work == .Clear) }
+    if loading { return r.notice(true) }
+    if u.summary.total_events > 0 { return .Analytics(analytics_page(u, r.log_path, r.confirming)) }
+    .Notice {
+        text: "No events yet. Open the palette, run something, and the log will start filling up at "
+        path: r.log_path.clone(), rest: ".", buttons: []
+    }
+}
+
+priv fn Reports.notice(r: Reports, loading: bool) -> Body {
+    if loading && r.failed.is_empty() { return .Notice { text: "Loading…", path: "", rest: "", buttons: [] } }
+    .Notice { text: "Nothing to show: ${r.failed}", path: "", rest: "", buttons: [Button { label: "Refresh", send: .Refresh }] }
+}

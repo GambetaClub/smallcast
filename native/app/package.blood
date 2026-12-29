@@ -1,0 +1,27 @@
+Package {
+    name: "smallcast"
+    version: "0.4.0"
+    entry: "smallcast.main"
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "backup", source: .Path { path: "../pkg/backup" } }
+        Dep { name: "forms", source: .Path { path: "../pkg/forms" }, allow_ffi: true }
+        Dep { name: "launcher", source: .Path { path: "../pkg/launcher" }, allow_ffi: true }
+        Dep { name: "live", source: .Path { path: "../pkg/live" }, allow_ffi: true }
+        Dep { name: "look", source: .Path { path: "../pkg/look" }, allow_ffi: true }
+        Dep { name: "migrate", source: .Path { path: "../pkg/migrate" }, caps: [.Clock, .Fs, .Stdio] }
+        Dep { name: "preferences", source: .Path { path: "../pkg/preferences" }, allow_ffi: true }
+        Dep { name: "rank", source: .Path { path: "../pkg/rank" }, allow_ffi: true }
+        Dep { name: "reports", source: .Path { path: "../pkg/reports" }, allow_ffi: true }
+        Dep { name: "shortcuts", source: .Path { path: "../pkg/shortcuts" } }
+        Dep { name: "store", source: .Path { path: "../pkg/store" } }
+    ]
+    ffi: Ffi {
+        symbols: ["blood_ui_post_event", "sc_*"]
+        macos: Link {
+            c_sources: ["mac/native.m", "mac/pasteboard.m", "mac/paste.m", "mac/thumbnail.m", "mac/drag.m", "mac/question.m", "mac/chooser.m", "mac/login.m", "mac/updates.m"]
+            c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra"]
+            frameworks: ["Accelerate", "AppKit", "Carbon", "Foundation", "ImageIO", "QuartzCore", "ServiceManagement", "UniformTypeIdentifiers"]
+        }
+    }
+}

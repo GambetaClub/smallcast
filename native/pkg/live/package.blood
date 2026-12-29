@@ -1,0 +1,5 @@
+Package {
+    name: "live"
+    entry: "live.parity.main"
+    ffi: Ffi { symbols: ["waitid"] }
+}

@@ -1,0 +1,58 @@
+namespace smallcast
+
+pub struct Drawn { pub key: str, pub picture: Thumbnail }
+
+pub const ICON: f32 = 26.0
+pub const KIND_ICON: f32 = 16.0
+pub const GLYPH: f32 = 14.0
+// Physical pixels in a point of every screen the panel is drawn for.
+pub const PIXELS: f32 = 2.0
+
+const FALLBACK: str = "command"
+
+pub fn icon_key(side: f32, name: str) -> str { "${side.to_u64()} $name" }
+
+pub fn command_shape(id: str) -> str {
+    for (command, shape) in COMMAND_SHAPES { if command == id { return shape.clone() } }
+    FALLBACK.clone()
+}
+
+pub fn kind_shape(mark: launcher.Mark) -> str {
+    match mark {
+        .Command => "command", .App => "grid", .Snippet => "doc", .Sensitive => "lockRed", .Quicklink => "link"
+        .Clipboard => "clipboard", .Image => "image", .Folder => "folder", .Pdf => "pdf", .File => "file"
+        .Skill => "sparkle", .Calc => "calc"
+    }
+}
+
+/// The white drawing on a coloured tile, and the tile's two colours.
+pub fn tile(mark: launcher.Mark) -> (str, u32, u32) {
+    match mark {
+        .Snippet | .Sensitive => ("snippet glyph", 0x6aaaef, 0x3f7bd0)
+        .Quicklink => ("quicklink glyph", 0xc56aef, 0x8a3fd0)
+        .Clipboard => ("clipboard glyph", 0xe0a960, 0xb97a35)
+        .Skill => ("skill glyph", 0xf0a866, 0xc46a2d)
+        .Calc => ("", 0x5cd6c0, 0x2a8d80)
+        _ => ("", 0x4a4a56, 0x35353f)
+    }
+}
+
+pub fn draw_icons(ink: str, zoom: f32) -> Vec<Drawn> needs { NativeSys } {
+    let out: Vec<Drawn> = []
+    for (name, svg) in SHAPES {
+        let on_tile = name.ends_with(" glyph")
+        let color: view str = if on_tile { "#ffffff" } else { ink }
+        let sides: Vec<f32> = if on_tile { [GLYPH] } else { [ICON, KIND_ICON] }
+        for side in sides {
+            if draw_svg(svg.replace("currentColor", color), (side * PIXELS * zoom).ceil().to_u32()) is .Some(picture) { out.push(Drawn { key: icon_key(side, name), picture }) }
+        }
+    }
+    out
+}
+
+priv fn draw_svg(svg: str, side: u32) -> Option<Thumbnail> needs { NativeSys } {
+    let room = side.to_u64() * side.to_u64() * 4
+    let rgba = std.buf.filled<u8>(room, 0)
+    if NativeSys.draw_svg(std.bytes.of_str(svg), side, mut std.buf.slice_mut<u8>(mut rgba, 0, room)) == 0 { return .None }
+    .Some(Thumbnail { rgba, width: side.to_u64(), height: side.to_u64() })
+}

@@ -1,0 +1,154 @@
+namespace rank
+
+// Texts of more units than this are read with the functions below; for shorter ones the plain functions are as fast.
+priv const LONG: u64 = 256
+priv const NO_CASE_FROM: u32 = 0x1f000
+
+// `lower_into` for a long text. `table` holds the lower case of every unit and is filled when it is first needed.
+@overflow(wrap)
+priv fn lower_long(s: str, mut table: Vec<u16>, mut out: Vec<u16>) {
+    let bytes: [u8] = s
+    let n = bytes.len()
+    if table.is_empty() && std.bytes.find_non_ascii(bytes, 0, n) < n {
+        for c in 0..0x10000u32 {
+            let own = c >= 0xd800 && c < 0xe000
+            table.push(if own { c.to_u16() } else { std.text.lower_char(std.text.Char(c)).to_u16() })
+        }
+    }
+    let lower: [u16] = table
+    let at: u64 = 0
+    while at < n {
+        let plain = std.bytes.find_non_ascii(bytes, at, std.num.min(at + 64, n))
+        if plain == n || plain == at + 64 {
+            let from = out.len()
+            let to = std.bytes.find_non_ascii(bytes, at, n)
+            std.utf16.utf8_to_utf16_into(s[at..to], mut out)
+            lower_ascii(mut out[from..out.len()])
+            at = to
+            continue
+        }
+        let stop = std.num.min(at + 128, n)
+        let special = false
+        while at < stop {
+            let lead = bytes[at].to_u32()
+            if lead < 0x80 {
+                out.push(lower[lead.to_u64()])
+                at += 1
+                continue
+            }
+            let c = (lead & 0x1f) << 6 | (bytes[at + 1] & 0x3f).to_u32()
+            let size: u64 = 2
+            if lead >= 0xe0 {
+                c = (c & 0x3ff) << 6 | (bytes[at + 2] & 0x3f).to_u32() | (lead & 0xf) << 12
+                size = 3
+            }
+            if lead >= 0xf0 {
+                let astral: u32 = std.text.decode_char(s, at).c
+                if astral >= NO_CASE_FROM {
+                    push_unit(mut out, astral)
+                    at += 4
+                    continue
+                }
+            }
+            special = lead >= 0xf0 || c == 0x130 || c == 0x3a3
+            if special { break }
+            out.push(lower[c.to_u64()])
+            at += size
+        }
+        // U+0130, a sigma and the scripts beyond U+FFFF need more than the table.
+        if special {
+            let from = at
+            at += std.text.decode_char(s, at).len
+            lower_range(s, from, at, mut out)
+        }
+    }
+}
+
+@overflow(wrap)
+priv fn lower_ascii(mut units: [u16]) {
+    let first = std.simd.u16x16.splat('A')
+    let last = std.simd.u16x16.splat('Z')
+    let gap = std.simd.u16x16.splat(32u16)
+    let at: u64 = 0
+    while at + 16 <= units.len() {
+        let v = std.simd.u16x16.load_slice(units, at)
+        std.simd.u16x16.store_slice(std.simd.u16x16.select((v >= first) & (v <= last), v | gap, v), mut units, at)
+        at += 16
+    }
+    for i in at..units.len() { if units[i] - 'A' < 26 { units[i] += 32 } }
+}
+
+// How many words `field_norm` counts.
+priv fn count_words(bytes: [u8]) -> u64 {
+    let gap = std.simd.u8x32.splat(' ')
+    let n: u64 = if bytes[0] == ' ' { 0 } else { 1 }
+    let at: u64 = 1
+    while at + 32 <= bytes.len() {
+        let starts = (std.simd.u8x32.load_slice(bytes, at - 1) == gap).bitmask() & ~(std.simd.u8x32.load_slice(bytes, at) == gap).bitmask()
+        n += starts.popcount().to_u64()
+        at += 32
+    }
+    for i in at..bytes.len() { if bytes[i - 1] == ' ' && bytes[i] != ' ' { n += 1 } }
+    n
+}
+
+// Where, from `at` on, `unit` stands behind a space or something that may be one, sixteen units at a time.
+priv fn find_start(text: [u16], unit: u16, at: u64) -> u64 {
+    let wanted = std.simd.u16x16.splat(unit)
+    let space = std.simd.u16x16.splat(' ')
+    let wide = std.simd.u16x16.splat(0xa0u16)
+    let i = at
+    while i + 16 <= text.len() {
+        let before = std.simd.u16x16.load_slice(text, i - 1)
+        let found = ((std.simd.u16x16.load_slice(text, i) == wanted) & ((before <= space) | (before >= wide))).bitmask()
+        if found != 0 { return i + found.trailing_zeros().to_u64() }
+        i += 16
+    }
+    while i < text.len() && text[i] != unit { i += 1 }
+    i
+}
+
+priv struct Lanes { up: simd<u32, 8>, down: simd<u32, 8>, score: simd<u32, 8>, best: simd<u32, 8> }
+
+@inline(always) @overflow(wrap)
+priv fn Lanes.step(l: Lanes, hit: simd<u32, 8>, last: simd<u32, 8>, one: simd<u32, 8>) -> Lanes {
+    let x = hit | l.down
+    let h = std.simd.u32x8.wrapping_add(hit & l.up, l.up) ^ l.up | hit
+    let more = l.down | ~(h | l.up)
+    let less = l.up & h
+    let score = std.simd.u32x8.wrapping_sub(std.simd.u32x8.wrapping_add(l.score, more >> last & one), less >> last & one)
+    let raised = more << one
+    Lanes { up: less << one | ~(x | raised), down: raised & x, score, best: std.simd.u32x8.min(l.best, score) }
+}
+
+@inline(always) @overflow(wrap)
+priv fn hits(text: [u16], masks: [u32], starts: [u64; 16], from: u64, i: u64) -> simd<u32, 8> {
+    std.simd.u32x8.from_array([
+        masks[text[starts[from] - i].to_u64()], masks[text[starts[from + 1] - i].to_u64()],
+        masks[text[starts[from + 2] - i].to_u64()], masks[text[starts[from + 3] - i].to_u64()],
+        masks[text[starts[from + 4] - i].to_u64()], masks[text[starts[from + 5] - i].to_u64()],
+        masks[text[starts[from + 6] - i].to_u64()], masks[text[starts[from + 7] - i].to_u64()],
+    ])
+}
+
+// The answer of `fewest_errors`, which is the least edits that turn the pattern into some part of the text. Myers'
+// bit vectors count them in one pass, here on sixteen stretches at once that overlap by the longest part that fits.
+@overflow(wrap)
+priv fn fewest_errors_long(text: [u16], masks: [u32], len: u64, allowed: u64) -> Option<u64> {
+    let lap = len + allowed
+    let step = (text.len() - lap + 15) / 16
+    let reach = step + lap
+    let starts: [u64; 16] = [0; 16]
+    for k in 0..16u64 { starts[k] = std.num.min(reach + k * step, text.len()) - 1 }
+    let one = std.simd.u32x8.splat(1u32)
+    let last = std.simd.u32x8.splat((len - 1).to_u32())
+    let full = std.simd.u32x8.splat(len.to_u32())
+    let a = Lanes { up: std.simd.u32x8.splat(~0u32), down: std.simd.u32x8.splat(0u32), score: full, best: full }
+    let b = Lanes { up: a.up, down: a.down, score: full, best: full }
+    for i in 0..reach {
+        a = a.step(hits(text, masks, starts, 0, i), last, one)
+        b = b.step(hits(text, masks, starts, 8, i), last, one)
+    }
+    let errors = std.simd.u32x8.reduce_min(std.simd.u32x8.min(a.best, b.best)).to_u64()
+    if errors > allowed { .None } else { .Some(errors) }
+}

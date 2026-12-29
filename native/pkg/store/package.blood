@@ -1,0 +1,4 @@
+Package {
+    name: "store"
+    entry: "store.parity.main"
+}

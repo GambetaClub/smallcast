@@ -1,0 +1,19 @@
+name: Blood
+description: Install Blood 0.0.19 and fetch the packages of native/
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        ARCHIVE: blood-0.0.19-macos-arm64.tar.gz
+        SHA256: 7cbb55dae59d7224e2d1fb1c6a204a4d360105c258f7a8a0e463637ced922128
+      run: |
+        cd "$RUNNER_TEMP"
+        curl -fsSL --retry 3 -O "https://github.com/anomalyco/blood/releases/download/v0.0.19/$ARCHIVE"
+        echo "$SHA256  $ARCHIVE" | shasum -a 256 -c
+        mkdir blood
+        tar -xzf "$ARCHIVE" -C blood
+        echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+    - shell: bash
+      working-directory: native
+      run: blood pkg fetch

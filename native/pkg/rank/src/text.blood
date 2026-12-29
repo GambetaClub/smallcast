@@ -1,0 +1,119 @@
+namespace rank
+
+@derive(Copy)
+struct Span { from: u64 = 0, to: u64 = 0 }
+
+fn Span.len(s: Span) -> u64 { s.to - s.from }
+
+/// What JavaScript's `trim` and `\s` take for a space.
+pub fn is_space(c: u32) -> bool {
+    match c {
+        9 | 10 | 11 | 12 | 13 | 32 | 0xa0 | 0x1680 | 0x2028 | 0x2029 | 0x202f | 0x205f | 0x3000 | 0xfeff => true,
+        _ => c >= 0x2000 && c <= 0x200a,
+    }
+}
+
+priv fn trim_start(s: view str) -> view str {
+    let at: u64 = 0
+    while at < s.len() {
+        let d = std.text.decode_char(s, at)
+        if !is_space(d.c) { break }
+        at += d.len
+    }
+    s[at..s.len()]
+}
+
+pub fn trim(s: view str) -> view str {
+    let head: view str = trim_start(s)
+    let end: u64 = 0
+    let at: u64 = 0
+    while at < head.len() {
+        let d = std.text.decode_char(head, at)
+        at += d.len
+        if !is_space(d.c) { end = at }
+    }
+    head[0..end]
+}
+
+priv fn utf16_len(s: str) -> u64 {
+    let n: u64 = 0
+    for c in s.chars() { n += if c > 0xffff { 2 } else { 1 } }
+    n
+}
+
+priv fn push_unit(mut out: Vec<u16>, c: u32) {
+    if c > 0xffff {
+        let v = c - 0x10000
+        out.push((0xd800 + (v >> 10)).to_u16())
+        out.push((0xdc00 + (v & 0x3ff)).to_u16())
+    } else {
+        out.push(c.to_u16())
+    }
+}
+
+priv fn is_cased(c: std.text.Char) -> bool {
+    std.text.lower_char(c) != c || std.text.upper_char(c) != c || (c < 0x1bb && std.text.is_alphabetic(c))
+}
+
+priv fn is_case_ignorable(c: u32) -> bool {
+    match c {
+        '\'' | '.' | ':' | '^' | '`' | 0xa8 | 0xad | 0xaf | 0xb4 | 0xb7 | 0xb8 | 0x2018 | 0x2019 | 0x2024 | 0x2027 => true,
+        _ => (c >= 0x2b0 && c <= 0x36f) || (c >= 0x200b && c <= 0x200f) || (c >= 0xfe00 && c <= 0xfe0f)
+            || (c >= 0x1f3fb && c <= 0x1f3ff),
+    }
+}
+
+priv fn cased_before(s: str, to: u64) -> bool {
+    let bytes: [u8] = s
+    let at = to
+    while at > 0 {
+        at -= 1
+        if bytes[at] & 0xc0 == 0x80 { continue }
+        let c = std.text.decode_char(s, at).c
+        if !is_case_ignorable(c) { return is_cased(c) }
+    }
+    false
+}
+
+priv fn cased_follows(s: str, from: u64) -> bool {
+    let at = from
+    while at < s.len() {
+        let d = std.text.decode_char(s, at)
+        if !is_case_ignorable(d.c) { return is_cased(d.c) }
+        at += d.len
+    }
+    false
+}
+
+// std.text.lower is one scalar to one; JavaScript also expands U+0130 and has a final sigma.
+priv fn lower_into(s: str, mut out: Vec<u16>) { lower_range(s, 0, s.len(), mut out) }
+
+priv fn lower_range(s: str, from: u64, to: u64, mut out: Vec<u16>) {
+    let at = from
+    while at < to {
+        let d = std.text.decode_char(s, at)
+        at += d.len
+        if d.c < 128 {
+            out.push(std.text.ascii_lower(d.c.to_u8()).to_u16())
+        } else if d.c == 0x130 {
+            out.push('i')
+            out.push(0x307)
+        } else if d.c == 0x3a3 && cased_before(s, at - d.len) && !cased_follows(s, at) {
+            out.push(0x3c2)
+        } else {
+            push_unit(mut out, std.text.lower_char(d.c))
+        }
+    }
+}
+
+priv fn push_lower(s: str, mut table: Vec<u16>, mut out: Vec<u16>) -> Span {
+    let from = out.len()
+    if s.len() > LONG { lower_long(s, mut table, mut out) } else { lower_into(s, mut out) }
+    Span { from, to: out.len() }
+}
+
+priv fn starts_with(text: [u16], prefix: [u16]) -> bool {
+    if text.len() < prefix.len() { return false }
+    for i in 0..prefix.len() { if text[i] != prefix[i] { return false } }
+    true
+}

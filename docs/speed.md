@@ -1,0 +1,47 @@
+# Speed and memory
+
+Measured on 28 and 29 December 2026 on an Apple M5 (Mac17,2) with 24 GB and macOS 26.6.2, while the Mac was in normal use.
+
+## On the screen
+
+From the key press to the picture on the screen, in ms. The middle value comes first, and 95 of 100 were quicker than the value in brackets.
+
+| | This app | Tauri version |
+|---|---|---|
+| Opening the panel | 28 (35) | 25 (37) |
+| An arrow key, selection moved | 17 (21) | 28 (37) |
+| A letter, something changes | 14 (20) | 27 (36) |
+| A letter, the final list is there | 27 (101) | 59 (230) |
+
+This app shows the final list about twice as soon while typing. Opening is not faster. Both apps wait for the file search, a separate program, and that makes the slowest letters slow.
+
+## Without a screen
+
+| | This app | Tauri version |
+|---|---|---|
+| Processor time per key, all threads | 0.85 ms middle value, 1.25 ms at the slowest 5% | 8.2, 9.4 and 9.1 ms average in three runs |
+| Work per key, middle value | 0.8 ms, drawing included | 1 to 2 ms, before drawing |
+| Work per key, average | not recorded | 2.7 to 2.8 ms, before drawing |
+| Work per key, slowest 5% start at | 1.3 ms, drawing included | 8 to 9 ms, before drawing |
+| Finding and sorting only, 400 entries | 0.03 ms middle value, 0.07 ms at the slowest 5% | not separated |
+| Opening the panel, middle value | 8 ms, 10 ms after a rest | not measured this way |
+| Memory while hidden, just started | 56 MB | not measured |
+| Memory while hidden, after use | 71 MB and 82 MB in two running copies | about 423 MB in 4 processes |
+| App on disk | 8.3 MB: 6.2 MB of program, 1.4 MB of updater and 0.7 MB of icon | 16.4 MB |
+
+"Slowest 5% start at" means that 95 of 100 keys were quicker.
+
+## How
+
+**On the screen.** [`e2e.swift`](https://github.com/GambetaClub/smallcast-tauri/blob/9d9e8fd6598ec3c9f9b22de23b176118fed288cd/desktop/bench/e2e.swift), in the repository of the Tauri version, presses the keys and reads the time of each picture from macOS's screen capture. It typed "sy", "terminal", "activity monitor" and "settings". The order was this app, Tauri, Tauri, this app, with 8 rounds each: 136 letters, 16 arrow keys and 16 openings for each app. The two runs of each app agreed. The Tauri version ran on a copy of its data and searched the same files. No keys or clicks by a person got in between.
+
+**This app.** `native/app/check.sh measure` drives the real app while it is hidden. It presses 320 keys, a mix of letters, deletes and arrows, and stops the clock when the finished frame is handed to macOS. The list was short: the apps of a test folder. `launcher.parity.main bench` times finding and sorting alone, over 400 entries and 18,800 typed letters, three times.
+
+**Tauri version.** Its production page ran in a WebKit view that macOS treated as visible, placed outside the screen. The Rust side was replaced by fixed answers: the same 400 entries and five phrases as in the bench above. The clock stops when the list is right and laid out. Processor time is that of the web page's process, less the cost of measuring. 517 letters over three runs.
+
+**Memory** is the footprint that macOS reports, added up over all processes.
+
+## What this does not show
+
+- An exact ratio for the work per key. The lists and the mix of keys differ, and the Tauri numbers leave out its drawing, its Rust side and three of its four processes.
+- Other Macs. Everything ran on one, with a screen that refreshes 120 times a second.

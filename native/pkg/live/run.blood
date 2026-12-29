@@ -1,0 +1,140 @@
+namespace live
+
+pub bundle Programs = { std.sys.SystemProcess, std.sys.Clock.Live, std.tasks.PoolTasks, std.sys.ProcSys }
+
+/// A program that changes something. Nothing runs until it is passed to `perform`.
+pub struct Action { pub program: str, pub args: Vec<str>, pub seconds: u64 }
+
+pub struct Failed { pub why: str }
+
+// All of `out` and `err` together. The largest real answer, 5000 files from fsearch, is about 1 MB.
+priv const MAX_OUTPUT: u64 = 16 << 20
+priv const READ_SLICE: u64 = 5_000_000
+priv const FIRST_NAP: u64 = 50_000
+priv const AT_ONCE: u64 = 8
+priv const SYSTEM_PATH: str = "/usr/bin:/bin:/usr/sbin:/sbin"
+
+priv struct Output { out: std.bytes.Bytes, err: std.bytes.Bytes }
+
+/// The time for one program: `seconds`, but never past the end of the request it belongs to.
+@derive(Copy)
+priv struct Limit { seconds: u64, until: u64 }
+
+priv fn within(seconds: u64) -> Limit needs { std.sys.Clock } {
+    Limit { seconds, until: std.sys.Clock.now() + seconds * 1_000_000_000 }
+}
+
+priv fn Limit.passed(l: Limit, cmd: std.sys.Command) -> Failed { Failed { why: "${cmd.program}: timed out after ${l.seconds}s" } }
+
+priv fn left(l: Limit) -> u64 needs { std.sys.Clock } { std.u64.saturating_sub(l.until, std.sys.Clock.now()) }
+
+pub struct Ran { pub exit: std.sys.Exit, pub out: std.bytes.Bytes, pub err: std.bytes.Bytes }
+
+pub fn perform(step: Action) needs { Programs } fails { Failed } {
+    let ran = run(command(step.program, step.args, []), within(step.seconds))?
+    if !(ran.exit is .Code { code: 0 }) { fail Failed { why: "${step.program} failed: ${ran.exit}" } }
+}
+
+/// Runs a program to its end, or kills it and what it started after `seconds`.
+pub fn ask(program: str, args: Vec<str>, seconds: u64) -> Ran needs { Programs } fails { Failed } {
+    ask_within(program, args, within(seconds))?
+}
+
+// A fixed locale, so what a program prints does not depend on the language the Mac is set to.
+priv fn ask_within(program: str, args: Vec<str>, limit: Limit) -> Ran needs { Programs } fails { Failed } {
+    run(command(program, args, ["LC_ALL=en_US.UTF-8", "GIT_TERMINAL_PROMPT=0"]), limit)?
+}
+
+priv fn output_of(program: str, args: Vec<str>, limit: Limit) -> Option<std.bytes.Bytes> needs { Programs } {
+    let ran = ask_within(program, args, limit) catch { Failed { .. } => { return .None } }
+    if ran.exit is .Code { code: 0 } { .Some(ran.out) } else { .None }
+}
+
+priv fn command(program: str, args: Vec<str>, settings: Vec<str>) -> std.sys.Command needs { std.sys.ProcSys } {
+    let env = std.sys.inherited_env()
+    let all: Vec<str> = ["PATH=${search_path(value_of(env, "PATH"), value_of(env, "HOME"))}"]
+    all.append_cloned(settings)
+    env.retain { e => !all.any { s => e.starts_with(s[0..(s.find("=") ?? 0) + 1]) } }
+    env.append_move(all)
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    cmd.env = .Some(env)
+    cmd
+}
+
+priv fn value_of(env: Vec<str>, name: str) -> str {
+    for e in env { if e.starts_with("$name=") { return e[name.len() + 1..e.len()].clone() } }
+    ""
+}
+
+// An app opened at login or from Finder gets only the system's folders, and a helper that signs `git` in is often in none of those.
+priv fn search_path(inherited: str, home: str) -> str {
+    let all = (if inherited.is_empty() { SYSTEM_PATH } else { inherited }).split(":")
+    all.append_move(["/opt/homebrew/bin", "/usr/local/bin"])
+    if !home.is_empty() { all.push("$home/.local/bin") }
+    let out: Vec<str> = []
+    for folder in all { if !folder.is_empty() && !out.contains(folder) { out.push(folder.clone()) } }
+    std.text.join(out, ":")
+}
+
+priv fn run(cmd: std.sys.Command, limit: Limit) -> Ran needs { Programs } fails { Failed } {
+    if left(limit) == 0 { fail limit.passed(cmd) }
+    let child = start(cmd) catch { e => fail Failed { why: "$e" } }
+    let pid = child.pid()
+    let got = Output { out: std.bytes.Bytes.new(), err: std.bytes.Bytes.new() }
+    let out_open = true
+    let err_open = true
+    let exited = false
+    let nap = FIRST_NAP
+    while !exited && got.fits() && left(limit) > 0 && !std.tasks.scope_cancelled() {
+        // A read of one pipe also buffers the other, so a short wait is what bounds the memory.
+        let wait = std.num.min(left(limit), READ_SLICE)
+        if out_open { out_open = is_open(try child.read_stdout_within(mut got.out, wait)) }
+        if err_open { err_open = is_open(try child.read_stderr_within(mut got.err, if out_open { 0 } else { wait })) }
+        if !out_open && !err_open {
+            std.tasks.sleep(std.time.nanos(nap)) ?? ()
+            nap = std.num.min(nap * 2, READ_SLICE)
+        }
+        exited = !((try std.sys.wait_no_reap(std.sys.P_PID, pid.to_i32(), true)) is .Ok(.None))
+    }
+    let exit = try collect(mut child, mut got)
+    // `abort` would also kill what a finished program left running on purpose.
+    if exited && got.fits() { let _ = try child.wait() } else { child.abort() }
+    if !got.fits() { fail Failed { why: "${cmd.program}: printed more than ${MAX_OUTPUT >> 20} MB" } }
+    if !exited { fail limit.passed(cmd) }
+    match exit {
+        .Ok(e) => Ran { exit: e, out: got.out, err: got.err },
+        .Err(e) => fail Failed { why: "$e" },
+    }
+}
+
+// `spawn_io` looks for a bare name in the PATH of this process, not in the one it gives the child.
+priv fn start(cmd: std.sys.Command) -> std.sys.IoChild needs { std.sys.Process } fails { std.sys.IoError } {
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true }
+    let found = cmd.clone()
+    let folders: Vec<str> = if cmd.program.contains("/") { [""] } else { value_of(cmd.env ?? [], "PATH").split(":") }
+    for folder in folders {
+        found.program = std.path.join(folder, cmd.program)
+        return std.sys.spawn_io(found, options) catch {
+            std.sys.IoError { kind: .NotFound | .Denied | .NotDir, .. } => { continue }
+            _ => ?,
+        }
+    }
+    fail std.sys.IoError { path: cmd.program.clone(), kind: .NotFound }
+}
+
+priv fn Output.fits(o: Output) -> bool { o.out.len() + o.err.len() <= MAX_OUTPUT }
+
+priv fn is_open(read: Result<u64, std.sys.IoError>) -> bool {
+    match read {
+        .Ok(n) => n > 0,
+        .Err(e) => e.kind is .TimedOut,
+    }
+}
+
+// A program the child left behind can keep the pipes open, so what is there now is all there is.
+priv fn collect(mut child: std.sys.IoChild, mut got: Output) -> std.sys.Exit fails { std.sys.IoError } {
+    while got.fits() && (child.read_stdout_within(mut got.out, 0) catch { std.sys.IoError { kind: .TimedOut, .. } => 0, _ => ? }) > 0 {}
+    while got.fits() && (child.read_stderr_within(mut got.err, 0) catch { std.sys.IoError { kind: .TimedOut, .. } => 0, _ => ? }) > 0 {}
+    child.try_wait()? ?? .Unknown
+}

@@ -1,0 +1,150 @@
+namespace store
+
+priv const SHARED: str = "snippets.json"
+/// The backup never takes a file of this name.
+pub const PRIVATE_SNIPPETS: str = "snippets.private.json"
+priv const AFTER: str = "placed_after"
+
+/// `after` is the id of the snippet before it in the whole list, blank for the first.
+priv struct Private { item: Snippet, after: str }
+
+priv struct Halves { shared: Vec<Snippet>, private: Vec<Private>, has_private_file: bool }
+
+/// `.None` when it is not a list of snippets.
+pub fn snippets_in(bytes: [u8]) -> Option<Vec<Snippet>> {
+    let v = parse(bytes) catch { std.json.Bad { .. } => { return .None } }
+    try { .Some([snippet_of(x)? for x in elements(v, "the file")?]) } catch { Shape { .. } => .None }
+}
+
+pub fn snippets_text(items: Vec<Snippet>) -> std.bytes.Bytes { pretty(json_list([x.to_json() for x in items])) }
+
+/// Moves sensitive snippets out of the files that are backed up, in every workspace. Call with the lock held.
+pub fn separate_snippets(root: str) needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
+    for id in workspace_folders(root)? { separate(folder_of(root, id))? }
+}
+
+/// The sensitive snippets of a workspace, deleted ones too.
+pub fn private_snippets(root: str, workspace: str) -> Vec<Snippet> needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
+    let items = together(halves(folder_of(root, workspace))?)
+    items.retain { x => x.sensitive }
+    items
+}
+
+/// Keeps sensitive snippets that an older version backed up, unless this machine has a newer one. Call with the lock held.
+/// Whether anything changed.
+pub fn keep_snippets(root: str, workspace: str, found: Vec<Snippet>) -> bool needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
+    let dir = folder_of(root, workspace)
+    let items = together(halves(dir)?)
+    let changed = false
+    for x in found {
+        if (items.find_index { mine => mine.id == x.id }) is .Some(i) {
+            if items[i].rev >= x.rev { continue }
+            if items[i].sensitive && is_loss(items[i], x) { items.push(set_apart(items[i], items)) }
+            items[i] = x.clone()
+        } else {
+            items.push(x.clone())
+        }
+        changed = true
+    }
+    if changed {
+        create_folder(dir)?
+        save_in(dir, items)?
+    }
+    changed
+}
+
+priv fn load_from(dir: str) -> Vec<Snippet> needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } { together(halves(dir)?) }
+
+priv fn separate(dir: str) needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
+    let h = halves(dir)?
+    let apart = !h.shared.any { x => x.sensitive } && !h.private.any { p => !p.item.sensitive || h.shared.any { x => x.id == p.item.id } }
+    if !apart { save_in(dir, together(h))? }
+}
+
+// A snippet that moves is in both files until it is safe in the new one, so a crash cannot lose it.
+priv fn save_in(dir: str, items: Vec<Snippet>) needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
+    let old = halves(dir)?
+    let leaving = [p.item.id.clone() for p in old.private if items.any { x => x.id == p.item.id && !x.sensitive }]
+    let staying = private_of(items, [])
+    if !leaving.is_empty() {
+        write_private(dir, private_of(items, leaving))?
+    } else if old.has_private_file || !staying.is_empty() {
+        write_private(dir, staying)?
+    }
+    write(std.path.join(dir, SHARED), json_list([x.to_json() for x in items if !x.sensitive]))?
+    if !leaving.is_empty() { write_private(dir, staying)? }
+}
+
+priv fn private_of(items: Vec<Snippet>, leaving: Vec<str>) -> Vec<Private> {
+    let out: Vec<Private> = []
+    let before: str = ""
+    for x in items {
+        if x.sensitive || leaving.contains(x.id) { out.push(Private { item: x.clone(), after: before }) }
+        before = x.id.clone()
+    }
+    out
+}
+
+priv fn write_private(dir: str, items: Vec<Private>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let list = [p.item.clone() for p in items]
+    for i in 0..list.len() { list[i].extra.push(Member { key: AFTER, value: json_text(items[i].after) }) }
+    write(std.path.join(dir, PRIVATE_SNIPPETS), json_list([x.to_json() for x in list]))?
+}
+
+// Readers hold no lock. What moves between the files changes the private one, so it is looked at again.
+priv fn halves(dir: str) -> Halves needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
+    let private_path = std.path.join(dir, PRIVATE_SNIPPETS)
+    let shared_path = std.path.join(dir, SHARED)
+    loop (before = bytes_of(private_path)?) {
+        let shared = bytes_of(shared_path)?
+        let after = bytes_of(private_path)?
+        if before != after { continue(after) }
+        let has_private_file = after.is_some()
+        let private = [Private { item: x.clone(), after: "" } for x in items_of(private_path, after)?]
+        for p in mut private { p.after = take_after(mut p.item) }
+        return Halves { shared: items_of(shared_path, shared)?, private, has_private_file }
+    }
+}
+
+priv fn take_after(mut x: Snippet) -> str {
+    let .Some(i) = x.extra.find_index { m => m.key == AFTER } else { return "" }
+    let .Some(m) = x.extra.try_remove(i) else { return "" }
+    m.value.as_str() ?? ""
+}
+
+priv fn items_of(path: str, bytes: Option<Vec<u8>>) -> Vec<Snippet> fails { Corrupt } {
+    let .Some(b) = bytes else { return [] }
+    let v = parse(b) catch { e => fail Corrupt { path: path.clone(), why: e.format_in(b) } }
+    try { [snippet_of(x)? for x in elements(v, "the file")?] } catch { Shape { why } => fail Corrupt { path: path.clone(), why } }
+}
+
+// An id in both files is a move cut short, or another machine's version of a snippet that is sensitive here. The newer one counts.
+priv fn together(h: Halves) -> Vec<Snippet> {
+    let all = h.shared.clone()
+    for p in h.private {
+        let item = p.item.clone()
+        if (all.find_index { x => x.id == item.id }) is .Some(i) {
+            if all[i].rev > item.rev {
+                if !is_loss(item, all[i]) { continue }
+                item = set_apart(item, all)
+            } else {
+                let _ = all.try_remove(i)
+            }
+        }
+        let at = if p.after.is_empty() { 0 } else if (all.find_index { x => x.id == p.after }) is .Some(i) { i + 1 } else { all.len() }
+        all.insert(at, item) ?? ()
+    }
+    all
+}
+
+priv fn is_loss(mine: Snippet, newer: Snippet) -> bool {
+    !mine.deleted && (newer.deleted || mine.text != newer.text || mine.name != newer.name || mine.keyword != newer.keyword)
+}
+
+priv fn set_apart(mine: Snippet, all: Vec<Snippet>) -> Snippet {
+    let out = mine.clone()
+    while (all.any { x => x.id == out.id }) { out.id.push("-kept") }
+    out
+}
+
+priv fn folder_of(root: str, workspace: str) -> str { std.path.join(std.path.join(root, "workspaces"), workspace) }

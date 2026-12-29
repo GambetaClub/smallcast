@@ -1,0 +1,452 @@
+namespace smallcast
+
+const LOOK_CHANGED: u32 = 0x5001
+const STATUS_CLICKED: u32 = 0x5002
+const MENU_PICKED: u32 = 0x5003
+const RIGHT_PRESSED: u32 = 0x5008
+const MENU_OPEN: i32 = 1
+const MENU_PREFERENCES: i32 = 3
+const RIGHT_BUTTON: u32 = 0x10000
+const TO_THE_END: f32 = 100000.0
+const REST_MS: u64 = 1000
+const CLICK_GRACE_NS: u64 = 250_000_000
+const PREFILL: u64 = 0
+const PASTE: u64 = 1
+// The launcher counts its own questions from 1.
+const FORCE_PUSH: u64 = 0
+const LOOK_AT_BACKUP_MS: u64 = 60_000
+const AWAY_S: u64 = 60
+
+pub bundle Front = { ui.WindowHost, NativeSys, Typist, rank.Libm, std.sys.Clock, std.sys.Random }
+
+pub struct Panel {
+    pub window: ui.Window
+    pub scene: ui.Scene<Msg>
+    pub palette: Palette
+    pub shown: bool = false
+    pub spare: bool = true
+    events: buf<ui.engine.HostEvent>
+    blurred_ns: u64 = 0
+    focused: bool = false
+    animating: bool = false
+    board: Pasteboard
+    requests: Vec<launcher.Request>
+    log: Vec<store.Event> = []
+    config: Option<store.Config> = .None
+    preferring: bool = false
+    theme: look.Theme = look.Theme.Simple
+    pub next_backup_ms: u64
+    /// An update is installed once nobody has touched the Mac for this long.
+    pub away_s: u64 = AWAY_S
+}
+
+pub fn Panel.create(start: Start, board: Pasteboard) -> Panel needs { Front, std.sys.Fs } {
+    NativeSys.make_app()
+    let requests: Vec<launcher.Request> = []
+    let now = now_ms()
+    let (recents, zoom): (rank.Recents, f64) = if start.folder is .Some(folder) { (load_recents(folder), load_zoom(folder)) } else { (rank.Recents { items: [] }, 1.0) }
+    let palette = Palette { launcher: launcher.Launcher.new(new_session(), move recents, now, mut requests), now, zoom, reports: reports.Reports.new(if start.folder is .Some(folder) { store.events_path(folder) } else { "" }), refusal: if start.folder.is_none() { start.notice.clone() } else { "" } }
+    if start.folder.is_some() && !start.notice.is_empty() { palette.wishes.push(.Step(.Notice(start.notice.clone()))) }
+    let p = Panel {
+        window: ui.Window.open(look.WIDTH, look.HEIGHT, "smallcast", .Dark, .FloatingPanel { start_hidden: true })
+        scene: ui.Scene.open<Msg>(128, look.WIDTH, look.HEIGHT)
+        palette, next_backup_ms: now + LOOK_AT_BACKUP_MS, board: Pasteboard { name: board.name.clone() }, requests
+        events: std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
+    }
+    NativeSys.prepare_panel(p.window.host_handle())
+    NativeSys.watch_right_clicks(p.window.host_handle(), RIGHT_PRESSED.to_u64())
+    let _ = p.window.set_window_level(.ScreenSaver)
+    p
+}
+
+/// The first draw, and the requests that have waited for the desk.
+pub fn Panel.begin(mut p: Panel, desk: Desk) needs { Front } {
+    p.follow_look(desk)
+    p.resize()
+    p.carry(desk)
+    p.palette.follow(.Nothing)
+    p.settle(desk)
+    p.send(.Focus)
+    p.render()
+}
+
+priv fn new_session() -> str needs { std.sys.Random } {
+    (std.Uuid.v4() ?? std.Uuid.nil()).text()
+}
+
+priv fn Panel.send(mut p: Panel, move msg: Msg) {
+    ui.dispatch_with(mut p.scene, mut p.palette, move msg, draw, update)
+}
+
+priv fn Panel.follow_look(mut p: Panel, desk: Desk) needs { Front } {
+    p.palette.shade = p.theme.shade(NativeSys.is_light() != 0)
+    let light = p.palette.shade == .Light
+    let _ = p.window.set_theme(if light { .Light } else { .Dark })
+    let _ = p.window.set_glass(ui.GlassKnobs {
+        frost_opacity: 1.0
+        corner_radius: look.RADIUS
+        appearance: if light { .Light } else { .Dark }
+        ..ui.GlassKnobs.off()
+    })
+    p.want_icons(desk)
+    p.palette.follow(.Lists)
+    p.scene.invalidate()
+}
+
+priv fn Panel.want_icons(p: Panel, desk: Desk) {
+    let _ = desk.errands.try_send(.Icons { ink: look.hex(look.colors(p.palette.shade).ink), zoom: p.palette.zoom.to_f32() })
+}
+
+priv fn Panel.resize(mut p: Panel) needs { ui.WindowHost, std.sys.Clock } {
+    let size = p.palette.size()
+    let _ = p.window.set_ui_scale((p.palette.zoom * 1000.0).round().to_u64())
+    let _ = p.window.set_logical_size(size.w.to_u32(), size.h.to_u32())
+    // The window tells its scene only about a resize by the user.
+    let _ = p.route(ui.engine.HostEvent { kind: ui.engine.EV_RESIZE, mods: 0, a: (size.w * 16.0).to_i32(), b: (size.h * 16.0).to_i32(), t_ns: std.sys.Clock.now() })
+}
+
+priv fn Panel.restore_surfaces(mut p: Panel) needs { NativeSys } {
+    if p.spare { return }
+    NativeSys.restore_surfaces(p.window.host_handle())
+    p.spare = true
+}
+
+pub fn Panel.render(mut p: Panel) needs { ui.WindowHost, NativeSys } {
+    let kind = p.scene.step_host_with(p.palette, mut p.window, draw)
+    let animating = p.scene.wants_frame()
+    if !(kind is .Idle) || p.window.has_pending_submit() || animating != p.animating {
+        p.restore_surfaces()
+        let _ = p.window.present(mut p.scene, kind, animating)
+    }
+    p.animating = animating
+}
+
+priv fn Panel.show(mut p: Panel, desk: Desk, move input: launcher.Input) needs { Front } {
+    let refusal = p.palette.refusal.clone()
+    let plain = p.palette.launcher.view is .Palette && input is .Opened { clipboard: false, .. } && refusal.is_empty()
+    p.step(desk, move input)
+    if !p.shown && !refusal.is_empty() { p.step(desk, .Notice(refusal)) }
+    p.settle(desk)
+    p.send(.Focus)
+    if p.shown { return }
+    if p.window.display_at_pointer() is .Some(display) {
+        let area = std.simd.f32x4.to_array(display.frame)
+        let _ = p.window.set_panel_origin(area[0] + (area[2] - look.WIDTH) / 2.0, area[1] + (area[3] - look.HEIGHT) / 2.0)
+    }
+    // Drawing for a hidden window waits for the screen. The plain list is there from the last hide, so it shows without.
+    if !plain { p.render() }
+    p.window.set_visible(true)
+    p.shown = true
+    p.focused = true
+}
+
+priv fn Panel.open(mut p: Panel, desk: Desk, clipboard: bool) needs { Front } {
+    p.show(desk, .Opened { session: new_session(), clipboard })
+}
+
+priv fn Panel.hide(mut p: Panel) needs { ui.WindowHost } {
+    if !p.shown { return }
+    p.window.set_visible(false)
+    p.shown = false
+    p.palette.wishes.push(.Step(.Hidden))
+}
+
+priv fn Panel.toggle(mut p: Panel, desk: Desk) needs { Front } { if p.shown { p.hide() } else { p.open(desk, false) } }
+
+priv fn Panel.step(mut p: Panel, desk: Desk, move input: launcher.Input) needs { Front } {
+    let now = now_ms()
+    let kept: Kept = match input {
+        .Pointed { .. } | .Tick | .RightClicked { .. } | .MenuClosed => .Scroll
+        .Query { .. } | .Key { .. } => .Lists
+        _ => .Nothing
+    }
+    let view = p.palette.launcher.view is .Palette
+    p.palette.now = now
+    p.palette.launcher.step(move input, now, mut p.requests)
+    p.carry(desk)
+    p.palette.follow(kept)
+    let wanted = p.palette.wanted_report()
+    if wanted != p.palette.reports.screen { p.report(desk, .Open(wanted)) }
+    p.follow_preferences()
+    if view != (p.palette.launcher.view is .Palette) {
+        // The scene remembers how far a screen was scrolled, also after it has closed.
+        p.scene.eph.scroll.clear()
+        p.send(.Focus)
+    }
+    p.scene.invalidate()
+}
+
+/// Carries out all that the last event led to.
+priv fn Panel.settle(mut p: Panel, desk: Desk) needs { Front } {
+    while p.palette.wishes.len() > 0 {
+        for wish in move std.mem.take(mut p.palette.wishes) {
+            match wish {
+                .Step { input } => p.step(desk, input)
+                .Zoom { zoom } => {
+                    p.palette.zoom = zoom
+                    p.resize()
+                    p.want_icons(desk)
+                    p.palette.follow(.Lists)
+                    p.scene.invalidate()
+                    let _ = desk.chores.try_send(.Zoom(zoom))
+                }
+                .Form { request } => p.serve_form(desk, request)
+                .Report { msg } => p.report(desk, msg)
+                .Prefer { request } => p.serve_preferences(desk, request)
+                .Scroll { dy } => p.scroll(dy)
+                .Drag { path } => drag_file(p.window.host_handle(), path)
+            }
+        }
+    }
+    p.save_log(desk)
+    if p.palette.next_look() is .Some(look) { let _ = desk.looks.try_send(look) }
+    if !p.shown { p.palette.drop_pictures(mut p.window) }
+}
+
+priv fn Panel.scroll(mut p: Panel, dy: f32) {
+    let size = p.palette.size()
+    p.scene.input_with(mut p.palette, .Wheel { x: size.w / 2.0, y: size.h / 2.0, dy }, draw, update)
+}
+
+priv fn Panel.save_log(mut p: Panel, desk: Desk) {
+    if p.log.len() > 0 { let _ = desk.chores.try_send(.Log(std.mem.take(mut p.log))) }
+}
+
+priv fn Panel.serve_form(mut p: Panel, desk: Desk, move request: forms.Request) needs { Front } {
+    let form = p.palette.form_number
+    match move request {
+        .Cancel => p.step(desk, .Back)
+        .Copy { text } => p.board.copy_text(text, p.palette.form is .Some(f) && f.sensitive)
+        .ReadPrefill => p.board.read_text(p.window.host_handle(), form, PREFILL)
+        .ReadPaste => p.board.read_text(p.window.host_handle(), form, PASTE)
+        other => { let _ = desk.chores.try_send(.Keep { form, request: move other }) }
+    }
+}
+
+priv fn Panel.close_form(mut p: Panel, desk: Desk, form: u64, move failed: Option<forms.Msg>) needs { Front } {
+    let open = p.palette.form.is_some() && form == p.palette.form_number
+    match move failed {
+        .None => p.step(desk, if open { .Saved } else { .Changed })
+        .Some(msg) if open => p.send(.Form(move msg))
+        .Some(.SaveFailed { why } | .DeleteFailed { why }) => p.step(desk, .Notice(why))
+        _ => ()
+    }
+}
+
+priv fn Panel.report(mut p: Panel, desk: Desk, move msg: reports.Msg) needs { Front } {
+    p.scene.invalidate()
+    let asks = msg is .AskClear
+    let requests = p.palette.reports.update(move msg)
+    if asks {
+        p.render()
+        p.scroll(TO_THE_END)
+    }
+    for request in move requests {
+        match move request {
+            .LoadAnalytics => {
+                p.save_log(desk)
+                let _ = desk.chores.try_send(.SumUp)
+            }
+            .ClearAnalytics => { let _ = desk.chores.try_send(.ClearLog) }
+            .ShowError { why } => p.palette.wishes.push(.Step(.Notice(why)))
+            .Close => p.palette.wishes.push(.Step(.Back))
+        }
+    }
+}
+
+priv fn Panel.follow_preferences(mut p: Panel) {
+    let open = p.palette.launcher.visible && p.palette.launcher.view is .Preferences
+    if open == p.preferring || p.palette.preferences.is_none() { return }
+    p.preferring = open
+    if open && p.config is .Some(config) { p.palette.prefer(.Open(config.clone())) } else { p.palette.prefer(.Close) }
+}
+
+priv fn Panel.take_config(mut p: Panel, desk: Desk, move config: store.Config) needs { Front } {
+    if p.palette.preferences.is_none() { p.palette.preferences = .Some(preferences.Preferences.new(config, "~/$DATA/")) }
+    p.config = .Some(config.clone())
+    follow_updates(p.window.host_handle(), config.check_updates_on_launch)
+    let theme = look.Theme.from_text(config.theme)
+    if p.preferring { p.palette.prefer(.Reread(config)) } else { p.follow_preferences() }
+    if theme != p.theme {
+        p.theme = theme
+        p.follow_look(desk)
+    }
+}
+
+priv fn Panel.serve_preferences(mut p: Panel, desk: Desk, move request: preferences.Request) needs { Front } {
+    if request is .ReadLogin { .. } | .StartAtLogin { .. } | .FindRaycast | .OpenApp { .. } {
+        let _ = desk.errands.try_send(.Prefer(move request))
+        return
+    }
+    match move request {
+        .ConfirmForcePush { question } => {
+            p.hide()
+            ask(p.window.host_handle(), FORCE_PUSH, "Overwrite the remote?", question, "Force push")
+        }
+        .ChooseFiles { title, extension } => {
+            p.hide()
+            choose_files(p.window.host_handle(), title, extension)
+        }
+        .ShowError(why) => p.step(desk, .Notice(why))
+        .Close => if p.preferring { p.step(desk, .Back) }
+        other => {
+            p.save_log(desk)
+            let _ = desk.chores.try_send(.Prefer(move other))
+        }
+    }
+}
+
+/// Shows the screen again after a window that had to be in front of it.
+priv fn Panel.prefer_again(mut p: Panel, desk: Desk, move input: preferences.Input) needs { Front } {
+    p.show(desk, .PreferencesOpened)
+    p.palette.prefer(move input)
+}
+
+priv fn Panel.carry(mut p: Panel, desk: Desk) needs { Front } {
+    for request in move std.mem.take(mut p.requests) {
+        let number = number_of(request)
+        match request {
+            .Hide => p.hide()
+            .CopyText { text, private, .. } => {
+                p.board.copy_text(text, private)
+                p.palette.wishes.push(.Step(.Done(number)))
+            }
+            .Paste { .. } => p.palette.wishes.push(.Step(match (try Typist.paste()) {
+                .Ok(_) => .Done(number)
+                .Err(why) => .Failed { number, why: why.text() }
+            }))
+            .Confirm { title, message, yes, .. } => ask(p.window.host_handle(), number, title, message, yes)
+            .Record { event } => p.log.push(event)
+            .SaveRecents => { let _ = desk.chores.try_send(.Recents(p.palette.launcher.recents.clone())) }
+            .CheckUpdates { .. } => check_updates(p.window.host_handle(), number)
+            other => desk.send(other)
+        }
+    }
+}
+
+priv fn Panel.take_answers(mut p: Panel, desk: Desk) needs { Front } {
+    while desk.answers.try_recv() is .Ok(answer) {
+        p.scene.invalidate()
+        match move answer {
+            .Step { input } => p.step(desk, input)
+            .Kept { form, failed } => p.close_form(desk, form, move failed)
+            .Report { msg } => p.report(desk, move msg)
+            .Config { config } => p.take_config(desk, move config)
+            .Refusing { why } => {
+                p.palette.refusal = why.clone()
+                p.palette.preferences = .None
+                p.config = .None
+                p.preferring = false
+                p.step(desk, .Notice(why))
+            }
+            .Preferences { input } => {
+                p.palette.prefer(move input)
+                p.step(desk, .Tick)
+            }
+            .Picture { path, large, picture } => p.palette.keep_picture(mut p.window, path, large, picture)
+            .Body { path, text } => p.palette.body = .Some((path, text))
+            .Icons { icons } => {
+                p.palette.keep_icons(mut p.window, icons)
+                p.palette.show_rows(true)
+            }
+        }
+    }
+}
+
+priv fn Panel.route(mut p: Panel, ev: ui.engine.HostEvent) -> bool needs { ui.WindowHost } {
+    p.window.route_event_with(ev, mut p.scene, mut p.palette, draw, update)
+}
+
+/// A press and its release at a point of the window, for the presses the shell keeps to itself.
+priv fn Panel.right_press(mut p: Panel, ev: ui.engine.HostEvent) needs { ui.WindowHost } {
+    let a = (ev.a.to_f64() / p.palette.zoom).round().to_i32()
+    let b = (ev.b.to_f64() / p.palette.zoom).round().to_i32()
+    for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] { let _ = p.route(ui.engine.HostEvent { kind, mods: RIGHT_BUTTON, a, b, t_ns: ev.t_ns }) }
+}
+
+priv fn Panel.handle(mut p: Panel, desk: Desk, ev: ui.engine.HostEvent) -> bool needs { Front } {
+    match ev.kind {
+        ui.engine.EV_HOTKEY => if ev.a == CLIPBOARD_SHORTCUT.to_i32() { p.open(desk, true) } else { p.toggle(desk) }
+        // The press on the menu-bar icon has already hidden an open panel by taking its focus.
+        STATUS_CLICKED => if p.shown || ev.t_ns - p.blurred_ns > CLICK_GRACE_NS { p.toggle(desk) }
+        MENU_PICKED => match ev.a {
+            MENU_OPEN => if !p.shown { p.open(desk, false) }
+            MENU_PREFERENCES => p.show(desk, .PreferencesOpened)
+            _ => return false
+        }
+        ui.EV_REOPEN => if !p.shown { p.open(desk, false) }
+        ui.engine.EV_FOCUS => p.focused = true
+        ui.engine.EV_BLUR => {
+            p.focused = false
+            if p.shown && !is_dragging() {
+                p.blurred_ns = ev.t_ns
+                p.hide()
+            }
+        }
+        DRAG_ENDED => {
+            let _ = p.route(ui.engine.HostEvent { kind: ui.engine.EV_UP, mods: 0, a: -16, b: -16, t_ns: ev.t_ns })
+            if !p.focused { p.hide() }
+        }
+        LOOK_CHANGED => p.follow_look(desk)
+        ANSWERS => p.take_answers(desk)
+        COPIED => if take_copy() is .Some(text) { let _ = desk.chores.try_send(.Copied(text)) }
+        READ => if take_read() is .Some(text) && p.palette.form.is_some() && ev.a.to_u64() == p.palette.form_number {
+            p.send(.Form(if ev.b.to_u64() == PREFILL { .Prefill(text) } else { .Paste(text) }))
+        }
+        ANSWERED => if ev.a.to_u64() == FORCE_PUSH { p.prefer_again(desk, .ForcePushConfirmed(ev.b == 1)) } else { p.step(desk, answer_to(ev)) }
+        CHOSEN => p.prefer_again(desk, .FilesChosen(chosen_files(ev)))
+        RIGHT_PRESSED => p.right_press(ev)
+        UPDATE => {
+            let news = update_news(ev)
+            // The panel floats above the window of the updater.
+            if news is .Done(_) { p.hide() }
+            p.step(desk, news)
+        }
+        _ => {
+            if !p.route(ev) { return false }
+            if p.palette.wishes.is_empty() { return true }
+        }
+    }
+    p.settle(desk)
+    true
+}
+
+priv fn Panel.look_at_backup(mut p: Panel, desk: Desk) needs { std.sys.Clock } {
+    if !p.backs_up() || now_ms() < p.next_backup_ms { return }
+    p.next_backup_ms = now_ms() + LOOK_AT_BACKUP_MS
+    let _ = desk.chores.try_send(.BackUpIfDue)
+}
+
+priv fn Panel.backs_up(p: Panel) -> bool { p.config is .Some(c) && c.backup.enabled }
+
+/// Waits for events and handles them. False once the app must end.
+pub fn Panel.turn(mut p: Panel, desk: Desk, wait_ms: u64) -> bool needs { Front } {
+    if p.shown { p.restore_surfaces() }
+    let resting = p.spare && !p.shown
+    let wait = if resting { std.num.min(wait_ms, REST_MS) } else { wait_ms }
+    if p.backs_up() { wait = std.num.min(wait, p.next_backup_ms.saturating_sub(now_ms())) }
+    if p.palette.launcher.next_tick() is .Some(at) { wait = std.num.min(wait, at.saturating_sub(now_ms())) }
+    let count = p.window.poll_window(wait, mut std.buf.slice_mut<ui.engine.HostEvent>(mut p.events, 0, 32), mut p.scene, ui.OutlineText {})
+    for i in 0..count {
+        if !p.handle(desk, p.events.get(i)) {
+            // Hiding saves what is still being typed in Preferences.
+            p.hide()
+            p.settle(desk)
+            return false
+        }
+        // A key goes to what is drawn, so an event must see what the one before it changed.
+        if i + 1 < count { p.render() }
+    }
+    p.look_at_backup(desk)
+    if !p.shown { NativeSys.install_update(p.away_s) }
+    if p.palette.launcher.next_tick() is .Some(at) && at <= now_ms() {
+        p.step(desk, .Tick)
+        p.settle(desk)
+    }
+    p.render()
+    if resting && count == 0 && !p.window.has_pending_submit() {
+        NativeSys.drop_spare_surfaces(p.window.host_handle())
+        p.spare = false
+    }
+    true
+}

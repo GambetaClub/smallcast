@@ -1,0 +1,280 @@
+namespace launcher.parity
+
+priv struct Session { launcher: launcher.Launcher, out: Vec<launcher.Request> }
+
+pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.json.Bad, std.NotFound, std.Malformed } {
+    if std.os.args().contains("bench") {
+        provide { rank.Libm } { measure()? }
+        return
+    }
+    let first: Vec<launcher.Request> = []
+    let session = Session { launcher: provide { rank.Libm } { launcher.Launcher.new("", rank.Recents {}, 0, mut first) }, out: [] }
+    let input = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut input)? > 0 {
+        if input.view_of()[input.len() - 1] != '\n' { continue }
+        let asked = input.to_str()?
+        let out = std.bytes.Bytes.new()
+        for line in asked.lines_views() {
+            out.push_str(provide { rank.Libm } { answer(std.json.Value.parse(line)?, mut session)? }.encode())
+            out.push_byte('\n')
+        }
+        input.clear()
+        std.sys.Stdio.write_out(out)?
+    }
+}
+
+priv fn answer(op: std.json.Value, mut session: Session) -> std.json.Value needs { rank.Libm } fails { std.NotFound } {
+    let name = text(op, "op")?
+    if name == "rows" {
+        let l = lists(op.get("lists")?)?
+        return rows(l, whole(op, "now")?)
+    }
+    if name == "unfiltered" {
+        let l = launcher.Lists { commands: launcher.commands(), ..lists(op.get("lists")?)? }
+        return list([string(l.entry(item).key()) for item in l.unfiltered(launcher.Settings {})])
+    }
+    if name == "commands" { return list([command(c) for c in launcher.commands()]) }
+    if name == "new" {
+        let recents = rank.Recents { items: [rank.Recent { key: text(r, "key")?, at_ms: whole(r, "at_ms")? } for r in each(op, "recents")?] }
+        session.out.clear()
+        session.launcher = launcher.Launcher.new(text(op, "session")?, move recents, whole(op, "now")?, mut session.out)
+    } else {
+        session.out.clear()
+        session.launcher.step(input(op.get("input")?)?, whole(op, "now")?, mut session.out)
+    }
+    state(session, whole(op, "now")?)
+}
+
+priv fn rows(l: launcher.Lists, now: u64) -> std.json.Value {
+    let items: Vec<launcher.Item> = []
+    for i in 0..l.snippets.len() { items.push(.Snippet(i)) }
+    for i in 0..l.quicklinks.len() { items.push(.Quicklink(i)) }
+    for i in 0..l.apps.len() { items.push(.App(i)) }
+    for i in 0..l.clipboard.len() { items.push(.Clipboard(i)) }
+    for i in 0..l.files.len() { items.push(.File(i)) }
+    for i in 0..l.skills.len() { items.push(.Skill(i)) }
+    list([row(l.row(item, .None, now)) for item in items])
+}
+
+priv fn row(r: launcher.Row) -> std.json.Value {
+    list([string(r.title), string(r.subtitle), string(r.badge), string(r.keyword), string(std.text.show(r.mark)), icon(r.icon)])
+}
+
+priv fn icon(i: launcher.Icon) -> std.json.Value {
+    let (kind, of) = match i {
+        .App { path } => ("app", path.clone()),
+        .Picture { path } => ("picture", path.clone()),
+        .File { path } => ("file", path.clone()),
+        .Folder => ("folder", ""),
+        .Command { id } => ("command", id.clone()),
+        .Kind { mark } => ("kind", std.text.show(mark)),
+    }
+    list([string(kind), string(of)])
+}
+
+priv fn command(c: launcher.Command) -> std.json.Value {
+    object([("id", string(c.id)), ("name", string(c.name)), ("subtitle", string(c.subtitle)), ("keyword", string(c.keyword))])
+}
+
+priv fn state(s: Session, now: u64) -> std.json.Value {
+    let l = s.launcher
+    let empty = l.empty()
+    let footer = l.mode.footer()
+    let preview: std.json.Value = match l.preview(now) {
+        .None => .Null,
+        .Some(.Nothing) => string("No selection"),
+        .Some(.Screenshot { path, name, parent, facts }) => strings([name.clone(), parent.clone(), facts.clone(), path.clone()]),
+        .Some(.Skill { path, name, source, description }) => strings([name.clone(), source.clone(), description.clone(), path.clone()]),
+    }
+    object([
+        ("view", view(l.view)), ("mode", string(std.text.show(l.mode))), ("query", string(l.query)), ("selected", number(l.selected)),
+        ("rows", list([if l.row(i, now) is .Some(r) { row(r) } else { .Null } for i in 0..l.len()])),
+        ("items", list([if l.item(i) is .Some(item) { string("$item") } else { .Null } for i in 0..l.len()])),
+        ("label", string(l.mode.label())), ("placeholder", string(l.mode.placeholder())), ("message", string(l.message)), ("error", string(l.error)),
+        ("question", string(l.delete_question())), ("menu", .Bool { value: l.menu.is_some() }), ("empty", strings([empty.title.clone(), empty.hint.clone()])),
+        ("footer", list([hints(footer.left), hints(footer.right)])), ("preview", preview),
+        ("tick", if l.next_tick() is .Some(at) { number(at) } else { .Null }),
+        ("recents", list([list([string(r.key), number(r.at_ms)]) for r in l.recents.items])),
+        ("requests", list([request(r) for r in s.out])),
+    ])
+}
+
+priv fn hints(all: Vec<launcher.Hint>) -> std.json.Value { list([strings([h.keys.clone(), h.label.clone()]) for h in all]) }
+
+priv fn view(v: launcher.View) -> std.json.Value {
+    match v {
+        .Palette => strings(["palette"]),
+        .CreateSnippet => strings(["create", "snippet"]),
+        .CreateQuicklink => strings(["create", "quicklink"]),
+        .EditSnippet { snippet } => strings(["edit", snippet.id.clone(), snippet.name.clone(), snippet.text.clone()]),
+        .EditQuicklink { quicklink } => strings(["edit", quicklink.id.clone(), quicklink.name.clone(), quicklink.url.clone()]),
+        .Placeholder { name } => strings(["placeholder", name.clone()]),
+        .Preferences => strings(["preferences"]),
+        .Help => strings(["help"]),
+        .Analytics => strings(["analytics"]),
+    }
+}
+
+priv fn asked(name: str, number_: u64, rest: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let o = std.json.object()
+    o.push("is", string(name))
+    o.push("number", number(number_))
+    for m in rest { o.push(m.0, m.1) }
+    o.finish()
+}
+
+priv fn request(r: launcher.Request) -> std.json.Value {
+    match r {
+        .LoadLists { number } => asked("LoadLists", number, []),
+        .LoadUsage { number } => asked("LoadUsage", number, []),
+        .LoadClipboard { number } => asked("LoadClipboard", number, []),
+        .SearchFiles { number, search } => asked("SearchFiles", number, [("search", file_search(search))]),
+        .LoadScreenshots { number: n, limit } => asked("LoadScreenshots", n, [("limit", number(limit))]),
+        .LoadSkills { number } => asked("LoadSkills", number, []),
+        .Hide => asked("Hide", 0, []),
+        .RunApp { number, path } => asked("RunApp", number, [("path", string(path))]),
+        .OpenQuicklink { number, url, answers, open_in } => asked("OpenQuicklink", number, [("url", string(url)), ("answers", object([(name.clone(), string(text)) for (name, text) in answers.entries()])), ("open_in", string(browser(open_in)))]),
+        .OpenPane { number, pane } => asked("OpenPane", number, [("pane", string(pane))]),
+        .OpenFile { number, path } => asked("OpenFile", number, [("path", string(path))]),
+        .RevealFile { number, path } => asked("RevealFile", number, [("path", string(path))]),
+        .CopyText { number, text, private } => asked("CopyText", number, [("text", string(text)), ("private", .Bool { value: private })]),
+        .CopyImage { number, path } => asked("CopyImage", number, [("path", string(path))]),
+        .CopySkill { number, path } => asked("CopySkill", number, [("path", string(path))]),
+        .Paste { number } => asked("Paste", number, []),
+        .Confirm { number, title, message, .. } => asked("Confirm", number, [("title", string(title)), ("message", string(message))]),
+        .System { number, action } => asked("System", number, [("action", string(system(action)))]),
+        .DeleteSnippet { number, id } => asked("DeleteSnippet", number, [("id", string(id))]),
+        .DeleteQuicklink { number, id } => asked("DeleteQuicklink", number, [("id", string(id))]),
+        .DeleteClipboard { number, id } => asked("DeleteClipboard", number, [("id", string(id))]),
+        .CheckUpdates { number } => asked("CheckUpdates", number, []),
+        .Record { event } => object([
+            ("is", string("Record")), ("ts", number(event.ts)), ("session", string(event.session_id)), ("kind", string(event.kind)), ("data", event.data.clone()),
+        ]),
+        .SaveRecents => asked("SaveRecents", 0, []),
+    }
+}
+
+priv fn file_search(s: live.FileSearch) -> std.json.Value {
+    let category = match s.category { .Any => "", .Image => "image", .Screenshot => "screenshot" }
+    object([
+        ("query", string(s.query)), ("extensions", strings(s.extensions)), ("category", string(category)), ("roots", strings(s.roots)),
+        ("sort_by_mtime", .Bool { value: s.newest_first }), ("limit", number(s.limit)), ("folders", .Bool { value: s.folders }),
+    ])
+}
+
+priv fn browser(b: store.OpenIn) -> str {
+    match b { .DefaultBrowser => "default_browser", .Chrome => "chrome", .Safari => "safari" }
+}
+
+priv fn system(a: live.SystemAction) -> str {
+    match a {
+        .Lock => "lock_screen", .Sleep => "sleep", .EmptyTrash => "empty_trash", .Restart => "restart", .ShutDown => "shut_down", .LogOut => "log_out",
+    }
+}
+
+priv fn input(v: std.json.Value) -> launcher.Input fails { std.NotFound } {
+    let number = if v.get_view("number").is_some() { whole(v, "number")? } else { 0 }
+    let l = if v.get_view("lists") is .Some(found) { lists(found)? } else { launcher.Lists { commands: [] } }
+    match text(v, "is")? {
+        "Opened" => .Opened { session: text(v, "session")?, clipboard: flag(v, "clipboard") },
+        "PreferencesOpened" => .PreferencesOpened,
+        "Hidden" => .Hidden,
+        "Query" => .Query(text(v, "text")?),
+        "Key" => .Key { key: key(text(v, "key")?), mods: launcher.Mods { ctrl: flag(v, "ctrl"), opt: flag(v, "alt"), cmd: flag(v, "meta"), shift: flag(v, "shift") } },
+        "Clicked" => .Clicked(whole(v, "row")?),
+        "Pointed" => .Pointed(whole(v, "row")?),
+        "RightClicked" => .RightClicked(whole(v, "row")?),
+        "MenuCopyPath" => .MenuCopyPath,
+        "MenuClosed" => .MenuClosed,
+        "ChipClosed" => .ChipClosed,
+        "ErrorClosed" => .ErrorClosed,
+        "Answered" => .Answered(text(v, "text")?),
+        "Back" => .Back,
+        "Saved" => .Saved,
+        "Tick" => .Tick,
+        "Lists" => .Lists {
+            number, snippets: l.snippets, quicklinks: l.quicklinks, apps: l.apps
+            settings: launcher.Settings { show_snippets: flag(v, "show_snippets"), show_quicklinks: flag(v, "show_quicklinks"), recommend: flag(v, "recommend") }
+        },
+        "Usage" => {
+            let scores = Map.new<str, f32>()
+            for s in each(v, "scores")? { scores.insert(text(s, "key")?, (s.get("score")?.as_f64() ?? 0.0).to_f32()) }
+            .Usage { number, scores }
+        }
+        "Clipboard" => .Clipboard { number, entries: l.clipboard },
+        "Files" => .Files { number, files: l.files },
+        "Skills" => .Skills { number, skills: l.skills },
+        "Done" => .Done(number),
+        "Declined" => .Declined(number),
+        "UpToDate" => .UpToDate { number, version: text(v, "version")? },
+        "Failed" => .Failed { number, why: text(v, "why")? },
+        _ => fail std.NotFound {},
+    }
+}
+
+priv fn key(name: str) -> launcher.Key {
+    match name {
+        "ArrowDown" => .Down,
+        "ArrowUp" => .Up,
+        "Enter" => .Enter,
+        "Escape" => .Escape,
+        "Backspace" => .Backspace,
+        "Delete" => .Delete,
+        _ => .Char(std.text.decode_char(name, 0).c),
+    }
+}
+
+priv fn lists(v: std.json.Value) -> launcher.Lists fails { std.NotFound } {
+    launcher.Lists {
+        commands: []
+        snippets: [store.Snippet {
+            id: text(s, "id")?, name: text(s, "name")?, keyword: maybe(s, "keyword"), text: text(s, "text")?, created_at: "", updated_at: ""
+            deleted: false, rev: 1, sensitive: flag(s, "sensitive"), extra: [],
+        } for s in each(v, "snippets")?]
+        quicklinks: [store.Quicklink {
+            id: text(q, "id")?, name: text(q, "name")?, keyword: maybe(q, "keyword"), url: text(q, "url")?
+            open_in: open_in(text(q, "open_in")?), created_at: "", updated_at: "", deleted: false, rev: 1, extra: [],
+        } for q in each(v, "quicklinks")?]
+        apps: [launcher.App { name: text(a, "name")?, path: text(a, "path")? } for a in each(v, "apps")?]
+        clipboard: [store.ClipboardEntry {
+            id: text(c, "id")?, text: text(c, "text")?, copied_at: text(c, "copied_at")?, char_count: whole(c, "char_count")?, extra: [],
+        } for c in each(v, "clipboard")?]
+        files: [live.FileEntry {
+            path: text(f, "path")?, name: text(f, "name")?, parent: text(f, "parent")?, size: whole(f, "size")?, modified_at: whole(f, "modified_at")?
+            is_image: flag(f, "is_image"), is_dir: flag(f, "is_dir"), ext: text(f, "ext")?,
+        } for f in each(v, "files")?]
+        skills: [store.Skill {
+            id: text(s, "id")?, name: text(s, "name")?, description: text(s, "description")?, path: text(s, "path")?, source: text(s, "source")?
+            size: whole(s, "size")?, modified_at: whole(s, "modified_at")?,
+        } for s in each(v, "skills")?]
+    }
+}
+
+priv fn open_in(s: str) -> store.OpenIn { if s == "chrome" { .Chrome } else if s == "safari" { .Safari } else { .DefaultBrowser } }
+
+priv fn object(members: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let o = std.json.object()
+    for m in members { o.push(m.0, m.1) }
+    o.finish()
+}
+
+priv fn list(move items: Vec<std.json.Value>) -> std.json.Value { .List { items: items.items } }
+
+priv fn string(s: str) -> std.json.Value { .Str { value: s.clone() } }
+
+priv fn strings(all: Vec<str>) -> std.json.Value { list([string(s) for s in all]) }
+
+priv fn number(n: u64) -> std.json.Value { std.json.Value.from_u64(n) }
+
+priv fn text(v: std.json.Value, key: str) -> str fails { std.NotFound } { v.get(key)?.as_str() ?? "" }
+
+priv fn whole(v: std.json.Value, key: str) -> u64 fails { std.NotFound } { v.get(key)?.as_u64() ?? 0 }
+
+priv fn flag(v: std.json.Value, key: str) -> bool { if v.get_view(key) is .Some(x) { x.as_bool() ?? false } else { false } }
+
+priv fn maybe(v: std.json.Value, key: str) -> Option<str> { if v.get_view(key) is .Some(x) { x.as_str() } else { .None } }
+
+priv fn each(v: std.json.Value, key: str) -> Vec<std.json.Value> fails { std.NotFound } {
+    let .Some(all) = v.get_view(key) else { return [] }
+    [all.at(i)? for i in 0..all.len()]
+}

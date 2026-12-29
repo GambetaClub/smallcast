@@ -1,0 +1,36 @@
+namespace smallcast
+
+@derive(Copy, Eq)
+pub enum LoginItem { Off, On, NeedsApproval }
+
+pub struct LoginRefused { pub why: str }
+
+pub fn login_item() -> LoginItem needs { NativeSys } {
+    match NativeSys.login_status() {
+        1 => .On
+        2 => .NeedsApproval
+        _ => .Off
+    }
+}
+
+pub fn set_login_item(on: bool) needs { NativeSys } fails { LoginRefused } {
+    let why = std.buf.filled<u8>(512, 0)
+    let length = NativeSys.set_login(if on { 1 } else { 0 }, mut std.buf.slice_mut<u8>(mut why, 0, 512))
+    if length >= 0 { fail LoginRefused { why: std.text.from_utf8_slice(std.buf.slice<u8>(why, 0, length.to_u64())) ?? "" } }
+}
+
+// Before macOS had login items for apps, a file for launchd started this one. Both together would start it twice.
+priv fn old_agent(home: str) -> str { std.path.join(home, "Library/LaunchAgents/smallcast.plist") }
+
+pub fn starts_at_login(home: str) -> bool needs { NativeSys } {
+    login_item() == .On || NativeSys.old_agent_starts(std.bytes.of_str(old_agent(home))) != 0
+}
+
+/// Afterwards only the login item decides: the old file goes once the login item is as asked.
+pub fn start_at_login(home: str, on: bool) needs { NativeSys, std.sys.Fs } fails { LoginRefused, std.sys.IoError } {
+    let wanted: LoginItem = if on { .On } else { .Off }
+    if login_item() != wanted { set_login_item(on)? }
+    if on && login_item() == .NeedsApproval { fail LoginRefused { why: "allow smallcast in System Settings › General › Login Items first" } }
+    let agent = old_agent(home)
+    if NativeSys.is_old_agent(std.bytes.of_str(agent)) != 0 { std.sys.Fs.remove(agent)? }
+}

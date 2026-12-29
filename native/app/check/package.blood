@@ -1,0 +1,22 @@
+Package {
+    name: "smallcast.check"
+    entry: "smallcast.check.main"
+    deps: [
+        Dep { name: "smallcast", allow_ffi: true, caps: [.Clock, .Fs, .Process, .Random, .Scheduler, .Stdio] }
+        Dep { name: "forms", source: .Path { path: "../../pkg/forms" }, allow_ffi: true }
+        Dep { name: "launcher", source: .Path { path: "../../pkg/launcher" }, allow_ffi: true }
+        Dep { name: "look", source: .Path { path: "../../pkg/look" }, allow_ffi: true }
+        Dep { name: "rank", source: .Path { path: "../../pkg/rank" }, allow_ffi: true }
+        Dep { name: "reports", source: .Path { path: "../../pkg/reports" }, allow_ffi: true }
+        Dep { name: "shortcuts", source: .Path { path: "../../pkg/shortcuts" } }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+    ffi: Ffi {
+        symbols: ["ck_*"]
+        macos: Link {
+            c_sources: ["keys.m", "system.m"]
+            c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra"]
+            frameworks: ["AppKit", "Carbon", "ServiceManagement", "UniformTypeIdentifiers"]
+        }
+    }
+}

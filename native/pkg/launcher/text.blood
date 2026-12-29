@@ -1,0 +1,71 @@
+namespace launcher
+
+priv const LONGEST: u64 = 80
+priv const CUT: u64 = 77
+
+priv fn units(c: std.text.Char) -> u64 { if c > 0xffff { 2 } else { 1 } }
+
+priv fn is_searchable(query: str) -> bool {
+    let q: view str = rank.trim(query)
+    let n: u64 = 0
+    for c in q.chars() { n += units(c) }
+    n >= 2 || q.starts_with("/")
+}
+
+priv fn one_line(text: str) -> str {
+    let out = ""
+    let n: u64 = 0
+    let kept: u64 = 0
+    let gap = false
+    for c in text.chars() {
+        if rank.is_space(c) {
+            gap = n > 0
+            continue
+        }
+        if gap {
+            out.push(" ")
+            n += 1
+            if n <= CUT { kept = out.len() }
+            gap = false
+        }
+        out.push_char(c)
+        n += units(c)
+        if n <= CUT { kept = out.len() }
+        if n > LONGEST { return "${out[0..kept]}…" }
+    }
+    out
+}
+
+priv fn size_text(bytes: u64) -> str {
+    if bytes < 1 << 10 { return "$bytes B" }
+    if bytes < 1 << 20 { return "${(bytes + (1 << 9)) >> 10} KB" }
+    let shift: u64 = if bytes < 1 << 30 { 20 } else { 30 }
+    let tenths = (bytes * 10 + (1 << (shift - 1))) >> shift
+    "${tenths / 10}.${tenths % 10} ${if shift == 20 { "MB" } else { "GB" }}"
+}
+
+priv fn age(then_ms: u64, now_ms: u64) -> str {
+    let s = now_ms.saturating_sub(then_ms) / 1000
+    if s < 60 { return "${s}s ago" }
+    if s < 3600 { return "${s / 60}m ago" }
+    if s < 86400 { return "${s / 3600}h ago" }
+    "${s / 86400}d ago"
+}
+
+priv fn age_since(time: str, now_ms: u64) -> str {
+    let .Ok(t) = try std.time.parse_rfc3339(time) else { return "" }
+    age(std.num.max(t.ns / 1_000_000, 0).to_u64(), now_ms)
+}
+
+priv fn placeholders(url: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let at: u64 = 0
+    while (try url.find_from("{", at)) is .Ok(open) {
+        let .Ok(close) = try url.find_from("}", open) else { break }
+        at = close + 1
+        if close == open + 1 { continue }
+        let name = url[open + 1..close].clone()
+        if !out.contains(name) { out.push(name) }
+    }
+    out
+}

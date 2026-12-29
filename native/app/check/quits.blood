@@ -1,0 +1,46 @@
+namespace smallcast.check
+
+/// Brings the app into the state `what`; then `quits.sh` asks this process to quit, as macOS does before it shuts down.
+priv fn quits(mut r: Rig, desk: smallcast.Desk, what: str) needs { App, std.sys.Host } {
+    let home = r.home.clone()
+    r.expect(desk, "$what: the lists are loaded") { p => p.palette.launcher.lists.apps.len() > 0 && p.config.is_some() }
+    open(mut r, desk)
+    Keys.press(24, COMMAND, '=')
+    r.expect(desk, "$what: the panel is larger") { p => p.palette.zoom > 1.0 }
+    match what {
+        "typing" => {
+            preferences_open(mut r, desk)
+            reach(mut r, desk, "/Users/you/Desktop, /Users/you/Pictures/Screenshots")
+            typed(std.path.join(home, "Late"))
+            r.expect(desk, "typing: the folder is not saved yet") { _ => !has(home, "/Late\"") }
+        }
+        "asking" => {
+            note(mut r, (try std.sys.write_text(std.path.join(home, "hang"), "")).is_ok(), "asking: the search for screenshots is told to hang")
+            enter(mut r, desk, "find screenshots", "Find Screenshots")
+            r.expect(desk, "asking: it hangs") { _ => hung(home) > 0 }
+            close(mut r, desk)
+            pick(mut r, desk, "restart", "Restart")
+            r.expect(desk, "asking: a question is open") { _ => Mac.is_asking() == 1 }
+        }
+        "choosing" => {
+            preferences_open(mut r, desk)
+            press(mut r, desk, "Choose files…")
+            r.expect(desk, "choosing: the file chooser is open") { _ => Mac.is_choosing(std.bytes.of_str("Pick Raycast export file(s)|json")) == 1 }
+        }
+        _ => {
+            note(mut r, (try std.sys.write_text(std.path.join(home, "hang-add"), "")).is_ok(), "$what: git is told to hang")
+            preferences_open(mut r, desk)
+            retype(mut r, desk, "git@github.com:you/smallcast-backup.git", std.path.join(home, "remote.git"))
+            press(mut r, desk, "Connect")
+            r.expect(desk, "$what: the backup hangs") { _ => hung(home) > 0 }
+            press(mut r, desk, "Include snippets in search")
+            settle(mut r, desk, 200)
+            note(mut r, !has(home, "\"show_snippets_inline\": false"), "$what: a setting waits for it")
+        }
+    }
+    note(mut r, (try std.sys.write_text(std.path.join(home, "ready"), "${std.sys.Process.pid()}")).is_ok(), "$what: ready to be asked")
+    let end = std.sys.Clock.now() + 10_000_000_000
+    let quit = false
+    while !quit && std.sys.Clock.now() < end { quit = !r.panel.turn(desk, 60_000) }
+    note(mut r, quit, "$what: the app stops")
+}

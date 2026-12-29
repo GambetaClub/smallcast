@@ -1,0 +1,97 @@
+namespace rank
+
+priv const L_DOT: u32 = 0x11f << 5 | 2
+
+priv fn push_elements(mut out: Vec<u32>, c: u32) {
+    let want = c.to_u64()
+    let lo: u64 = 0
+    let hi = COLLATION.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        if COLLATION[mid] >> 32 < want { lo = mid + 1 } else { hi = mid }
+    }
+    if lo == COLLATION.len() || COLLATION[lo] >> 32 != want {
+        let han = c >= 0x4e00 && c <= 0x9fff
+        let lead: u32 = if han { 0xfb40 } else { 0xfbc0 }
+        out.push(((lead + (c >> 15)) << 16) | 0x402)
+        out.push(((c & 0x7fff) | 0x8000) << 16)
+        return
+    }
+    while lo < COLLATION.len() && COLLATION[lo] >> 32 == want {
+        out.push((COLLATION[lo] & 0xffff_ffff).to_u32())
+        lo += 1
+    }
+}
+
+// Primary weights, then secondary, then tertiary, zero-separated: comparing keys compares names as ICU's root locale does.
+priv fn sort_key(name: str) -> Vec<u16> {
+    let elements: Vec<u32> = []
+    let last: u32 = 0
+    for char in name.chars() {
+        let c: u32 = char
+        if (c == 0xb7 || c == 0x387) && (last == 'l' || last == 'L') {
+            elements.push(L_DOT)
+        } else if c == 0x306 && (last == 0x438 || last == 0x418) {
+            elements.truncate(elements.len() - 1)
+            push_elements(mut elements, last + 1)
+        } else {
+            push_elements(mut elements, c)
+        }
+        last = c
+    }
+    let key: Vec<u16> = []
+    for e in elements { if e >> 16 != 0 { key.push((e >> 16).to_u16()) } }
+    key.push(0)
+    for e in elements { if (e >> 5) & 0x7ff != 0 { key.push(((e >> 5) & 0x7ff).to_u16()) } }
+    key.push(0)
+    for e in elements { if e & 0x1f != 0 { key.push((e & 0x1f).to_u16()) } }
+    key
+}
+
+priv const KEY_CHARS: u64 = 64
+
+// The key of a long name stops after its first letters, which decide nearly every comparison.
+priv struct Key { units: Vec<u16>, whole: bool }
+
+priv fn first_key(name: str) -> Key {
+    let n: u64 = 0
+    for (at, c) in std.text.char_indices(name) {
+        // A breve changes the letter before it.
+        if n >= KEY_CHARS && c != 0x306 {
+            let units = sort_key(name[0..at])
+            units.truncate(units.index_of(0) ?? units.len())
+            return Key { units, whole: false }
+        }
+        n += 1
+    }
+    Key { units: sort_key(name), whole: true }
+}
+
+priv fn compare_keys(a: Key, b: Key) -> Option<std.Ordering> {
+    if a.whole && b.whole { return .Some(std.Ord.cmp(a.units, b.units)) }
+    let n = std.num.min(a.units.len(), b.units.len())
+    let order = std.slice.cmp(a.units.view_of()[0..n], b.units.view_of()[0..n])
+    if order == .Equal { .None } else { .Some(order) }
+}
+
+// Names alike for long, such as two versions of one text: what they share gives equal keys, so only the rest is compared.
+priv fn compare_names(a: str, b: str) -> std.Ordering {
+    let same = std.bytes.common_prefix_len(a, b)
+    let from = a.floor_char_boundary(a.floor_char_boundary(same).saturating_sub(1))
+    let x = a[from..a.len()]
+    let y = b[from..b.len()]
+    compare_keys(first_key(x), first_key(y)) ?? std.Ord.cmp(sort_key(x), sort_key(y))
+}
+
+priv fn collation_ranks(entries: Vec<Entry>) -> Vec<u32> {
+    let keys = [first_key(e.name()) for e in entries]
+    let order = [i for i in 0..keys.len()]
+    order.sort_by { a, b => compare_keys(keys[a], keys[b]) ?? compare_names(entries[a].name(), entries[b].name()) }
+    let ranks = Vec.filled(keys.len(), 0u32)
+    for n in 1..order.len() {
+        let (a, b) = (order[n - 1], order[n])
+        let equal = (compare_keys(keys[a], keys[b]) ?? compare_names(entries[a].name(), entries[b].name())) == .Equal
+        ranks[b] = ranks[a] + if equal { 0 } else { 1 }
+    }
+    ranks
+}

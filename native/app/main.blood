@@ -1,0 +1,42 @@
+namespace smallcast
+
+const IDLE_MS: u64 = 60_000
+
+priv fn run(home: str, folder: str) needs { Front, Work, std.sys.Stdio, std.tasks.Tasks } {
+    let start = bring_over(folder, home)
+    let board = Pasteboard {}
+    let panel = Panel.create(start, board)
+    if !take_shortcut(mut panel.window, OPEN_SHORTCUT, shortcuts.PALETTE) { std.sys.Stdio.eprintln("smallcast: another app holds ${shortcuts.PALETTE.label}") }
+    if !take_shortcut(mut panel.window, CLIPBOARD_SHORTCUT, shortcuts.CLIPBOARD) { std.sys.Stdio.eprintln("smallcast: another app holds ${shortcuts.CLIPBOARD.label}") }
+    NativeSys.add_status_item()
+    let host = panel.window.host_handle()
+    board.watch(host)
+    let desk = Desk.new(home, host, board)
+    scope {
+        let workers = fork { work(desk, start) }
+        panel.begin(desk)
+        while panel.turn(desk, IDLE_MS) {}
+        desk.close()
+        std.tasks.Task.join_ok(move workers)
+    }
+    Desk.release(move desk)
+    panel.window.close()
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.sys.ProcSys, ui.WindowHost, NativeSys, rank.Libm, Typist.Keyboard } {
+        let .Some(home) = std.sys.Env.var("HOME") else { return 1 }
+        let folder = std.path.join(home, DATA)
+        try {
+            std.sys.Fs.make_dir_all(folder)?
+            std.sys.Fs.with_lock(std.path.join(folder, "lock"), .ExclusiveNonBlocking) { => run(home, folder) }?
+            0
+        } catch {
+            e => {
+                let why = if e.kind is .WouldBlock { "already running" } else { "${e.kind}" }
+                std.sys.Stdio.eprintln("smallcast: $folder: $why")
+                1
+            }
+        }
+    }
+}

@@ -1,0 +1,4 @@
+Package {
+    name: "rank.tools"
+    deps: [Dep { name: "rank", source: .Path { path: ".." }, allow_ffi: true }]
+}

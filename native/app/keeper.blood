@@ -1,0 +1,324 @@
+namespace smallcast
+
+/// Work for the one task that owns the files in the data folder, so two writes never race.
+pub enum Chore {
+    Ask { request: launcher.Request }
+    Copied { text: str }
+    Recents { recents: rank.Recents }
+    Zoom { zoom: f64 }
+    Log { events: Vec<store.Event> }
+    /// A save or delete of the form with that number.
+    Keep { form: u64, request: forms.Request }
+    SumUp
+    ClearLog
+    Prefer { request: preferences.Request }
+    /// `action` is `.None` when nobody asked for it.
+    BackedUp { action: Option<preferences.BackupAction>, failed: Option<str> }
+    BackUpIfDue
+}
+
+/// What the other workers need from the config.
+pub struct Places { pub screenshots: Vec<str> = [] }
+
+bundle Files = { std.sys.Fs, std.sys.Clock, std.sys.Random }
+
+const MODEL: str = "recommender_state.json"
+const TRAIN_EVERY_MS: u64 = 300_000
+const TRAIN_AFTER: u64 = 30
+
+priv struct Keeper {
+    folder: str
+    home: str
+    store: Option<store.Store> = .None
+    clipboard: Option<store.Clipboard> = .None
+    trained_ms: u64 = 0
+    /// Why nothing may be saved, if so.
+    refusal: str = ""
+}
+
+priv struct Refused { why: str }
+
+pub fn keep(desk: Desk, start: Start) needs { Files, rank.Libm, NativeSys, std.sys.Stdio } {
+    let .Some(folder) = start.folder else { return keep_nothing(desk, start.notice) }
+    let k = Keeper { folder: folder.clone(), home: desk.home.clone() }
+    while (try desk.chores.recv()) is .Ok(chore) {
+        match move chore {
+            .Ask { request } => desk.reply(.Step(k.answer(request, desk)))
+            .Keep { form, request } => desk.reply(.Kept { form, failed: k.keep_item(request, desk) })
+            .SumUp => desk.reply(.Report(k.sum_up()))
+            .ClearLog => desk.reply(.Report(k.clear_log()))
+            .Prefer { request } => k.prefer(request, desk)
+            .BackedUp { action, failed } => {
+                let why = k.note_backup(failed, desk)
+                if action is .Some(asked) {
+                    desk.reply(.Preferences(if why is .Some(text) { .Failed { request: .Backup(asked), why: text } } else { .BackupDone }))
+                } else if why is .Some(text) { std.sys.Stdio.eprintln("smallcast: backup: $text") }
+            }
+            other => try { k.write(desk, move other)? } catch {
+                store.Corrupt { path, why } => std.sys.Stdio.eprintln("smallcast: $path: $why")
+                std.sys.IoError { kind, path } => std.sys.Stdio.eprintln("smallcast: $path: $kind")
+                std.os.Errno { .. } => std.sys.Stdio.eprintln("smallcast: no random number for a new entry")
+            }
+        }
+    }
+}
+
+/// Answers without a data folder: the lists of the user's own data are empty, and nothing is written.
+priv fn keep_nothing(desk: Desk, why: str) needs { std.sys.Fs, NativeSys } {
+    while (try desk.chores.recv()) is .Ok(chore) {
+        match chore {
+            .Ask { request } => desk.reply(.Step(match request {
+                .LoadLists { number } => .Lists { number, snippets: [], quicklinks: [], apps: installed_apps(desk.home), settings: launcher.Settings {} }
+                .LoadUsage { number } => .Usage { number, scores: Map.new<str, f32>() }
+                .LoadClipboard { number } => .Clipboard { number, entries: [] }
+                other => .Done(number_of(other))
+            }))
+            .Keep { form, request } => desk.reply(.Kept { form, failed: .Some(refusal(request, why)) })
+            .SumUp => desk.reply(.Report(.AnalyticsFailed(why.clone())))
+            .ClearLog => desk.reply(.Report(.ClearFailed(why.clone())))
+            _ => ()
+        }
+    }
+}
+
+priv fn report(desk: Desk, damaged: Option<store.Damaged>) needs { NativeSys } {
+    if damaged is .Some(d) {
+        desk.reply(.Step(.Notice("${file_name(d.path)} could not be read (${d.why}), so it starts empty. The old file is kept as ${file_name(d.kept_as)}.")))
+    }
+}
+
+priv fn Keeper.write(mut k: Keeper, desk: Desk, move chore: Chore) needs { Files, NativeSys, rank.Libm } fails { std.sys.IoError, std.os.Errno, store.Corrupt } {
+    match move chore {
+        .Copied { text } => {
+            let c = k.take_clipboard(desk)?
+            c.record(text)?
+            k.clipboard = .Some(c)
+        }
+        .Recents { recents } => save_recents(k.folder, recents)?
+        .Zoom { zoom } => save_zoom(k.folder, zoom)?
+        .Log { events } => {
+            store.append_events(k.folder, events)?
+            k.train_if_due()?
+        }
+        .BackUpIfDue => {
+            let s = k.take_store(desk)?
+            let _ = desk.backups.try_send(.Look(s.config.backup.clone()))
+            k.store = .Some(s)
+        }
+        .Ask { .. } | .Keep { .. } | .SumUp | .ClearLog | .Prefer { .. } | .BackedUp { .. } => ()
+    }
+}
+
+// What is taken is not put back after a failure, so the next use reads the disk anew.
+priv fn Keeper.take_clipboard(mut k: Keeper, desk: Desk) -> store.Clipboard needs { std.sys.Fs, NativeSys } fails { std.sys.IoError } {
+    if std.mem.take(mut k.clipboard) is .Some(c) { return c }
+    let c = store.open_clipboard(k.folder)?
+    report(desk, c.damaged)
+    c
+}
+
+priv fn Keeper.take_store(mut k: Keeper, desk: Desk) -> store.Store needs { std.sys.Fs, NativeSys } fails { std.sys.IoError, store.Corrupt } {
+    if std.mem.take(mut k.store) is .Some(s) { return s }
+    let s = store.open(k.folder, k.home)?
+    if s.damaged is .Some(d) {
+        k.refusal = "${file_name(d.path)} could not be read (${d.why}) and is kept as ${file_name(d.kept_as)}. No snippet, quicklink or setting is saved now. The next start goes on with default settings."
+        desk.reply(.Refusing { why: k.refusal.clone() })
+    }
+    s
+}
+
+priv fn Keeper.take_store_to_change(mut k: Keeper, desk: Desk) -> store.Store needs { std.sys.Fs, NativeSys } fails { std.sys.IoError, store.Corrupt, Refused } {
+    let s = k.take_store(desk)?
+    if k.refusal.is_empty() { return s }
+    k.store = .Some(s)
+    fail Refused { why: k.refusal.clone() }
+}
+
+/// What to tell the form when it did not work.
+priv fn Keeper.keep_item(mut k: Keeper, request: forms.Request, desk: Desk) -> Option<forms.Msg> needs { Files, NativeSys } {
+    let why = try {
+        k.change_items(request, desk)?
+        return .None
+    } catch {
+        Refused { why } => why
+        store.Corrupt { path, why } => "$path: $why"
+        store.Missing { .. } => "it is already gone"
+        std.sys.IoError { kind, path } => "$path: $kind"
+        std.os.Errno { .. } => "no random number for a new entry"
+    }
+    .Some(refusal(request, why))
+}
+
+priv fn refusal(request: forms.Request, why: str) -> forms.Msg {
+    if request is .DeleteSnippet { .. } | .DeleteQuicklink { .. } { .DeleteFailed(why.clone()) } else { .SaveFailed(why.clone()) }
+}
+
+priv fn Keeper.change_items(mut k: Keeper, request: forms.Request, desk: Desk) needs { Files, NativeSys } fails { std.sys.IoError, std.os.Errno, store.Corrupt, store.Missing, Refused } {
+    let s = k.take_store_to_change(desk)?
+    match request {
+        .SaveSnippet { new } => { let _ = s.create_snippet(new)? }
+        .SaveQuicklink { new } => { let _ = s.create_quicklink(new)? }
+        .ChangeSnippet { id, change } => { let _ = s.update_snippet(id, change)? }
+        .ChangeQuicklink { id, change } => { let _ = s.update_quicklink(id, change)? }
+        .DeleteSnippet { id } => s.delete_snippet(id)?
+        .DeleteQuicklink { id } => s.delete_quicklink(id)?
+        .Cancel | .ReadPrefill | .ReadPaste | .Copy { .. } => ()
+    }
+    k.store = .Some(s)
+}
+
+priv fn Keeper.prefer(mut k: Keeper, request: preferences.Request, desk: Desk) needs { Files, NativeSys, rank.Libm } {
+    let why = try {
+        if k.carry_out(request, desk)? is .Some(done) { desk.reply(.Preferences(done)) }
+        if request is .Save { .. } | .Import { .. } | .TrainModel { .. } | .ClearModel { desk.reply(.Step(.Changed)) }
+        // Nobody waits for this number, so only a failure is heard of.
+        if request is .Save { change: .Flip { switch: .Recommendations, on: true }, .. } { k.prefer(.TrainModel { id: 0 }, desk) }
+        return
+    } catch {
+        Refused { why } => why
+        store.Corrupt { path, why } => "$path: $why"
+        std.sys.IoError { kind, path } => "$path: $kind"
+        std.os.Errno { .. } => "no random number for a new entry"
+    }
+    desk.reply(.Preferences(.Failed { request: request.clone(), why }))
+}
+
+/// The answer, unless it comes later from the backup.
+priv fn Keeper.carry_out(mut k: Keeper, request: preferences.Request, desk: Desk) -> Option<preferences.Input> needs { Files, NativeSys, rank.Libm } fails { std.sys.IoError, std.os.Errno, store.Corrupt, Refused } {
+    match request {
+        .ReadModel { id } => return .Some(k.model_status(id))
+        .TrainModel { id } => {
+            let log = store.events_path(k.folder)
+            k.train(if std.sys.Fs.exists(log)? { std.text.from_utf8_lossy(std.sys.Fs.read(log)?) } else { "" })?
+            return .Some(k.model_status(id))
+        }
+        .ClearModel => {
+            let path = std.path.join(k.folder, MODEL)
+            if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
+            return .Some(.ModelCleared)
+        }
+        _ => ()
+    }
+    let s = k.take_store_to_change(desk)?
+    let done: Option<preferences.Input> = match request {
+        .Save { id, change } => {
+            s.update_config { mut c => change.apply(mut c) }?
+            .Some(.Saved { id, change: change.clone() })
+        }
+        .Import { path } => .Some(.Imported(s.import_raycast(path)?))
+        .Backup(action) => {
+            let _ = desk.backups.try_send(.Run { action, config: s.config.backup.clone() })
+            .None
+        }
+        .ReadBackup { id } => {
+            let _ = desk.backups.try_send(.Read { id, config: s.config.backup.clone() })
+            .None
+        }
+        _ => .None
+    }
+    k.store = .Some(s)
+    done
+}
+
+/// Why there is no new backup, or why the config cannot say so.
+priv fn Keeper.note_backup(mut k: Keeper, failed: Option<str>, desk: Desk) -> Option<str> needs { Files, NativeSys } {
+    try {
+        let s = k.take_store_to_change(desk)?
+        s.update_config { mut c =>
+            if failed.is_none() { c.backup.last_synced_ms = .Some(now_ms()) }
+            c.backup.last_error = failed.clone()
+        }?
+        k.store = .Some(s)
+        desk.reply(.Step(.Changed))
+        failed.clone()
+    } catch {
+        Refused { why } => .Some(why)
+        store.Corrupt { path, why } => .Some("$path: $why")
+        std.sys.IoError { kind, path } => .Some("$path: $kind")
+    }
+}
+
+priv fn Keeper.model_status(k: Keeper, id: u64) -> preferences.Input needs { Files, rank.Libm } {
+    .ModelRead { id, status: preferences.ModelStatus.of(k.model(), now_ms()) }
+}
+
+priv fn Keeper.sum_up(k: Keeper) -> reports.Msg needs { std.sys.Fs, std.sys.Clock } {
+    try { .AnalyticsLoaded(reports.Usage.new(store.summarize_events(k.folder)?)) } catch {
+        std.sys.IoError { kind, path } => .AnalyticsFailed("$path: $kind")
+    }
+}
+
+priv fn Keeper.clear_log(k: Keeper) -> reports.Msg needs { std.sys.Fs } {
+    try { store.clear_events(k.folder)?; .Cleared } catch {
+        std.sys.IoError { kind, path } => .ClearFailed("$path: $kind")
+    }
+}
+
+priv fn Keeper.answer(mut k: Keeper, request: launcher.Request, desk: Desk) -> launcher.Input needs { Files, NativeSys, rank.Libm } {
+    try { k.serve(request, desk)? } catch {
+        Refused { why } => .Failed { number: number_of(request), why }
+        store.Corrupt { path, why } => .Failed { number: number_of(request), why: "$path: $why" }
+        store.Missing { .. } => .Failed { number: number_of(request), why: "it is already gone" }
+        std.sys.IoError { kind, path } => .Failed { number: number_of(request), why: "$path: $kind" }
+    }
+}
+
+priv fn Keeper.serve(mut k: Keeper, request: launcher.Request, desk: Desk) -> launcher.Input needs { Files, NativeSys, rank.Libm } fails { std.sys.IoError, store.Corrupt, store.Missing, Refused } {
+    match request {
+        .LoadUsage { number } => return .Usage { number, scores: k.model().scores(now_ms()) }
+        .LoadClipboard { number } => {
+            let c = k.take_clipboard(desk)?
+            let entries = c.entries()?
+            k.clipboard = .Some(c)
+            return .Clipboard { number, entries }
+        }
+        .DeleteClipboard { number, id } => {
+            let c = k.take_clipboard(desk)?
+            c.delete(id)?
+            k.clipboard = .Some(c)
+            return .Done(number)
+        }
+        _ => ()
+    }
+    let s = if request is .LoadLists { .. } { k.take_store(desk)? } else { k.take_store_to_change(desk)? }
+    let done: launcher.Input = match request {
+        .LoadLists { number } => {
+            desk.places.with { mut p => p = Places { screenshots: s.config.screenshot_dirs.clone() } }
+            if k.refusal.is_empty() { desk.reply(.Config(s.config.clone())) }
+            let settings = launcher.Settings { show_snippets: s.config.show_snippets_inline, show_quicklinks: s.config.show_quicklinks_inline, recommend: s.config.enable_recommendations }
+            .Lists { number, snippets: s.snippets()?, quicklinks: s.quicklinks()?, apps: installed_apps(k.home), settings }
+        }
+        .DeleteSnippet { number, id } => {
+            s.delete_snippet(id)?
+            .Done(number)
+        }
+        .DeleteQuicklink { number, id } => {
+            s.delete_quicklink(id)?
+            .Done(number)
+        }
+        _ => .Tick
+    }
+    k.store = .Some(s)
+    done
+}
+
+priv fn Keeper.model(k: Keeper) -> rank.Model needs { std.sys.Fs } {
+    rank.Model.from_json(std.sys.Fs.read_text(std.path.join(k.folder, MODEL)) ?? "")
+}
+
+priv fn Keeper.train_if_due(mut k: Keeper) needs { Files, rank.Libm } fails { std.sys.IoError } {
+    let now = now_ms()
+    let .Some(s) = k.store else { return }
+    if !s.config.enable_recommendations || now < k.trained_ms.saturating_add(TRAIN_EVERY_MS) { return }
+    let log = std.sys.Fs.read_text(store.events_path(k.folder)) ?? ""
+    if log.lines().len() < k.model().train_examples + TRAIN_AFTER {
+        k.trained_ms = now
+        return
+    }
+    k.train(log)?
+}
+
+priv fn Keeper.train(mut k: Keeper, log: str) needs { Files, rank.Libm } fails { std.sys.IoError } {
+    k.trained_ms = now_ms()
+    store.replace(std.path.join(k.folder, MODEL), std.bytes.of_str(rank.Model.train(log, k.trained_ms).to_json()))?
+}

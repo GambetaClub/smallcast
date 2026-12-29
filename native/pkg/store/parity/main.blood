@@ -1,0 +1,210 @@
+namespace store.parity
+
+pub fn main() needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, std.NotFound } {
+    let args = std.os.args()
+    let session = Session { root: args[0].clone(), home: args[1].clone(), store: .None, clipboard: .None }
+    let ops = std.json.Value.parse(std.sys.Fs.read_text(args[2])?)?
+    for i in 0..ops.len() {
+        let op = ops.at(i)?
+        let result = try { session.run(op)? } catch {
+            std.sys.IoError { path, kind } => refused(std.text.show(std.sys.IoError { path, kind })),
+            std.os.Errno { code } => refused("errno $code"),
+            store.Corrupt { path, why } => refused("$path: $why"),
+            store.Missing { id } => refused("no item $id"),
+            std.Malformed { at } => refused("not UTF-8 at $at"),
+            _ => ?,
+        }
+        std.sys.Stdio.write_out("${result.encode()}\n")?
+    }
+}
+
+priv struct Session { root: str, home: str, store: Option<store.Store>, clipboard: Option<store.Clipboard> }
+
+priv fn refused(why: str) -> std.json.Value needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(why)
+    object([("error", .Bool { value: true })])
+}
+
+priv fn Session.run(mut s: Session, op: std.json.Value) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random }
+    fails { std.sys.IoError, std.os.Errno, std.Malformed, std.NotFound, store.Corrupt, store.Missing } {
+    let name = text(op, "op")?
+    if name == "append" {
+        let events = op.get("events")?
+        store.append_events(s.root, [event(events.at(i)?)? for i in 0..events.len()])?
+        return .Null
+    }
+    if name == "recent" { return list(store.recent_events(s.root, op.get("limit")?.as_u64() ?? 0)?) }
+    if name == "summary" { return summary(store.summarize_events(s.root)?) }
+    if name == "clear_events" {
+        store.clear_events(s.root)?
+        return .Null
+    }
+    if name == "skills" { return list([skill(x) for x in store.list_skills(s.home)]) }
+    if name == "skill_body" { return .Str { value: store.skill_body(text(op, "path")?)? } }
+    if name.starts_with("clip_") {
+        let c = std.mem.take(mut s.clipboard) ?? store.open_clipboard(s.root)?
+        defer { s.clipboard = .Some(move c) }
+        return run_clipboard(mut c, name, op)?
+    }
+    let st = std.mem.take(mut s.store) ?? store.open(s.root, s.home)?
+    defer { s.store = .Some(move st) }
+    run_store(mut st, name, op)?
+}
+
+priv fn run_store(mut s: store.Store, name: str, op: std.json.Value) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random }
+    fails { std.sys.IoError, std.os.Errno, std.NotFound, store.Corrupt, store.Missing } {
+    if name == "config" { return s.config.to_json() }
+    if name == "damaged" { return damaged(s.damaged) }
+    if name == "set_config" {
+        s.update_config { mut c => set_config(mut c, op) }?
+        return s.config.to_json()
+    }
+    if name == "items" {
+        return object([
+            ("snippets", list([x.to_json() for x in s.snippets()?])),
+            ("quicklinks", list([x.to_json() for x in s.quicklinks()?])),
+        ])
+    }
+    if name == "create_snippet" {
+        return s.create_snippet(store.NewSnippet {
+            name: text(op, "name")?, text: text(op, "text")?, keyword: maybe(op, "keyword"),
+            sensitive: flag(op, "sensitive") ?? false,
+        })?.to_json()
+    }
+    if name == "create_quicklink" {
+        return s.create_quicklink(store.NewQuicklink {
+            name: text(op, "name")?, url: text(op, "url")?, keyword: maybe(op, "keyword"),
+            open_in: open_in(op) ?? .DefaultBrowser,
+        })?.to_json()
+    }
+    if name == "import" {
+        let n = s.import_raycast(text(op, "path")?)?
+        return object([("snippets", number(n.snippets)), ("quicklinks", number(n.quicklinks)), ("skipped", number(n.skipped))])
+    }
+    let id = maybe(op, "id") ?? if name.ends_with("snippet") {
+        nth([x.id.clone() for x in s.snippets()?], op)
+    } else {
+        nth([x.id.clone() for x in s.quicklinks()?], op)
+    }
+    if name == "update_snippet" {
+        return s.update_snippet(id, store.SnippetChange {
+            name: maybe(op, "name"), text: maybe(op, "text"), keyword: maybe(op, "keyword"),
+            sensitive: flag(op, "sensitive"),
+        })?.to_json()
+    }
+    if name == "update_quicklink" {
+        return s.update_quicklink(id, store.QuicklinkChange {
+            name: maybe(op, "name"), url: maybe(op, "url"), keyword: maybe(op, "keyword"), open_in: open_in(op),
+        })?.to_json()
+    }
+    if name == "delete_snippet" { s.delete_snippet(id)? } else { s.delete_quicklink(id)? }
+    .Null
+}
+
+priv fn run_clipboard(mut c: store.Clipboard, name: str, op: std.json.Value) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random }
+    fails { std.sys.IoError, std.os.Errno, std.NotFound, store.Corrupt } {
+    if name == "clip_record" { c.record(text(op, "text")?)? }
+    if name == "clip_clear" { c.clear()? }
+    if name == "clip_delete" { c.delete(nth([e.id.clone() for e in c.entries()?], op))? }
+    if name == "clip_damaged" { return damaged(c.damaged) }
+    if name == "clip_entries" { return list([e.to_json() for e in c.entries()?]) }
+    .Null
+}
+
+priv fn damaged(d: Option<store.Damaged>) -> std.json.Value {
+    let .Some(x) = d else { return .Null }
+    object([("path", string(x.path)), ("kept_as", string(x.kept_as)), ("why", string(x.why))])
+}
+
+priv fn set_config(mut c: store.Config, op: std.json.Value) {
+    c.enable_recommendations = flag(op, "enable_recommendations") ?? c.enable_recommendations
+    c.backup.remote = maybe(op, "remote") ?? c.backup.remote.clone()
+    if op.get_view("auto_interval_min") is .Some(v) { c.backup.auto_interval_min = v.as_u64() ?? 0 }
+    if op.get_view("last_synced_ms") is .Some(v) { c.backup.last_synced_ms = v.as_u64() }
+    if op.get_view("last_error") is .Some(v) { c.backup.last_error = v.as_str() }
+    if op.get_view("screenshot_dirs") is .Some(v) {
+        c.screenshot_dirs = []
+        for i in 0..v.len() {
+            if v.at_view(i) is .Some(d) { c.screenshot_dirs.push(d.as_str() ?? "") }
+        }
+    }
+}
+
+priv fn event(e: std.json.Value) -> store.Event fails { std.NotFound } {
+    store.Event {
+        ts: e.get("ts")?.as_u64() ?? 0, session_id: text(e, "session_id")?, kind: text(e, "kind")?, data: e.get("data")?,
+    }
+}
+
+priv fn summary(s: store.Summary) -> std.json.Value {
+    object([
+        ("total_events", number(s.total_events)),
+        ("opens", number(s.opens)),
+        ("executes", number(s.executes)),
+        ("no_results", number(s.no_results)),
+        ("success_rate", if s.success_rate is .Some(r) { std.json.Value.from_f64(r) } else { .Null }),
+        ("top_queries", tallies(s.top_queries, "q")),
+        ("top_items", list([
+            object([("name", string(t.name)), ("kind", string(t.kind)), ("count", number(t.count))]) for t in s.top_items
+        ])),
+        ("kind_breakdown", tallies(s.kind_breakdown, "kind")),
+        ("daily_opens", tallies(s.daily_opens, "day")),
+        ("avg_dwell_ms", maybe_number(s.avg_dwell_ms)),
+        ("first_event_ts", maybe_number(s.first_event_ts)),
+        ("last_event_ts", maybe_number(s.last_event_ts)),
+    ])
+}
+
+priv fn tallies(ts: Vec<store.Tally>, label: str) -> std.json.Value {
+    list([object([(label.clone(), string(t.name)), ("count", number(t.count))]) for t in ts])
+}
+
+priv fn skill(s: store.Skill) -> std.json.Value {
+    object([
+        ("id", string(s.id)), ("name", string(s.name)), ("description", string(s.description)), ("path", string(s.path)),
+        ("source", string(s.source)), ("size", number(s.size)), ("modified_at", number(s.modified_at)),
+    ])
+}
+
+priv fn object(members: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let o = std.json.object()
+    for m in members { o.push(m.0, m.1) }
+    o.finish()
+}
+
+priv fn list(move items: Vec<std.json.Value>) -> std.json.Value { .List { items: items.items } }
+
+priv fn string(s: str) -> std.json.Value { .Str { value: s.clone() } }
+
+priv fn number(n: u64) -> std.json.Value { std.json.Value.from_u64(n) }
+
+priv fn maybe_number(n: Option<u64>) -> std.json.Value { if n is .Some(x) { number(x) } else { .Null } }
+
+priv fn text(op: std.json.Value, key: str) -> str fails { std.NotFound } {
+    let .Some(s) = maybe(op, key) else { fail std.NotFound {} }
+    s
+}
+
+priv fn maybe(op: std.json.Value, key: str) -> Option<str> {
+    let .Some(v) = op.get_view(key) else { return .None }
+    v.as_str()
+}
+
+priv fn flag(op: std.json.Value, key: str) -> Option<bool> {
+    let .Some(v) = op.get_view(key) else { return .None }
+    v.as_bool()
+}
+
+priv fn open_in(op: std.json.Value) -> Option<store.OpenIn> {
+    let .Some(s) = maybe(op, "open_in") else { return .None }
+    if s == "chrome" { .Some(.Chrome) } else if s == "safari" { .Some(.Safari) } else { .Some(.DefaultBrowser) }
+}
+
+priv fn nth(ids: Vec<str>, op: std.json.Value) -> str {
+    let .Some(v) = op.get_view("nth") else { return "missing" }
+    ids.get(v.as_u64() ?? 0) ?? "missing"
+}

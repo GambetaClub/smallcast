@@ -1,0 +1,12 @@
+namespace migrate.parity
+
+pub fn main() needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let said = match migrate.copy_once(args[0], args[1], args[2])? {
+        .Copied { report } => std.json.encode(report),
+        .AlreadyCopied => "\"already copied\"",
+        .HasOwnData => "\"has own data\"",
+        .NoOldData => "\"no old data\"",
+    }
+    std.sys.Stdio.write_out("$said\n")?
+}

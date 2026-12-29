@@ -1,0 +1,112 @@
+namespace reports
+
+@derive(Copy, Eq)
+pub enum Screen { None, Help, Analytics }
+
+pub enum Msg {
+    Open { screen: Screen }
+    Close
+    Refresh
+    AskClear
+    CancelClear
+    ConfirmClear
+    AnalyticsLoaded { usage: Usage }
+    AnalyticsFailed { why: str }
+    Cleared
+    ClearFailed { why: str }
+}
+
+/// A summary with its first and last moment written in local time.
+pub struct Usage { priv summary: store.Summary, priv first: str, priv last: str }
+
+pub fn Usage.new(move summary: store.Summary) -> Usage needs { std.sys.Clock } {
+    let first = local_time(summary.first_event_ts)
+    let last = local_time(summary.last_event_ts)
+    Usage { summary: move summary, first, last }
+}
+
+/// Each load and clear is answered with exactly one message, even after the screen has closed.
+@derive(Eq)
+pub enum Request { LoadAnalytics, ClearAnalytics, ShowError { why: str }, Close }
+
+@derive(Copy, Eq)
+priv enum Work { None, Load, OutdatedLoad, Clear }
+
+pub struct Reports {
+    pub log_path: str
+    pub screen: Screen = .None
+    priv failed: str = ""
+    priv usage: Option<Usage> = .None
+    priv work: Work = .None
+    priv confirming: bool = false
+    priv visit: u64 = 0
+}
+
+pub fn Reports.new(log_path: str) -> Reports { Reports { log_path: log_path.clone() } }
+
+pub fn Reports.update(mut r: Reports, move msg: Msg) -> Vec<Request> {
+    let out: Vec<Request> = []
+    match move msg {
+        .Open { screen } => {
+            r.reset(screen)
+            r.load(mut out)
+        }
+        .Close => if r.screen != .None {
+            r.reset(.None)
+            out.push(.Close)
+        }
+        .Refresh => if !r.confirming { r.load(mut out) }
+        .AskClear => r.confirming = r.usage.is_some() && r.work == .None
+        .CancelClear => r.confirming = false
+        .ConfirmClear => if r.confirming {
+            r.confirming = false
+            r.work = .Clear
+            out.push(.ClearAnalytics)
+        }
+        .AnalyticsLoaded { usage } => if r.finish_load(mut out) { r.usage = .Some(move usage) }
+        .AnalyticsFailed { why } => if r.finish_load(mut out) { r.fail_with(move why, mut out) }
+        .Cleared => {
+            r.work = .None
+            if r.screen == .Analytics { r.load(mut out) }
+        }
+        .ClearFailed { why } => {
+            r.work = .None
+            if r.screen == .Analytics {
+                out.push(.ShowError(move why))
+                if r.usage.is_none() { r.load(mut out) }
+            }
+        }
+    }
+    out
+}
+
+priv fn Reports.reset(mut r: Reports, screen: Screen) {
+    r.screen = screen
+    r.visit += 1
+    r.failed = ""
+    r.usage = .None
+    r.confirming = false
+    if r.work == .Load { r.work = .OutdatedLoad }
+}
+
+priv fn Reports.load(mut r: Reports, mut out: Vec<Request>) {
+    if r.screen == .Analytics && r.work == .None {
+        r.work = .Load
+        r.failed = ""
+        r.visit += 1
+        out.push(.LoadAnalytics)
+    }
+}
+
+// False when the answer belongs to an earlier opening, which may lack what happened since.
+priv fn Reports.finish_load(mut r: Reports, mut out: Vec<Request>) -> bool {
+    let wanted = r.work == .Load
+    r.work = .None
+    if !wanted { r.load(mut out) }
+    wanted
+}
+
+priv fn Reports.fail_with(mut r: Reports, move why: str, mut out: Vec<Request>) {
+    r.failed = why.clone()
+    out.push(.ShowError(move why))
+}

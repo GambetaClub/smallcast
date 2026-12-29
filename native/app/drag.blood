@@ -1,0 +1,11 @@
+namespace smallcast
+
+pub const DRAG_ENDED: u32 = 0x5006
+
+// Only while the mouse button is down. `a` of the `DRAG_ENDED` event is 1 when the file was dropped somewhere.
+pub fn drag_file(host: u64, path: str) needs { NativeSys } {
+    NativeSys.drag_file(host, DRAG_ENDED.to_u64(), std.bytes.of_str(path))
+}
+
+// Until `DRAG_ENDED` the panel must stay, also when it loses focus.
+pub fn is_dragging() -> bool needs { NativeSys } { NativeSys.is_dragging() != 0 }

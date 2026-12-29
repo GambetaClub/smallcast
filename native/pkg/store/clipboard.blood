@@ -1,0 +1,98 @@
+namespace store
+
+pub struct ClipboardEntry {
+    pub id: str,
+    pub text: str,
+    pub copied_at: str,
+    pub char_count: u64,
+    pub extra: Vec<Member>,
+}
+
+pub struct Clipboard { pub damaged: Option<Damaged>, priv root: str, priv last_seen: Option<str>, priv ids: std.uuid.Sequence }
+
+priv const MAX_ENTRIES: u64 = 200
+priv const MAX_TEXT_BYTES: u64 = 50_000
+
+/// A damaged history does not stop the app: `damaged` says what to tell the user.
+pub fn open_clipboard(root: str) -> Clipboard needs { std.sys.Fs } fails { std.sys.IoError } {
+    create_folder(root)?
+    let held = lock(root)?
+    defer std.sys.Fs.close_quiet(move held)
+    let damaged: Option<Damaged> = .None
+    let entries = try { load_clipboard(root)? } catch {
+        Corrupt { path, why } => {
+            damaged = .Some(keep_damaged(Corrupt { path, why })?)
+            save_clipboard(root, [])?
+            []
+        }
+        _ => ?,
+    }
+    let last_seen: Option<str> = if entries.is_empty() { .None } else { .Some(entries[0].text.clone()) }
+    Clipboard { damaged, root: root.clone(), last_seen, ids: std.uuid.Sequence {} }
+}
+
+pub fn Clipboard.entries(c: Clipboard) -> Vec<ClipboardEntry> needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
+    load_clipboard(c.root)?
+}
+
+pub fn Clipboard.record(mut c: Clipboard, text: str)
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { std.sys.IoError, std.os.Errno, Corrupt } {
+    if text.is_empty() || text.len() > MAX_TEXT_BYTES { return }
+    if c.last_seen is .Some(s) && s == text { return }
+    let held = lock(c.root)?
+    defer std.sys.Fs.close_quiet(move held)
+    let old = load_clipboard(c.root)?
+    let known: Option<ClipboardEntry> = match (old.find_index { e => e.text == text }) {
+        .Some(i) => old.try_remove(i),
+        .None => .None,
+    }
+    let entry = known ?? ClipboardEntry {
+        id: c.ids.next()?.text(), text: text.clone(), copied_at: "",
+        char_count: std.text.char_count(text), extra: [],
+    }
+    entry.copied_at = now()
+    let entries: Vec<ClipboardEntry> = [entry]
+    entries.append_move(move old)
+    entries.truncate(MAX_ENTRIES)
+    save_clipboard(c.root, entries)?
+    c.last_seen = .Some(text.clone())
+}
+
+pub fn Clipboard.delete(c: Clipboard, id: str) needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
+    let held = lock(c.root)?
+    defer std.sys.Fs.close_quiet(move held)
+    let entries = load_clipboard(c.root)?
+    entries.retain { e => e.id != id }
+    save_clipboard(c.root, entries)?
+}
+
+pub fn Clipboard.clear(mut c: Clipboard) needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
+    let held = lock(c.root)?
+    defer std.sys.Fs.close_quiet(move held)
+    load_clipboard(c.root)?
+    save_clipboard(c.root, [])?
+    c.last_seen = .None
+}
+
+pub fn ClipboardEntry.to_json(e: ClipboardEntry) -> std.json.Value {
+    let o = std.json.object()
+    o.push("id", json_text(e.id))
+    o.push("text", json_text(e.text))
+    o.push("copied_at", json_text(e.copied_at))
+    o.push("char_count", std.json.Value.from_u64(e.char_count))
+    finish(move o, e.extra)
+}
+
+priv fn clipboard_path(root: str) -> str { std.path.join(root, "clipboard.json") }
+
+priv fn load_clipboard(root: str) -> Vec<ClipboardEntry> needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
+    let path = clipboard_path(root)
+    let .Some(v) = read(path)? else { return [] }
+    try { [clipboard_entry_of(x)? for x in elements(v, "the file")?] } catch {
+        Shape { why } => fail Corrupt { path, why }
+    }
+}
+
+priv fn save_clipboard(root: str, entries: Vec<ClipboardEntry>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    write(clipboard_path(root), json_list([e.to_json() for e in entries]))?
+}

@@ -1,0 +1,358 @@
+namespace smallcast.check
+
+priv const LEFT_DOWN: u32 = 1
+priv const LEFT_UP: u32 = 2
+priv const RIGHT_DOWN: u32 = 3
+priv const LEFT_DRAGGED: u32 = 6
+
+priv fn on_board(name: str) -> str needs { std.sys.Host } { other(["read", name.clone()]).replace("public.utf8-plain-text=", "") }
+
+priv fn marks(p: smallcast.Panel) -> str {
+    let out = ""
+    for row in 0..p.palette.launcher.len() {
+        if p.palette.launcher.row(row, p.palette.now) is .Some(r) { out.push("[${r.mark}] ${r.title}\n") }
+    }
+    out
+}
+
+priv fn open(mut r: Rig, desk: smallcast.Desk) needs { App } {
+    if r.panel.shown { return }
+    Keys.shortcut(smallcast.OPEN_SHORTCUT)
+    let end = std.sys.Clock.now() + 8_000_000_000
+    while !r.panel.shown && std.sys.Clock.now() < end { let _ = r.panel.turn(desk, 100) }
+    if !r.panel.shown { note(mut r, false, "the shortcut opens it") }
+}
+
+priv fn close(mut r: Rig, desk: smallcast.Desk) needs { App } {
+    tap(ESCAPE)
+    r.expect(desk, "Escape hides it") { p => !p.shown }
+}
+
+priv fn find_row(p: smallcast.Panel, title: str) -> Option<u64> {
+    for row in 0..p.palette.launcher.len() {
+        if p.palette.launcher.row(row, p.palette.now) is .Some(r) && r.title == title && r.subtitle != "System Settings" { return .Some(row) }
+    }
+    .None
+}
+
+/// Types into an empty field, goes down to that row, and presses Enter.
+priv fn pick(mut r: Rig, desk: smallcast.Desk, text: str, title: str) needs { App } {
+    open(mut r, desk)
+    typed(text)
+    r.expect(desk, "typing \"$text\" finds \"$title\"") { p => p.palette.launcher.query == text && find_row(p, title).is_some() }
+    for _ in 0..find_row(r.panel, title) ?? 0 { tap(DOWN) }
+    tap(ENTER)
+}
+
+priv fn enter(mut r: Rig, desk: smallcast.Desk, text: str, title: str) needs { App } {
+    pick(mut r, desk, text, title)
+    r.expect(desk, "Enter opens the list") { p => p.palette.launcher.mode != .All && p.palette.query.value == "" }
+}
+
+priv fn does(mut r: Rig, desk: smallcast.Desk, what: str, line: str) needs { App } {
+    let home = r.home.clone()
+    r.expect(desk, what) { p => !p.shown && ran(home, line) }
+}
+
+priv fn script(mut r: Rig, desk: smallcast.Desk) needs { App } {
+    r.expect(desk, "the lists are loaded while the panel is hidden") { p => p.palette.launcher.lists.apps.len() > 0 && p.palette.icons.len() > 0 && !p.shown }
+    r.expect(desk, "there is no Dock icon") { _ => Keys.has_dock_icon() == 0 }
+
+    Keys.shortcut(smallcast.OPEN_SHORTCUT)
+    r.expect(desk, "the shortcut opens the panel") { p => p.shown && Keys.on_screen() == 1 }
+    for key in [S, (0u32, 'a'), (3u32, 'f')] { tap(key) }
+    r.expect(desk, "typing saf puts Safari first") { p => p.palette.launcher.query == "saf" && title_of(p, 0) == "Safari" && p.palette.launcher.selected == 0 }
+    tap(ENTER)
+    does(mut r, desk, "Enter opens Safari and hides the panel", "open /Applications/Safari.app\n")
+    r.expect(desk, "and is noted as used") { p => p.palette.launcher.recents.items.any { i => i.key.contains("Safari") } }
+
+    Keys.shortcut(smallcast.OPEN_SHORTCUT)
+    r.expect(desk, "reopening gives an empty query with the last used first") { p => p.shown && p.palette.query.value == "" && p.palette.launcher.selected == 0 && title_of(p, 0) == "Safari" }
+    tap(DOWN)
+    tap(DOWN)
+    r.expect(desk, "arrow down moves the selection") { p => p.palette.launcher.selected == 2 }
+    tap(UP)
+    r.expect(desk, "arrow up moves it back") { p => p.palette.launcher.selected == 1 }
+    Keys.press(45, CONTROL, 'n')
+    r.expect(desk, "Control+N moves it down") { p => p.palette.launcher.selected == 2 }
+    for _ in 0..15 { tap(DOWN) }
+    r.expect(desk, "the list scrolls with the selection") { p => p.palette.launcher.selected == 17 && p.palette.offset > 0.0 && p.palette.first <= 17 && p.palette.first + p.palette.shown.len() > 17 }
+    r.expect(desk, "only the rows on screen are built") { p => p.palette.shown.len() <= 10 }
+    tap(S)
+    r.expect(desk, "typing selects the first row and scrolls back") { p => p.palette.query.value == "s" && p.palette.launcher.selected == 0 && p.palette.offset == 0.0 }
+    tap(ESCAPE)
+    r.expect(desk, "Escape hides the panel") { p => !p.shown && Keys.on_screen() == 0 }
+
+    Keys.shortcut(smallcast.OPEN_SHORTCUT)
+    tap(S)
+    r.expect(desk, "a key sent right behind the shortcut is typed") { p => p.shown && p.palette.query.value == "s" }
+    Keys.compose("´")
+    Keys.commit("é")
+    r.expect(desk, "a composed letter is typed once") { p => p.palette.query.value == "sé" }
+    Keys.lose_focus()
+    r.expect(desk, "losing focus hides the panel") { p => !p.shown && Keys.on_screen() == 0 && p.palette.query.value == "" }
+
+    Keys.shortcut(smallcast.OPEN_SHORTCUT)
+    r.expect(desk, "the shortcut opens it again") { p => p.shown }
+    Keys.shortcut(smallcast.OPEN_SHORTCUT)
+    r.expect(desk, "the shortcut hides an open panel") { p => !p.shown }
+    first_frame(mut r, desk)
+}
+
+priv fn first_frame(mut r: Rig, desk: smallcast.Desk) needs { App } {
+    open(mut r, desk)
+    settle(mut r, desk, 700)
+    let taken = Keys.picture(EMPTY)
+    typed("saf")
+    settle(mut r, desk, 700)
+    taken += Keys.picture(TYPED)
+    tap(ESCAPE)
+    r.expect(desk, "a hidden panel drops its spare surfaces") { p => !p.shown && !p.spare }
+    open(mut r, desk)
+    taken += Keys.picture(NOW)
+    r.expect(desk, "the first frame after a reopen is the empty panel") { _ => taken == 3 && Keys.difference(EMPTY, TYPED) > 10_000 && Keys.difference(EMPTY, NOW) < 1_000 }
+    typed("saf")
+    settle(mut r, desk, 300)
+    taken += Keys.picture(NOW)
+    r.expect(desk, "the next frames are drawn at full size") { _ => taken == 4 && Keys.difference(TYPED, NOW) < 1_000 }
+    tap(ESCAPE)
+    r.expect(desk, "Escape hides it again") { p => !p.shown }
+}
+
+priv fn lists(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host } {
+    let home = r.home.clone()
+    let board = own_board().name
+
+    open(mut r, desk)
+    typed("blue")
+    r.expect(desk, "one search finds an app, a snippet, a quicklink and a file") { p =>
+        let seen = marks(p)
+        seen.contains("[Mark.App] Blue Thing") && seen.contains("[Mark.Snippet] Blue reply") && seen.contains("[Mark.Quicklink] Blue docs") && seen.contains("[Mark.File] blue-plan.txt")
+    }
+    r.expect(desk, "no row shows the text of a snippet") { p => p.palette.shown.len() > 0 && !(p.palette.shown.any { s => s.row.title.contains("the body") || s.row.subtitle.contains("the body") }) }
+    close(mut r, desk)
+
+    pick(mut r, desk, "blue reply", "Blue reply")
+    r.expect(desk, "a snippet is copied and the panel says so") { p => p.shown && p.palette.launcher.message == "Copied to clipboard" && on_board(board) == "the body of the blue reply$CONCEALED" }
+    r.expect(desk, "then the panel hides and it is pasted once") { p => !p.shown && Mac.pastes() == 1 }
+
+    Mac.allow_paste(0)
+    pick(mut r, desk, "door", "Door code")
+    r.expect(desk, "without permission the text stays on the clipboard") { p => !p.shown && on_board(board) == "4711$CONCEALED" && p.palette.launcher.error.contains("Accessibility") }
+    open(mut r, desk)
+    r.expect(desk, "and the next open says why") { p => p.palette.launcher.error.starts_with("paste failed — grant Accessibility") }
+    Mac.allow_paste(1)
+    close(mut r, desk)
+
+    let _ = other(["copy", board.clone(), "copied by the user"])
+    settle(mut r, desk, 1200)
+    Keys.shortcut(smallcast.CLIPBOARD_SHORTCUT)
+    r.expect(desk, "the second shortcut opens the clipboard list with the user's copy") { p => p.shown && p.palette.launcher.mode == .Clipboard && title_of(p, 0) == "copied by the user" }
+    r.expect(desk, "the snippets that the app copied are not in it") { p => !marks(p).contains("the body") && !marks(p).contains("4711") }
+    let _ = other(["copy", board.clone(), "something newer"])
+    tap(ENTER)
+    r.expect(desk, "Enter copies it again and pastes it") { p => !p.shown && Mac.pastes() == 2 && on_board(board) == "copied by the user$CONCEALED" }
+    r.expect(desk, "the usage log says that a clip was used") { _ => on_disk(home, "analytics.jsonl").contains("Clipboard entry") }
+    note(mut r, !on_disk(home, "analytics.jsonl").contains("copied by the user"), "but not which")
+
+    pick(mut r, desk, "blue docs", "Blue docs")
+    does(mut r, desk, "a quicklink opens", "open https://example.com/blue\n")
+    pick(mut r, desk, "word finder", "Word finder")
+    r.expect(desk, "a quicklink with a name in it asks for it") { p => p.shown && p.palette.launcher.view is .Placeholder { name: "word" } }
+    typed("sun")
+    r.expect(desk, "the answer is typed into the question") { p => p.palette.answer.value == "sun" }
+    tap(ENTER)
+    r.expect(desk, "then it asks for the next") { p => p.palette.launcher.view is .Placeholder { name: "language" } && p.palette.answer.value == "" }
+    typed("dutch")
+    tap(ENTER)
+    does(mut r, desk, "and opens in the browser that was chosen", "open -a Google Chrome https://example.com/sun?in=dutch\n")
+
+    pick(mut r, desk, "6*7", "= 42")
+    r.expect(desk, "a sum is copied") { _ => on_board(board) == "42" }
+    close(mut r, desk)
+
+    enter(mut r, desk, "search skills", "Search Skills")
+    r.expect(desk, "the skills are listed with a preview") { p => title_of(p, 0) == "paint" && p.palette.label == "Skills" && p.palette.query.value == "" && p.palette.body is .Some(b) && b.1.contains("wide brush") }
+    tap(ENTER)
+    r.expect(desk, "Enter copies the path of a skill") { p => !p.shown && on_board(board).ends_with("/paint/SKILL.md") }
+
+    enter(mut r, desk, "find files", "Find Files")
+    typed("red")
+    r.expect(desk, "files are found") { p => title_of(p, 0) == "red-plan.txt" && p.palette.launcher.len() == 1 }
+    tap(ENTER)
+    does(mut r, desk, "Enter opens a file", "/Documents/red-plan.txt\n")
+    open(mut r, desk)
+    typed("/blue")
+    r.expect(desk, "a slash finds folders") { p => marks(p).contains("[Mark.Folder] Blue folder") }
+    close(mut r, desk)
+    enter(mut r, desk, "find screenshots", "Find Screenshots")
+    r.expect(desk, "the screenshots are listed with a preview") { p =>
+        title_of(p, 0) == "shot one.png" && p.palette.large is .Some(l) && l.1.image.is_some() && p.palette.pictures.len() == 1
+    }
+    tap(ENTER)
+    r.expect(desk, "Enter copies the picture") { p => !p.shown && other(["same", board.clone(), "public.png", std.path.join(home, "Screenshots/shot one.png")]).ends_with("true") }
+
+    pick(mut r, desk, "lock screen", "Lock Screen")
+    does(mut r, desk, "Lock Screen runs", "keystroke \"q\"")
+    open(mut r, desk)
+    typed("bluetooth")
+    r.expect(desk, "the settings panes are found") { p => title_of(p, 0) == "Bluetooth" }
+    tap(ENTER)
+    r.expect(desk, "a settings pane opens") { _ => ran(home, "open x-apple.systempreferences:com.apple.BluetoothSettings\n") }
+    close(mut r, desk)
+
+    enter(mut r, desk, "search snippets", "Search Snippets")
+    r.expect(desk, "the snippets are listed") { p => p.palette.launcher.mode == .Snippets && p.palette.launcher.len() == 2 }
+    command(BACKSPACE)
+    r.expect(desk, "Command Delete asks first") { p => p.palette.launcher.pending_delete.is_some() && p.palette.launcher.len() == 2 }
+    let gone = title_of(r.panel, 0)
+    command(BACKSPACE)
+    r.expect(desk, "and then deletes that one") { p => p.palette.launcher.len() == 1 && title_of(p, 0) != gone }
+    close(mut r, desk)
+
+    zooming(mut r, desk)
+    pointing(mut r, desk, board)
+}
+
+priv fn ran(home: str, line: str) -> bool needs { std.sys.Fs } { (std.sys.Fs.read_text(std.path.join(home, "ran.log")) ?? "").contains(line) }
+
+/// The hints of the footer that are cut off, run under the preview or are missing though there is room.
+priv fn footer_faults(p: smallcast.Panel) -> Vec<str> {
+    let size = p.palette.size()
+    let end = size.w - (if p.palette.preview.is_some() { smallcast.PREVIEW_W } else { 0.0 })
+    let tree = p.scene.slab.v.decl
+    let faults: Vec<str> = []
+    let left = 0u64
+    let closes = false
+    for i in 0..tree.len() {
+        let name = name_at(p, i)
+        let is_left = p.palette.footer.left.any { h => h.label == name }
+        if !is_left && !(p.palette.footer.right.any { h => h.label == name }) { continue }
+        let .Some(at) = p.scene.rect_of(tree.id[i]) else { continue }
+        if at.y < size.h - look.FOOTER_H { continue }
+        if at.x + at.w > end { faults.push("$name ends at ${at.x + at.w} of $end") }
+        if is_left { left += 1 }
+        if name == "Close" { closes = true }
+    }
+    if !closes { faults.push("Close is missing") }
+    let all = p.palette.footer.left.len()
+    let roomy = p.palette.zoom < (if p.palette.preview.is_some() { 1.05 } else { 1.35 })
+    if roomy && left < all || end > 200.0 && left == 0 { faults.push("only $left of $all on the left") }
+    faults
+}
+
+priv fn footers(mut r: Rig, desk: smallcast.Desk, what: str) needs { App } {
+    let faults: Vec<str> = []
+    for step in 0..7 {
+        let zoom = 1.0 + step.to_f64() / 10.0
+        r.expect(desk, "$what is drawn at zoom $zoom") { p => (p.palette.zoom - zoom).abs() < 0.01 && p.scene.vp() == p.palette.size() }
+        for fault in footer_faults(r.panel) { faults.push("$zoom: $fault") }
+        Keys.press(24, COMMAND, '=')
+    }
+    note(mut r, faults.is_empty(), "the footer of $what fits at every zoom ${std.text.join(faults, "; ")}")
+    Keys.press(29, COMMAND, '0')
+    r.expect(desk, "Command 0 goes back") { p => p.palette.zoom == 1.0 }
+    close(mut r, desk)
+}
+
+priv fn zooming(mut r: Rig, desk: smallcast.Desk) needs { App } {
+    let file = std.path.join(r.home, "Library/Application Support/smallcast-blood/zoom.json")
+    open(mut r, desk)
+    let rows = r.panel.palette.shown.len()
+    for _ in 0..3 { Keys.press(24, COMMAND, '=') }
+    r.expect(desk, "Command = makes everything larger and is remembered") { p => p.palette.zoom > 1.29 && p.scene.vp() == p.palette.size() && p.palette.shown.len() < rows && (std.sys.Fs.read_text(file) ?? "").starts_with("1.3") }
+    for _ in 0..12 { Keys.press(27, COMMAND, '-') }
+    r.expect(desk, "Command - stops at the smallest") { p => p.palette.zoom == 0.75 }
+    Keys.press(29, COMMAND, '0')
+    r.expect(desk, "Command 0 goes back") { p => p.palette.zoom == 1.0 && p.scene.vp() == p.palette.size() && p.palette.shown.len() == rows }
+    footers(mut r, desk, "the list")
+    enter(mut r, desk, "find screenshots", "Find Screenshots")
+    r.expect(desk, "the screenshots are listed") { p => title_of(p, 0) == "shot one.png" }
+    footers(mut r, desk, "the screenshots")
+    enter(mut r, desk, "search skills", "Search Skills")
+    r.expect(desk, "the skills are listed") { p => title_of(p, 0) == "paint" }
+    footers(mut r, desk, "the skills")
+}
+
+priv fn middle(row: i32) -> i32 { 59 + 48 * row + 24 }
+
+priv fn pointing(mut r: Rig, desk: smallcast.Desk, board: str) needs { App, std.sys.Host } {
+    let path = std.path.join(r.home, "Documents/red-plan.txt")
+    enter(mut r, desk, "find files", "Find Files")
+    typed("red")
+    r.expect(desk, "the file is found") { p => title_of(p, 0) == "red-plan.txt" }
+    Keys.mouse(RIGHT_DOWN, 200, middle(0), 0)
+    r.expect(desk, "a right click on a file opens its menu") { p => p.palette.launcher.menu == .Some(path.clone()) }
+    settle(mut r, desk, 50)
+    Keys.mouse(LEFT_DOWN, 230, middle(0) + 16, 0)
+    Keys.mouse(LEFT_UP, 230, middle(0) + 16, 0)
+    r.expect(desk, "Copy Path copies it") { p => !p.shown && on_board(board) == path }
+
+    enter(mut r, desk, "find files", "Find Files")
+    typed("red")
+    r.expect(desk, "the file is found again") { p => title_of(p, 0) == "red-plan.txt" }
+    Keys.mouse(LEFT_DOWN, 200, middle(0), 0)
+    Keys.mouse(LEFT_DRAGGED, 210, middle(0) + 10, 0)
+    r.expect(desk, "pulling a file row drags the file") { _ => smallcast.is_dragging() && Mac.drag_is_right() == 1 }
+    Keys.lose_focus()
+    settle(mut r, desk, 200)
+    note(mut r, r.panel.shown, "the panel stays while a file is dragged, also without focus")
+    Mac.drop_file(1)
+    r.expect(desk, "after the drop it hides") { p => !p.shown }
+
+    open(mut r, desk)
+    typed("blue")
+    r.expect(desk, "another row than the snippet comes first") { p => p.palette.query.value == "blue" && p.palette.shown.len() > 1 && title_of(p, 0) != "Blue reply" }
+    let (pasted, copied) = (Mac.pastes(), on_board(board))
+    // macOS takes the focus from a hidden panel while a button is down, so these two do not go through it.
+    let _ = smallcast.update(mut r.panel.palette, .Press { x: 200.0, y: 24.0 }, ui.Cmds.new<smallcast.Msg>())
+    typed(" reply")
+    r.expect(desk, "the snippet comes first while the button is down") { p => title_of(p, 0) == "Blue reply" }
+    let _ = smallcast.update(mut r.panel.palette, .Release { y: 24.0 }, ui.Cmds.new<smallcast.Msg>())
+    settle(mut r, desk, 300)
+    note(mut r, Mac.pastes() == pasted && on_board(board) == copied, "the row that came under the pointer does not run")
+    close(mut r, desk)
+
+    open(mut r, desk)
+    typed("blue docs")
+    r.expect(desk, "the quicklink is found") { p => title_of(p, 0) == "Blue docs" }
+    let log = std.path.join(r.home, "ran.log")
+    let before = (std.sys.Fs.read_text(log) ?? "").len()
+    Keys.mouse(LEFT_DOWN, 200, middle(0), 0)
+    Keys.mouse(LEFT_UP, 200, middle(0), 0)
+    r.expect(desk, "a click runs a row") { p => !p.shown && (std.sys.Fs.read_text(log) ?? "").len() > before }
+}
+
+priv fn hung(home: str) -> u64 needs { std.sys.Fs } { (std.sys.Fs.read_text(std.path.join(home, "hung")) ?? "").lines().len() }
+
+/// A search for screenshots that never answers may delay nothing but the screenshots.
+priv fn trouble(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host } {
+    let home = r.home.clone()
+    note(mut r, (try std.sys.write_text(std.path.join(home, "hang"), "")).is_ok(), "the search for screenshots is told to hang")
+    enter(mut r, desk, "find screenshots", "Find Screenshots")
+    r.expect(desk, "it hangs") { _ => hung(home) > 0 }
+    let began = std.sys.Clock.now()
+    close(mut r, desk)
+    open(mut r, desk)
+    typed("red-plan")
+    r.expect(desk, "a file search answers meanwhile") { p => marks(p).contains("[Mark.File] red-plan.txt") }
+    let took = (std.sys.Clock.now() - began) / 1_000_000
+    note(mut r, took < 1500, "without waiting for it ($took ms)")
+    close(mut r, desk)
+    hung_backup(mut r, desk)
+    let before = hung(home)
+    enter(mut r, desk, "find screenshots", "Find Screenshots")
+    r.expect(desk, "the search for screenshots hangs again") { _ => hung(home) > before }
+}
+
+priv fn afterwards(mut r: Rig, folder: str) needs { std.sys.Host } {
+    let log = std.sys.Fs.read_text(std.path.join(folder, "analytics.jsonl")) ?? ""
+    note(mut r, log.contains("\"open\"") && log.contains("\"execute\""), "opens and runs are in the usage log")
+    let recents = std.sys.Fs.read_text(std.path.join(folder, "recents.json")) ?? ""
+    note(mut r, recents.starts_with("[{\"key\":") && recents.contains("Blue docs") || recents.contains("q1"), "the recent rows are kept")
+    let left: Vec<str> = []
+    for pid in (std.sys.Fs.read_text(std.path.join(r.home, "hung")) ?? "").lines() {
+        if (try std.sys.Process.kill(std.num.parse_u64(pid) ?? 0, 0)).is_ok() { left.push(pid.clone()) }
+    }
+    note(mut r, left.is_empty(), "no hung program is left behind")
+}

@@ -1,0 +1,44 @@
+# Node
+node_modules/
+.pnpm-store/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Rust
+target/
+**/*.rs.bk
+*.pdb
+
+# Build outputs
+dist/
+build/
+
+# The old app, which native/old-app.sh downloads for the harnesses
+/desktop/
+/desktop.*/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Env / secrets
+.env
+.env.local
+.env.*.local
+*.pem
+
+# Runtime data (never commit the store)
+store/
+!native/pkg/store/
+*.local.json
+
+# Claude Code local state
+.claude/

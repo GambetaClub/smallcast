@@ -1,0 +1,23 @@
+# Glossary
+
+**Panel.** The window that opens with the shortcut. It has a search field and a list. Not "palette", which is what the old app called it.
+
+**List.** One kind of thing the panel can show by itself, such as snippets, files or clipboard entries. The first screen searches several kinds at once.
+
+**Snippet.** Saved text with a name and, if wanted, a keyword. Running it pastes the text.
+
+**Quicklink.** A saved address with a name. Words in braces, such as `{name}`, are asked for when it is run.
+
+**Theme.** The look the user picks in Preferences. Simple follows the light or dark look of macOS. Blood is always dark and red. The colours that a theme comes to at one moment are its shade: Light, Dark or Blood.
+
+**Sensitive.** A mark on a snippet. Its text is hidden on screen, and it is never backed up. It does not mean encrypted.
+
+**Keeper.** The one part of the app that saves the user's data. Everyone else asks it.
+
+**Lane.** A queue for one kind of slow work. Work that hangs holds up its own lane and no other.
+
+**Workspace.** A named set of snippets and quicklinks. The app uses the active one and has no way to switch yet.
+
+**Parity harness.** A program that gives the old app and the new one the same input and fails when their answers differ.
+
+**Backup.** A copy of the user's data in a git repository the user chose. Private data is not part of it. It is not a sync service: two machines can disagree, and then the user decides.

@@ -1,0 +1,466 @@
+namespace launcher
+
+pub enum View {
+    Palette
+    CreateSnippet
+    CreateQuicklink
+    EditSnippet { snippet: store.Snippet }
+    EditQuicklink { quicklink: store.Quicklink }
+    /// Asks for one `{name}` of a quicklink. Escape cancels.
+    Placeholder { name: str }
+    Preferences
+    Help
+    Analytics
+}
+
+pub struct PendingDelete { pub id: str, pub name: str, priv snippet: bool, priv until: u64 }
+
+priv const EMPTY_WAIT_MS: u64 = 600
+priv const DELETE_WAIT_MS: u64 = 4000
+priv const ERROR_MS: u64 = 6000
+priv const NOTICE_MS: u64 = 20_000
+priv const MAX_FILES: u64 = 80
+priv const SCREENSHOTS: u64 = 50
+
+priv struct Listing { items: Vec<Item>, index: rank.Index, ranking: u64 = 0 }
+
+priv fn Listing.new(lists: Lists, move items: Vec<Item>) -> Listing {
+    let index = rank.Index.new([lists.entry(item) for item in items])
+    Listing { items, index }
+}
+
+// The number of the newest request of each sort, and 0 when its answer is no longer wanted.
+@derive(Copy)
+priv struct Asked {
+    lists: u64 = 0
+    lists_shown: u64 = 0
+    back: u64 = 0
+    usage: u64 = 0
+    files: u64 = 0
+    clipboard: u64 = 0
+    skills: u64 = 0
+}
+
+priv enum FilesOf { Nothing, Query { text: str }, Screenshots }
+
+priv struct Session { id: str, started_ms: u64 }
+
+pub struct Launcher {
+    pub view: View = .Palette
+    pub mode: Mode = .All
+    /// The app's text field must follow this: running a command empties it.
+    pub query: str = ""
+    pub selected: u64 = 0
+    pub lists: Lists = Lists {}
+    pub settings: Settings = Settings {}
+    pub recents: rank.Recents
+    pub message: str = ""
+    pub error: str = ""
+    pub pending_delete: Option<PendingDelete> = .None
+    /// The path a file row's menu would copy.
+    pub menu: Option<str> = .None
+    priv results: rank.Results = rank.Results.new()
+    priv listings: Vec<Listing> = []
+    priv ranking: u64 = 1
+    priv usage: Map<str, f32> = Map.new<str, f32>()
+    priv session: Session
+    pub visible: bool = false
+    priv moved: bool = false
+    priv numbers: u64 = 0
+    priv asked: Asked = Asked {}
+    priv files_of: FilesOf = .Nothing
+    priv running: Vec<Running> = []
+    priv asking: Option<Asking> = .None
+    priv message_until: Option<u64> = .None
+    priv error_until: Option<u64> = .None
+    priv error_ms: u64 = 0
+    priv error_unseen: bool = false
+    priv paste_at: Option<u64> = .None
+    priv empty_at: Option<u64> = .None
+    priv empty_logged: str = ""
+}
+
+/// `session` names the time until the first `Opened` in the analytics.
+pub fn Launcher.new(session: str, move recents: rank.Recents, now_ms: u64, mut out: Vec<Request>) -> Launcher needs { rank.Libm } {
+    let l = Launcher { recents, session: Session { id: session.clone(), started_ms: now_ms } }
+    l.listings.push(Listing.new(l.lists, l.lists.unfiltered(l.settings)))
+    for _ in 1..SLOTS { l.listings.push(Listing.new(l.lists, [])) }
+    l.load_lists(mut out)
+    l.rank()
+    l
+}
+
+priv const SLOTS: u64 = 5
+
+fn Mode.slot(m: Mode) -> u64 {
+    match m {
+        // Files keep the order they come in, so these two never look at a listing.
+        .All | .Files | .Screenshots => 0,
+        .Snippets => 1,
+        .Quicklinks => 2,
+        .Clipboard => 3,
+        .Skills => 4,
+    }
+}
+
+pub fn Launcher.len(l: Launcher) -> u64 { l.results.rows.len() }
+
+pub fn Launcher.item(l: Launcher, row: u64) -> Option<Item> {
+    if row >= l.len() { return .None }
+    .Some(match l.results.rows[row] {
+        .Calc => .Calc,
+        .File { at } => .File(at),
+        .Entry { at } => l.listings[l.mode.slot()].items[at],
+    })
+}
+
+pub fn Launcher.row(l: Launcher, row: u64, now_ms: u64) -> Option<Row> {
+    let item = l.item(row)?
+    .Some(l.lists.row(item, l.results.calc, now_ms))
+}
+
+/// When `step` wants a `Tick` at the latest.
+pub fn Launcher.next_tick(l: Launcher) -> Option<u64> {
+    let next: Option<u64> = if l.pending_delete is .Some(p) { .Some(p.until) } else { .None }
+    for at in [l.message_until, l.paste_at, l.empty_at, if l.error_unseen { .None } else { l.error_until }] {
+        if at is .Some(t) { next = .Some(std.num.min(t, next ?? t)) }
+    }
+    next
+}
+
+pub fn Launcher.step(mut l: Launcher, move input: Input, now_ms: u64, mut out: Vec<Request>) needs { rank.Libm } {
+    l.expire(now_ms, mut out)
+    match move input {
+        .Opened { session, clipboard } => {
+            l.open(.Palette, now_ms, mut out)
+            l.session = Session { id: session, started_ms: now_ms }
+            // A paste that is still to come would hide the panel again.
+            l.paste_at = .None
+            l.record("open", object([("via", string(if clipboard { "clipboard_hotkey" } else { "hotkey" }))]), now_ms, mut out)
+            if clipboard { l.enter(.Clipboard, now_ms, mut out) }
+        }
+        .PreferencesOpened => l.open(.Preferences, now_ms, mut out),
+        .Hidden => {
+            l.visible = false
+            l.cancel_asking(now_ms, mut out)
+            l.reset(now_ms, mut out)
+        }
+        .Query { text } => l.set_query(text, now_ms, mut out),
+        .Key { key, mods } => l.press(key, mods, now_ms, mut out),
+        .Clicked { row } => {
+            l.menu = .None
+            if l.item(row) is .Some(item) { l.run(item, now_ms, mut out) }
+        }
+        .Pointed { row } => if row < l.len() { l.select(row) }
+        .RightClicked { row } => {
+            l.menu = .None
+            if l.item(row) is .Some(item) && item is .File(at) { l.menu = .Some(l.lists.files[at].path.clone()) }
+        }
+        .MenuCopyPath => if std.mem.take(mut l.menu) is .Some(path) { l.copy_path(path, mut out) }
+        .MenuClosed => l.menu = .None,
+        .ChipClosed => {
+            l.menu = .None
+            l.enter(.All, now_ms, mut out)
+        }
+        .ErrorClosed => l.clear_error(),
+        .Answered { text } => l.answer(move text, mut out),
+        .Back => {
+            l.asked.back = 0
+            l.view = .Palette
+            l.reset(now_ms, mut out)
+        }
+        .Saved => {
+            l.load_lists(mut out)
+            l.asked.back = l.asked.lists
+        }
+        .Changed => l.load_lists(mut out),
+        .Tick => {}
+        .Lists { number, snippets, quicklinks, apps, settings } => if number > l.asked.lists_shown {
+            l.asked.lists_shown = number
+            let kept = l.kept()
+            l.replace(move snippets, move quicklinks, move apps, settings)
+            if l.shows_lists() { l.show(kept, now_ms) }
+            if settings.recommend {
+                l.asked.usage = l.number()
+                out.push(.LoadUsage(l.asked.usage))
+            } else if l.usage.len() > 0 {
+                l.usage = Map.new<str, f32>()
+                l.ranking += 1
+            }
+            l.go_back(number, now_ms, mut out)
+        }
+        .Usage { number, scores } => if number == l.asked.usage && l.settings.recommend {
+            let kept = l.kept()
+            l.usage = scores
+            l.ranking += 1
+            if l.shows_lists() { l.show(kept, now_ms) }
+        }
+        .Clipboard { number, entries } => if number == l.asked.clipboard {
+            let kept = l.kept()
+            let old = std.mem.replace(mut l.lists.clipboard, move entries)
+            if !same(old, l.lists.clipboard, { a, b => a.id == b.id }) {
+                l.index(.Clipboard, [Item.Clipboard(i) for i in 0..l.lists.clipboard.len()])
+            }
+            l.show(kept, now_ms)
+        }
+        .Files { number, files } => if number == l.asked.files {
+            let kept = l.kept()
+            l.lists.files = files
+            l.files_of = if l.mode == .Screenshots { .Screenshots } else { .Query(l.query.clone()) }
+            l.show(kept, now_ms)
+        } else {
+            l.copy_latest(number, files, now_ms, mut out)
+        }
+        .Skills { number, skills } => if number == l.asked.skills {
+            let kept = l.kept()
+            let old = std.mem.replace(mut l.lists.skills, move skills)
+            if !same(old, l.lists.skills, { a, b => a.path == b.path && a.name == b.name && a.description == b.description }) {
+                l.index(.Skills, [Item.Skill(i) for i in 0..l.lists.skills.len()])
+            }
+            l.show(kept, now_ms)
+        }
+        .Notice { text } => l.complain(if l.error.is_empty() { text } else if l.error.contains(text) { l.error.clone() } else { "${l.error}\n$text" }, NOTICE_MS, now_ms)
+        .Done { number } => if l.take_running(number) is .Some(run) { l.succeed(move run, now_ms, mut out) }
+        .Declined { number } => if l.take_running(number) is .Some(run) { l.finish(move run, .Cancelled, now_ms, mut out) }
+        .UpToDate { number, version } => if l.take_running(number) is .Some(run) {
+            run.message = "You're up to date (v$version)."
+            run.message_ms = ERROR_MS
+            l.succeed(move run, now_ms, mut out)
+        }
+        .Updating { number, version } => if l.take_running(number) is .Some(run) {
+            run.message = "v$version installs itself while you are away, or when you quit."
+            run.message_ms = ERROR_MS
+            l.succeed(move run, now_ms, mut out)
+        }
+        .Failed { number, why } => l.fail(number, why, now_ms, mut out),
+    }
+}
+
+fn Launcher.number(mut l: Launcher) -> u64 {
+    l.numbers += 1
+    l.numbers
+}
+
+fn Launcher.load_lists(mut l: Launcher, mut out: Vec<Request>) {
+    l.asked.lists = l.number()
+    out.push(.LoadLists(l.asked.lists))
+}
+
+fn Launcher.open(mut l: Launcher, move view: View, now_ms: u64, mut out: Vec<Request>) needs { rank.Libm } {
+    l.visible = true
+    l.cancel_asking(now_ms, mut out)
+    l.asked.back = 0
+    if view is .Palette && l.view is .Palette { l.reset(now_ms, mut out) } else { l.change_view(move view, now_ms, mut out) }
+    // An action hides the panel first, so its failure can only be read the next time.
+    if l.error_unseen { l.complain(l.error.clone(), l.error_ms, now_ms) } else { l.clear_error() }
+    l.load_lists(mut out)
+}
+
+fn Launcher.change_view(mut l: Launcher, move view: View, now_ms: u64, mut out: Vec<Request>) needs { rank.Libm } {
+    l.view = view
+    l.message = ""
+    l.message_until = .None
+    for run in mut l.running { run.quiet = true }
+    l.reset(now_ms, mut out)
+}
+
+fn Launcher.reset(mut l: Launcher, now_ms: u64, mut out: Vec<Request>) needs { rank.Libm } {
+    l.query = ""
+    l.menu = .None
+    l.pending_delete = .None
+    l.enter(.All, now_ms, mut out)
+}
+
+fn Launcher.go_back(mut l: Launcher, number: u64, now_ms: u64, mut out: Vec<Request>) needs { rank.Libm } {
+    if l.asked.back == 0 || number < l.asked.back { return }
+    l.asked.back = 0
+    l.change_view(.Palette, now_ms, mut out)
+}
+
+/// Shows another list; the text stays, so callers that want an empty field clear it first.
+fn Launcher.enter(mut l: Launcher, mode: Mode, now_ms: u64, mut out: Vec<Request>) needs { rank.Libm } {
+    l.mode = mode
+    l.selected = 0
+    l.moved = false
+    l.asked.clipboard = 0
+    l.asked.skills = 0
+    match mode {
+        .All | .Files => l.search_files(mut out),
+        .Screenshots => {
+            l.asked.files = l.number()
+            out.push(.LoadScreenshots { number: l.asked.files, limit: SCREENSHOTS })
+        }
+        .Clipboard => l.load_clipboard(mut out),
+        .Skills => {
+            l.asked.skills = l.number()
+            out.push(.LoadSkills(l.asked.skills))
+        }
+        .Snippets | .Quicklinks => {}
+    }
+    if !(mode is .All | .Files | .Screenshots) { l.asked.files = 0 }
+    l.rank()
+    l.watch_empty(now_ms)
+}
+
+fn Launcher.set_query(mut l: Launcher, text: str, now_ms: u64, mut out: Vec<Request>) needs { rank.Libm } {
+    l.menu = .None
+    if text == l.query { return }
+    l.query = text.clone()
+    l.selected = 0
+    l.moved = false
+    if l.mode is .All | .Files { l.search_files(mut out) }
+    l.rank()
+    l.watch_empty(now_ms)
+}
+
+fn Launcher.search_files(mut l: Launcher, mut out: Vec<Request>) {
+    if l.mode == .All && !is_searchable(l.query) {
+        l.asked.files = 0
+        l.lists.files.clear()
+        l.files_of = .Nothing
+        return
+    }
+    let wanted = rank.FileSearch.parse(l.query)
+    let search = live.FileSearch {
+        query: wanted.query, extensions: wanted.extensions, category: if wanted.images { .Image } else { .Any },
+        newest_first: wanted.newest_first, folders: wanted.folders,
+    }
+    if wanted.limit is .Some(limit) { search.limit = limit }
+    l.asked.files = l.number()
+    out.push(.SearchFiles { number: l.asked.files, search })
+}
+
+fn Launcher.load_clipboard(mut l: Launcher, mut out: Vec<Request>) {
+    l.asked.clipboard = l.number()
+    out.push(.LoadClipboard(l.asked.clipboard))
+}
+
+fn Launcher.files_fit(l: Launcher) -> bool {
+    match l.files_of {
+        .Nothing => false,
+        .Query { text } => l.mode != .Screenshots && text == l.query,
+        .Screenshots => l.mode == .Screenshots,
+    }
+}
+
+fn Launcher.rank(mut l: Launcher) needs { rank.Libm } {
+    if l.mode is .Files | .Screenshots {
+        l.results.calc = .None
+        l.results.rows.clear()
+        for at in 0..std.num.min(l.lists.files.len(), MAX_FILES) { l.results.rows.push(.File(at)) }
+    } else {
+        let slot = l.mode.slot()
+        if l.listings[slot].ranking != l.ranking {
+            l.listings[slot].index.set_recents(l.recents)
+            l.listings[slot].index.set_usage(l.usage)
+            l.listings[slot].ranking = l.ranking
+        }
+        let files = if l.files_fit() { l.lists.files.len() } else { 0 }
+        l.listings[slot].index.query(l.query, l.mode.kind(), files, mut l.results)
+    }
+    l.selected = std.num.min(l.selected, l.len().saturating_sub(1))
+}
+
+fn Launcher.index(mut l: Launcher, mode: Mode, move items: Vec<Item>) {
+    l.listings[mode.slot()] = Listing.new(l.lists, move items)
+}
+
+fn Launcher.replace(mut l: Launcher, move snippets: Vec<store.Snippet>, move quicklinks: Vec<store.Quicklink>, move apps: Vec<App>, settings: Settings) {
+    let old_snippets = std.mem.replace(mut l.lists.snippets, move snippets)
+    let old_quicklinks = std.mem.replace(mut l.lists.quicklinks, move quicklinks)
+    let old_apps = std.mem.replace(mut l.lists.apps, move apps)
+    let old_settings = std.mem.replace(mut l.settings, settings)
+    let same_snippets = same(old_snippets, l.lists.snippets) { a, b => a.id == b.id && a.name == b.name && a.keyword == b.keyword && a.text == b.text }
+    let same_quicklinks = same(old_quicklinks, l.lists.quicklinks) { a, b => a.id == b.id && a.name == b.name && a.keyword == b.keyword && a.url == b.url }
+    if !same_snippets { l.index(.Snippets, [Item.Snippet(i) for i in 0..l.lists.snippets.len()]) }
+    if !same_quicklinks { l.index(.Quicklinks, [Item.Quicklink(i) for i in 0..l.lists.quicklinks.len()]) }
+    let same_apps = same(old_apps, l.lists.apps) { a, b => a.path == b.path && a.name == b.name }
+    let same_shown = old_settings.show_snippets == settings.show_snippets && old_settings.show_quicklinks == settings.show_quicklinks
+    if !(same_snippets && same_quicklinks && same_apps && same_shown) { l.index(.All, l.lists.unfiltered(settings)) }
+}
+
+priv fn same<T>(a: Vec<T>, b: Vec<T>, eq: (T, T) -> bool) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if !eq(a[i], b[i]) { return false } }
+    true
+}
+
+fn Launcher.shows_lists(l: Launcher) -> bool { l.mode is .All | .Snippets | .Quicklinks }
+
+fn Launcher.select(mut l: Launcher, row: u64) {
+    l.selected = row
+    l.moved = true
+}
+
+// Once someone has chosen a row, a list that changes under it keeps that row chosen; the first row stays the best match.
+fn Launcher.kept(l: Launcher) -> Option<str> {
+    if !l.moved { return .None }
+    .Some(l.lists.entry(l.item(l.selected)?).key())
+}
+
+fn Launcher.show(mut l: Launcher, kept: Option<str>, now_ms: u64) needs { rank.Libm } {
+    let count = l.len()
+    l.rank()
+    if kept is .Some(key) {
+        for row in 0..l.len() {
+            if l.item(row) is .Some(item) && l.lists.entry(item).key() == key {
+                l.selected = row
+                break
+            }
+        }
+    }
+    if l.len() != count { l.watch_empty(now_ms) }
+}
+
+fn Launcher.watch_empty(mut l: Launcher, now_ms: u64) {
+    l.empty_at = .None
+    let q: view str = rank.trim(l.query)
+    if !(l.view is .Palette) || q.is_empty() || l.len() > 0 {
+        l.empty_logged = ""
+    } else if l.empty_logged != q {
+        l.empty_at = .Some(now_ms + EMPTY_WAIT_MS)
+    }
+}
+
+priv fn is_due(at: Option<u64>, now_ms: u64) -> bool { if at is .Some(t) { t <= now_ms } else { false } }
+
+fn Launcher.expire(mut l: Launcher, now_ms: u64, mut out: Vec<Request>) {
+    if is_due(l.message_until, now_ms) {
+        l.message = ""
+        l.message_until = .None
+    }
+    if !l.error_unseen && is_due(l.error_until, now_ms) { l.clear_error() }
+    if l.pending_delete is .Some(p) && p.until <= now_ms { l.pending_delete = .None }
+    if is_due(l.empty_at, now_ms) {
+        l.empty_at = .None
+        l.empty_logged = rank.trim(l.query).to_owned()
+        let data = object([
+            ("q", string(l.empty_logged)), ("dwell_ms", number(now_ms.saturating_sub(l.session.started_ms))), ("kind_filter", kind_name(l.mode.kind())),
+        ])
+        l.record("no_results", data, now_ms, mut out)
+    }
+    if is_due(l.paste_at, now_ms) {
+        l.paste_at = .None
+        l.paste(mut out)
+    }
+}
+
+fn Launcher.say(mut l: Launcher, text: str, ms: u64, now_ms: u64) {
+    l.message = text.clone()
+    l.message_until = .Some(now_ms + ms)
+}
+
+fn Launcher.show_error(mut l: Launcher, why: str, now_ms: u64) { l.complain(why, ERROR_MS, now_ms) }
+
+priv fn Launcher.complain(mut l: Launcher, why: str, ms: u64, now_ms: u64) {
+    l.error = why.clone()
+    l.error_ms = ms
+    l.error_until = .Some(now_ms + ms)
+    l.error_unseen = !l.visible
+}
+
+fn Launcher.clear_error(mut l: Launcher) {
+    l.error = ""
+    l.error_until = .None
+    l.error_unseen = false
+}

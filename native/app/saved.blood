@@ -1,0 +1,24 @@
+namespace smallcast
+
+const RECENTS: str = "recents.json"
+const ZOOM: str = "zoom.json"
+pub const SMALLEST: f64 = 0.75
+pub const LARGEST: f64 = 1.6
+
+pub fn load_recents(folder: str) -> rank.Recents needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(std.path.join(folder, RECENTS)) ?? "[]"
+    rank.Recents { items: std.json.decode<Vec<rank.Recent>>(text) ?? [] }
+}
+
+pub fn load_zoom(folder: str) -> f64 needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(std.path.join(folder, ZOOM)) ?? ""
+    std.num.clamp(std.num.parse_f64(text.trim()) ?? 1.0, SMALLEST, LARGEST)
+}
+
+pub fn save_recents(folder: str, recents: rank.Recents) needs { std.sys.Fs } fails { std.sys.IoError } {
+    store.replace(std.path.join(folder, RECENTS), std.bytes.of_str(std.json.encode(recents.items)))?
+}
+
+pub fn save_zoom(folder: str, zoom: f64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    store.replace(std.path.join(folder, ZOOM), std.bytes.of_str(std.json.encode(zoom)))?
+}

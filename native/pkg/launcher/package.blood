@@ -1,0 +1,10 @@
+Package {
+    name: "launcher"
+    entry: "launcher.parity.main"
+    deps: [
+        Dep { name: "rank", source: .Path { path: "../rank" }, allow_ffi: true }
+        Dep { name: "shortcuts", source: .Path { path: "../shortcuts" } }
+        Dep { name: "store", source: .Path { path: "../store" } }
+        Dep { name: "live", source: .Path { path: "../live" }, allow_ffi: true }
+    ]
+}

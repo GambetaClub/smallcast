@@ -1,0 +1,359 @@
+namespace look
+
+pub const AREA_LINE_H: f32 = 16.0
+const AREA_PAD: ui.Insets = ui.Insets { left: 11.0, top: 9.0, right: 11.0, bottom: 9.0 }
+const HIDDEN: str = "•"
+
+/// A text field of many lines. `ui.View.editor` paints text and takes focus but ignores keys and shows no caret.
+pub struct Area {
+    priv doc: ui.doc.Document,
+    selection: ui.doc.Selection = ui.doc.Selection {},
+    composing: str = "",
+    focused: bool = false,
+    pressing: bool = false,
+    top: f32 = 0.0,
+    follow: bool = true,
+}
+
+pub enum AreaEdit {
+    Focus
+    Blur
+    Press { selection: ui.doc.Selection }
+    Select { selection: ui.doc.Selection }
+    Release
+    Replace { selection: ui.doc.Selection, text: str }
+    Compose { text: str }
+    Undo
+    Redo
+    Copy
+    Cut
+    Paste
+    Scroll { dy: f32 }
+}
+
+pub struct AreaChange { pub edit: AreaEdit, pub top: f32 }
+
+pub enum AreaWish {
+    None
+    Copy { text: str }
+    Paste
+}
+
+@derive(Copy)
+pub struct AreaSpec {
+    pub w: f32
+    pub h: f32
+    pub hidden: bool = false
+    /// Off leaves Command+Backspace and Command+Delete to the screen.
+    pub erases_line: bool = true
+}
+
+@derive(Copy)
+priv struct Letter { at: u64, w: f32 }
+
+@derive(Copy)
+priv struct Line { start: u64, end: u64, first: u64, last: u64 }
+
+pub fn Area.new(move text: str) -> Area {
+    let end = text.len()
+    Area { doc: ui.doc.Document.new(move text, ui.doc.HistoryLimit { edits: 1000 }), selection: ui.doc.Selection { anchor: end, caret: end } }
+}
+
+pub fn Area.text(a: Area) -> str { a.doc.to_str() }
+
+pub fn Area.selected(a: Area) -> str {
+    let s = ordered(a.selection)
+    let text = a.doc.to_str()
+    text[s.anchor..s.caret].clone()
+}
+
+priv fn ordered(s: ui.doc.Selection) -> ui.doc.Selection {
+    ui.doc.Selection { anchor: std.num.min(s.anchor, s.caret), caret: std.num.max(s.anchor, s.caret) }
+}
+
+priv fn Area.commit(mut a: Area, move edit: ui.doc.Edit) {
+    if a.doc.apply(a.doc.rev(), edit) is .Some(delta) {
+        let at = delta.at + delta.inserted_len
+        a.selection = ui.doc.Selection { anchor: at, caret: at }
+    }
+}
+
+pub fn Area.insert(mut a: Area, move text: str) {
+    let selection = a.selection
+    a.replace(selection, move text)
+}
+
+priv fn Area.replace(mut a: Area, selection: ui.doc.Selection, move text: str) {
+    a.composing = ""
+    let end = ordered(selection).anchor + text.len()
+    // For the document, the same text again is no edit and moves nothing.
+    a.selection = ui.doc.Selection { anchor: end, caret: end }
+    a.commit(.Replace { selection, text: move text })
+}
+
+pub fn Area.apply(mut a: Area, move change: AreaChange) -> AreaWish {
+    a.top = change.top
+    a.follow = !(change.edit is .Scroll)
+    match move change.edit {
+        .Focus => a.focused = true
+        .Blur => {
+            a.focused = false
+            a.pressing = false
+            a.composing = ""
+        }
+        .Press { selection } => {
+            a.pressing = true
+            a.selection = selection
+        }
+        .Select { selection } => a.selection = selection
+        .Release => a.pressing = false
+        .Replace { selection, text } => a.replace(selection, move text)
+        .Compose { text } => a.composing = move text
+        .Undo => a.commit(.Undo)
+        .Redo => a.commit(.Redo)
+        .Copy => return .Copy { text: a.selected() }
+        .Cut => {
+            let text = a.selected()
+            a.insert("")
+            return .Copy { text: move text }
+        }
+        .Paste => return .Paste
+        .Scroll { dy } => a.top += dy
+    }
+    .None
+}
+
+priv struct Page {
+    text: str,
+    hidden: bool,
+    letters: Vec<Letter> = [],
+    lines: Vec<Line> = [],
+}
+
+priv const LETTERS: ui.Font = ui.Font { scale: 1.0, face: ui.FACE_MONO, size_pt: 13.0, align: .Left, explicit_face: true }
+
+priv fn Page.measure<Msg>(mut p: Page, mut v: ui.View<Msg>) {
+    let letter = v.measure_text("0", LETTERS)
+    let bullet = v.measure_text(HIDDEN, LETTERS)
+    let at: u64 = 0
+    while at < p.text.len() {
+        let next = ui.next_utf8_cluster(p.text, at, p.text.len())
+        let first = p.text.byte(at)
+        let w = if first == '\n' || first == '\r' { 0.0 } else if p.hidden { bullet } else if first == '\t' { letter * 4.0 }
+            else if next == at + 1 { letter } else { v.measure_text(p.text[at..next], LETTERS) }
+        p.letters.push(Letter { at, w })
+        at = next
+    }
+}
+
+priv fn Page.offset(p: Page, letter: u64) -> u64 {
+    if letter < p.letters.len() { p.letters[letter].at } else { p.text.len() }
+}
+
+priv fn Page.end_line(mut p: Page, first: u64, last: u64) {
+    p.lines.push(Line { start: p.offset(first), end: p.offset(last), first, last })
+}
+
+priv fn Page.wrap(mut p: Page, width: f32) {
+    let first: u64 = 0
+    let word: u64 = 0
+    let x: f32 = 0.0
+    let word_x: f32 = 0.0
+    for i in 0..p.letters.len() {
+        let byte = p.text.byte(p.letters[i].at)
+        let w = p.letters[i].w
+        if byte == '\n' || byte == '\r' {
+            p.end_line(first, i)
+            first = i + 1
+            word = first
+            x = 0.0
+            word_x = 0.0
+            continue
+        }
+        if x + w > width && i > first && byte != ' ' {
+            let by_word = word > first && !p.hidden
+            let cut = if by_word { word } else { i }
+            p.end_line(first, cut)
+            x = if by_word { x - word_x } else { 0.0 }
+            first = cut
+            word = cut
+            word_x = 0.0
+        }
+        x += w
+        if byte == ' ' {
+            word = i + 1
+            word_x = x
+        }
+    }
+    p.end_line(first, p.letters.len())
+}
+
+priv fn Page.line_at(p: Page, at: u64) -> u64 {
+    let found: u64 = 0
+    for i in 0..p.lines.len() { if p.lines[i].start <= at { found = i } }
+    found
+}
+
+priv fn Page.x_of(p: Page, row: u64, at: u64) -> f32 {
+    let x: f32 = 0.0
+    for i in p.lines[row].first..p.lines[row].last {
+        if p.letters[i].at >= at { break }
+        x += p.letters[i].w
+    }
+    x
+}
+
+priv fn Page.at_x(p: Page, row: u64, x: f32) -> u64 {
+    let edge: f32 = 0.0
+    for i in p.lines[row].first..p.lines[row].last {
+        let w = p.letters[i].w
+        if x < edge + w / 2.0 { return p.letters[i].at }
+        edge += w
+    }
+    p.end_of(row)
+}
+
+priv fn Page.end_of(p: Page, row: u64) -> u64 {
+    let line = p.lines[row]
+    let wrapped = row + 1 < p.lines.len() && p.lines[row + 1].start == line.end
+    if wrapped { p.offset(line.last - 1) } else { line.end }
+}
+
+priv fn Page.shown(p: Page, row: u64) -> str {
+    let out = ""
+    for i in p.lines[row].first..p.lines[row].last {
+        let at = p.letters[i].at
+        out.push(if p.hidden { HIDDEN } else if p.text.byte(at) == '\t' { "    " } else { p.text[at..p.offset(i + 1)] })
+    }
+    out
+}
+
+priv fn Page.point(p: Page, x: f32, y: f32) -> u64 {
+    let row = (std.num.max(y, 0.0) / AREA_LINE_H).to_u64()
+    p.at_x(std.num.min(row, p.lines.len() - 1), x)
+}
+
+priv fn Page.edit_for(p: Page, a: Area, spec: AreaSpec, key: ui.KeyIn, mods: ui.Mods) -> Option<AreaEdit> {
+    let caret = a.selection.caret
+    let row = p.line_at(caret)
+    let plain = !mods.cmd && !mods.ctrl && !mods.opt
+    if key is .Enter && plain { return .Some(.Replace { selection: a.selection, text: "\n" }) }
+    if (key is .Up || key is .Down) && !mods.ctrl && !mods.opt {
+        let down = key is .Down
+        let last = p.lines.len() - 1
+        if mods.cmd || (down && row == last) || (!down && row == 0) { return go(a, if down { p.text.len() } else { 0 }, mods.shift) }
+        let x = p.x_of(row, caret)
+        return go(a, p.at_x(if down { row + 1 } else { row - 1 }, x), mods.shift)
+    }
+    match ui.edit_key(key, mods) {
+        .Pass => .None
+        .Move { unit, right, extend } => {
+            let selection = ordered(a.selection)
+            if unit is .Grapheme && !extend && selection.anchor != selection.caret { return go(a, if right { selection.caret } else { selection.anchor }, false) }
+            go(a, p.step(row, caret, unit, right), extend)
+        }
+        .Delete { unit, right } => {
+            if !spec.erases_line && mods.cmd && !mods.ctrl && !mods.opt { return .None }
+            let empty = a.selection.anchor == a.selection.caret
+            let selection = if empty { ui.doc.Selection { anchor: p.step(row, caret, unit, right), caret } } else { a.selection }
+            .Some(.Replace { selection, text: "" })
+        }
+        .SelectAll => .Some(.Select { selection: ui.doc.Selection { anchor: 0, caret: p.text.len() } })
+        .Copy => .Some(if spec.hidden { .Release } else { .Copy })
+        .Cut => .Some(if spec.hidden { .Release } else { .Cut })
+        .Paste => .Some(.Paste)
+        .Undo => .Some(.Undo)
+        .Redo => .Some(.Redo)
+    }
+}
+
+priv fn go(a: Area, to: u64, extend: bool) -> Option<AreaEdit> {
+    .Some(.Select { selection: ui.doc.Selection { anchor: if extend { a.selection.anchor } else { to }, caret: to } })
+}
+
+priv fn Page.step(p: Page, row: u64, caret: u64, unit: ui.CaretUnit, right: bool) -> u64 {
+    if unit is .Line { return if right { p.end_of(row) } else { p.lines[row].start } }
+    ui.edit_step(p.text, 0, p.text.len(), caret, right, unit)
+}
+
+priv fn Page.press(p: Page, a: Area, x: f32, y: f32, clicks: u32, extend: bool) -> ui.doc.Selection {
+    let at = p.point(x, y)
+    if clicks < 2 { return ui.doc.Selection { anchor: if extend { a.selection.anchor } else { at }, caret: at } }
+    if p.hidden { return ui.doc.Selection { anchor: 0, caret: p.text.len() } }
+    if clicks == 2 {
+        let (start, end) = ui.edit_run(p.text, 0, p.text.len(), at)
+        return ui.doc.Selection { anchor: start, caret: end }
+    }
+    let line = p.lines[p.line_at(at)]
+    ui.doc.Selection { anchor: line.start, caret: line.end }
+}
+
+pub fn area<Msg>(mut v: ui.View<Msg>, key: str, hint: str, a: Area, spec: AreaSpec, c: Colors, send: |move AreaChange| -> Msg from {}) {
+    let text = a.doc.to_str()
+    let marked = ordered(a.selection)
+    if !a.composing.is_empty() {
+        text = "${text[0..marked.anchor]}${a.composing}${text[marked.caret..text.len()]}"
+        marked = ui.doc.Selection { anchor: marked.anchor, caret: marked.anchor + a.composing.len() }
+    }
+    let caret = if a.composing.is_empty() { a.selection.caret } else { marked.caret }
+    let page = Page { text: move text, hidden: spec.hidden }
+    page.measure(mut v)
+    page.wrap(spec.w - AREA_PAD.left - AREA_PAD.right)
+
+    let room = spec.h - AREA_PAD.top - AREA_PAD.bottom
+    let count = page.lines.len()
+    let caret_row = page.line_at(caret)
+    let caret_y = caret_row.to_f32() * AREA_LINE_H
+    let most = std.num.max(count.to_f32() * AREA_LINE_H - room, 0.0)
+    let top = std.num.clamp(if a.follow { std.num.clamp(a.top, caret_y + AREA_LINE_H - room, caret_y) } else { a.top }, 0.0, most)
+    let first = (top / AREA_LINE_H).to_u64()
+    let end = std.num.min(((top + room) / AREA_LINE_H).to_u64() + 1, count)
+
+    let ink = text_style_in(mut v, c.ink)
+    let faint = text_style_in(mut v, c.dim)
+    let box_style = v.style(ui.Style {
+        bg: .Some(if a.focused { c.fill_2 } else { c.fill_1 }), radius: 6.0, border_w: 1.0, border: .Some(if a.focused { c.accent } else { c.line }), clip_children: true,
+    })
+    v.stack(key, ui.Box { w: .Fixed(spec.w), h: .Fixed(spec.h), style: box_style, pad: AREA_PAD }) { mut v =>
+        v.describe(0, if spec.hidden { "" } else { page.text })
+        if page.text.is_empty() { v.text("hint", hint, faint) }
+        let at = ui.ListAt { first, end, anchor: first, top: first.to_f32() * AREA_LINE_H - top, sticky: .None, count }
+        v.list("lines", ui.Box { h: .Fixed(room), style: v.style(ui.Style { clip_children: true }) }, at) { mut v =>
+            for row in first..end {
+                v.stack_ix(row, ui.Box { h: .Fixed(AREA_LINE_H) }) { mut v =>
+                    let from = page.x_of(row, marked.anchor)
+                    let to = page.x_of(row, marked.caret)
+                    if to > from { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(from, 0.0, to - from, AREA_LINE_H), fill: c.tint(c.accent, 0.32) }) }
+                    if a.focused && row == caret_row {
+                        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(page.x_of(row, caret), 0.0, 1.5, AREA_LINE_H), fill: c.caret })
+                    }
+                    v.text_box("text", page.shown(row), .Fill, .Fixed(AREA_LINE_H), ink)
+                }
+            }
+        }
+    }
+    v.on_input { move e =>
+        let x = e.x - AREA_PAD.left
+        let y = e.y - AREA_PAD.top + top
+        let edit: Option<AreaEdit> = match e.kind {
+            .Focus => .Some(.Focus)
+            .Blur => .Some(.Blur)
+            .Text { text } => .Some(.Replace { selection: a.selection, text })
+            .Composing { text, .. } => .Some(.Compose { text })
+            .Down { button, clicks } => if button is .Left { .Some(.Press { selection: page.press(a, x, y, clicks, e.mods.shift) }) } else { .None }
+            .Move => if a.pressing { .Some(.Select { selection: ui.doc.Selection { anchor: a.selection.anchor, caret: page.point(x, y) } }) } else { .None }
+            .Up { .. } | .Cancel => .Some(.Release)
+            .Wheel { dy, .. } => if most > 0.0 { .Some(.Scroll { dy }) } else { .None }
+            .Key { key: pressed, .. } => page.edit_for(a, spec, pressed, e.mods)
+            _ => .None
+        }
+        match move edit {
+            .Some(edit) => .Send(send(AreaChange { edit: move edit, top }))
+            .None => .Pass
+        }
+    }
+}
+
+priv fn text_style_in<Msg>(mut v: ui.View<Msg>, color: ui.Color) -> ui.StyleId {
+    v.style(ui.Style { font: LETTERS, color: .Some(color) })
+}

@@ -1,0 +1,293 @@
+namespace store
+
+pub struct Store { pub root: str, pub config: Config, pub damaged: Option<Damaged>, priv home: str, priv ids: std.uuid.Sequence }
+
+pub struct NewSnippet { pub name: str, pub text: str, pub keyword: Option<str> = .None, pub sensitive: bool = false }
+
+/// `.None` leaves a field alone; a blank `keyword` removes it.
+pub struct SnippetChange {
+    pub name: Option<str> = .None,
+    pub text: Option<str> = .None,
+    pub keyword: Option<str> = .None,
+    pub sensitive: Option<bool> = .None,
+}
+
+pub struct NewQuicklink { pub name: str, pub url: str, pub keyword: Option<str> = .None, pub open_in: OpenIn = .DefaultBrowser }
+
+/// `.None` leaves a field alone; a blank `keyword` removes it.
+pub struct QuicklinkChange {
+    pub name: Option<str> = .None,
+    pub url: Option<str> = .None,
+    pub keyword: Option<str> = .None,
+    pub open_in: Option<OpenIn> = .None,
+}
+
+@derive(Copy)
+pub struct Imported { pub snippets: u64, pub quicklinks: u64, pub skipped: u64 }
+
+/// A damaged config does not stop the app: `damaged` says what to tell the user.
+pub fn open(root: str, home: str) -> Store needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
+    create_folder(root)?
+    let damaged: Option<Damaged> = .None
+    let config = {
+        let held = lock(root)?
+        defer std.sys.Fs.close_quiet(move held)
+        try { load_config(root, home)? } catch {
+            Corrupt { path, why } => {
+                damaged = .Some(keep_damaged(Corrupt { path, why })?)
+                new_config(root, home)?
+            }
+            _ => ?,
+        }
+    }
+    create_folder(workspace_dir(root, config))?
+    Store { root: root.clone(), config, damaged, home: home.clone(), ids: std.uuid.Sequence {} }
+}
+
+/// Applies `change` to the config on disk, so another process's edits survive.
+pub fn Store.update_config(mut s: Store, change: (mut Config) -> ())
+    needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
+    let held = lock(s.root)?
+    defer std.sys.Fs.close_quiet(move held)
+    let config = load_config(s.root, s.home)?
+    change(mut config)
+    let path = config_path(s.root)
+    let _ = config_of(config.to_json(), s.home) catch { Shape { why } => fail Corrupt { path: path.clone(), why }, _ => ? }
+    save_config(s.root, config)?
+    s.config = config
+}
+
+pub fn Store.snippets(s: Store) -> Vec<Snippet> needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
+    let items = s.load_snippets()?
+    items.retain { x => !x.deleted }
+    items
+}
+
+pub fn Store.quicklinks(s: Store) -> Vec<Quicklink> needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
+    let items = s.load_quicklinks()?
+    items.retain { x => !x.deleted }
+    items
+}
+
+pub fn Store.create_snippet(mut s: Store, new: NewSnippet) -> Snippet
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { std.sys.IoError, std.os.Errno, Corrupt } {
+    let held = lock(s.root)?
+    defer std.sys.Fs.close_quiet(move held)
+    let items = s.load_snippets()?
+    let item = s.new_snippet(new.name, new.text, not_blank(new.keyword), new.sensitive)?
+    items.push(item.clone())
+    s.save_snippets(items)?
+    item
+}
+
+pub fn Store.update_snippet(s: Store, id: str, change: SnippetChange) -> Snippet
+    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, Corrupt, Missing } {
+    let held = lock(s.root)?
+    defer std.sys.Fs.close_quiet(move held)
+    let items = s.load_snippets()?
+    let .Some(i) = items.find_index { x => x.id == id } else { fail Missing { id: id.clone() } }
+    if change.name is .Some(v) { items[i].name = v.clone() }
+    if change.text is .Some(v) { items[i].text = v.clone() }
+    if change.keyword.is_some() { items[i].keyword = not_blank(change.keyword) }
+    if change.sensitive is .Some(v) { items[i].sensitive = v }
+    items[i].updated_at = now()
+    items[i].rev = items[i].rev.saturating_add(1)
+    s.save_snippets(items)?
+    items[i].clone()
+}
+
+pub fn Store.delete_snippet(s: Store, id: str)
+    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, Corrupt, Missing } {
+    let held = lock(s.root)?
+    defer std.sys.Fs.close_quiet(move held)
+    let items = s.load_snippets()?
+    let .Some(i) = items.find_index { x => x.id == id } else { fail Missing { id: id.clone() } }
+    items[i].deleted = true
+    items[i].updated_at = now()
+    items[i].rev = items[i].rev.saturating_add(1)
+    s.save_snippets(items)?
+}
+
+pub fn Store.create_quicklink(mut s: Store, new: NewQuicklink) -> Quicklink
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { std.sys.IoError, std.os.Errno, Corrupt } {
+    let held = lock(s.root)?
+    defer std.sys.Fs.close_quiet(move held)
+    let items = s.load_quicklinks()?
+    let item = s.new_quicklink(new.name, new.url, not_blank(new.keyword), new.open_in)?
+    items.push(item.clone())
+    s.save_quicklinks(items)?
+    item
+}
+
+pub fn Store.update_quicklink(s: Store, id: str, change: QuicklinkChange) -> Quicklink
+    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, Corrupt, Missing } {
+    let held = lock(s.root)?
+    defer std.sys.Fs.close_quiet(move held)
+    let items = s.load_quicklinks()?
+    let .Some(i) = items.find_index { x => x.id == id } else { fail Missing { id: id.clone() } }
+    if change.name is .Some(v) { items[i].name = v.clone() }
+    if change.url is .Some(v) { items[i].url = v.clone() }
+    if change.keyword.is_some() { items[i].keyword = not_blank(change.keyword) }
+    if change.open_in is .Some(v) { items[i].open_in = v }
+    items[i].updated_at = now()
+    items[i].rev = items[i].rev.saturating_add(1)
+    s.save_quicklinks(items)?
+    items[i].clone()
+}
+
+pub fn Store.delete_quicklink(s: Store, id: str)
+    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, Corrupt, Missing } {
+    let held = lock(s.root)?
+    defer std.sys.Fs.close_quiet(move held)
+    let items = s.load_quicklinks()?
+    let .Some(i) = items.find_index { x => x.id == id } else { fail Missing { id: id.clone() } }
+    items[i].deleted = true
+    items[i].updated_at = now()
+    items[i].rev = items[i].rev.saturating_add(1)
+    s.save_quicklinks(items)?
+}
+
+pub fn Store.import_raycast(mut s: Store, path: str) -> Imported
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { std.sys.IoError, std.os.Errno, Corrupt } {
+    let .Some(export) = read(path)? else { fail std.sys.IoError { kind: .NotFound, path: path.clone() } }
+    let entries = try { elements(export, "the file")? } catch {
+        Shape { why } => fail Corrupt { path: path.clone(), why }
+    }
+    let held = lock(s.root)?
+    defer std.sys.Fs.close_quiet(move held)
+    create_folder(workspace_dir(s.root, s.config))?
+    separate(workspace_dir(s.root, s.config))?
+    let before = s.load_snippets()?
+    let snippets = before.clone()
+    let quicklinks = s.load_quicklinks()?
+    let done = Imported { snippets: 0, quicklinks: 0, skipped: 0 }
+    for e in entries {
+        let name = member_text(e, "name") ?? "Untitled"
+        let keyword = member_text(e, "keyword")
+        if keyword is .Some(k) && k.is_empty() { keyword = .None }
+        let link = if e.get_view("link").is_some() { member_text(e, "link") } else { member_text(e, "url") }
+        if link is .Some(url) {
+            let app = member_text(e, "openWith") ?? ""
+            let open_in: OpenIn = if app == "com.google.Chrome" { .Chrome }
+                else if app == "com.apple.Safari" { .Safari }
+                else { .DefaultBrowser }
+            quicklinks.push(s.new_quicklink(name, normalize_url(url), move keyword, open_in)?)
+            done.quicklinks += 1
+        } else if member_text(e, "text") is .Some(text) {
+            snippets.push(s.new_snippet(name, text, move keyword, false)?)
+            done.snippets += 1
+        } else {
+            done.skipped += 1
+        }
+    }
+    s.save_both(before, snippets, quicklinks)?
+    done
+}
+
+// Only a crash between the two renames can leave one list saved without the other. What is imported is not sensitive.
+priv fn Store.save_both(s: Store, before: Vec<Snippet>, snippets: Vec<Snippet>, quicklinks: Vec<Quicklink>)
+    needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
+    let first = s.item_path(SHARED)
+    let second = s.item_path("quicklinks.json")
+    errdefer remove_quiet("$first.tmp")
+    errdefer remove_quiet("$second.tmp")
+    stage(first, pretty(json_list([x.to_json() for x in snippets if !x.sensitive])))?
+    stage(second, pretty(json_list([x.to_json() for x in quicklinks])))?
+    std.sys.Fs.rename("$first.tmp", first)?
+    try { std.sys.Fs.rename("$second.tmp", second)? } catch {
+        std.sys.IoError { kind, path } => {
+            s.save_snippets(before)?
+            fail std.sys.IoError { kind, path }
+        }
+    }
+    sync_parent(first)?
+}
+
+priv fn Store.new_snippet(mut s: Store, name: str, text: str, move keyword: Option<str>, sensitive: bool) -> Snippet
+    needs { std.sys.Clock, std.sys.Random } fails { std.os.Errno } {
+    let at = now()
+    Snippet {
+        id: s.ids.next()?.text(), name: name.clone(), keyword, text: text.clone(),
+        created_at: at.clone(), updated_at: at, deleted: false, rev: 1, sensitive, extra: [],
+    }
+}
+
+priv fn Store.new_quicklink(mut s: Store, name: str, url: str, move keyword: Option<str>, open_in: OpenIn) -> Quicklink
+    needs { std.sys.Clock, std.sys.Random } fails { std.os.Errno } {
+    let at = now()
+    Quicklink {
+        id: s.ids.next()?.text(), name: name.clone(), keyword, url: url.clone(), open_in,
+        created_at: at.clone(), updated_at: at, deleted: false, rev: 1, extra: [],
+    }
+}
+
+priv fn Store.load_snippets(s: Store) -> Vec<Snippet> needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
+    load_from(workspace_dir(s.root, s.config))?
+}
+
+priv fn Store.save_snippets(s: Store, items: Vec<Snippet>) needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
+    let dir = workspace_dir(s.root, s.config)
+    create_folder(dir)?
+    save_in(dir, items)?
+}
+
+priv fn Store.load_quicklinks(s: Store) -> Vec<Quicklink> needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
+    let path = s.item_path("quicklinks.json")
+    let .Some(v) = read(path)? else { return [] }
+    try { [quicklink_of(x)? for x in elements(v, "the file")?] } catch {
+        Shape { why } => fail Corrupt { path, why }
+    }
+}
+
+priv fn Store.save_quicklinks(s: Store, items: Vec<Quicklink>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    create_folder(workspace_dir(s.root, s.config))?
+    write(s.item_path("quicklinks.json"), json_list([x.to_json() for x in items]))?
+}
+
+priv fn Store.item_path(s: Store, name: str) -> str {
+    std.path.join(workspace_dir(s.root, s.config), name)
+}
+
+priv fn workspace_dir(root: str, c: Config) -> str { folder_of(root, c.active_workspace) }
+
+priv fn config_path(root: str) -> str { std.path.join(root, "config.json") }
+
+priv fn load_config(root: str, home: str) -> Config needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
+    let path = config_path(root)
+    try {
+        let .Some(v) = read(path)? else { return new_config(root, home)? }
+        let c = config_of(v, home)?
+        if synced_at(root)? is .Some(s) {
+            c.backup.last_synced_ms = s.last_synced_ms
+            c.backup.last_error = s.last_error.clone()
+        }
+        c
+    } catch {
+        Shape { why } => fail Corrupt { path, why },
+        _ => ?,
+    }
+}
+
+priv fn new_config(root: str, home: str) -> Config needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
+    let path = config_path(root)
+    let c = initial_config(workspace_folders(root)?, home) catch { Shape { why } => fail Corrupt { path, why }, _ => ? }
+    save_config(root, c)?
+    c
+}
+
+// Newest first: every save touches its folder, so the first is the workspace used last.
+priv fn workspace_folders(root: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent = std.path.join(root, "workspaces")
+    if !std.sys.Fs.exists(parent)? { return [] }
+    let found: Vec<(str, i64)> = []
+    for e in std.sys.Fs.list(parent)? {
+        let .Ok(st) = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(std.path.join(parent, e.name))) else { continue }
+        if st.kind is .Dir { found.push((e.name.clone(), st.modified.ns)) }
+    }
+    found.sort_by { a, b => b.1.cmp(a.1).then(a.0.cmp(b.0)) }
+    [f.0.clone() for f in found]
+}
+
+priv fn not_blank(k: Option<str>) -> Option<str> {
+    if k is .Some(s) && !trim(s).is_empty() { .Some(s.clone()) } else { .None }
+}

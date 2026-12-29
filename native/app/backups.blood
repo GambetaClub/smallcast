@@ -1,0 +1,49 @@
+namespace smallcast
+
+/// The config is the one at the time of asking.
+pub enum BackupJob {
+    Run { action: preferences.BackupAction, config: store.BackupConfig }
+    Read { id: u64, config: store.BackupConfig }
+    /// Syncs without being asked, if it is time to.
+    Look { config: store.BackupConfig }
+}
+
+pub fn run_backups(desk: Desk, folder: str) needs { Work } {
+    while (try desk.backups.recv()) is .Ok(job) {
+        let why = try {
+            run_backup(desk, folder, job)?
+            continue
+        } catch {
+            live.Failed { why } => why
+            std.sys.IoError { kind, path } => "$path: $kind"
+        }
+        match job {
+            .Run { action, .. } => desk.backed_up(.Some(action), .Some(why))
+            .Read { id, .. } => desk.reply(.Preferences(.Failed { request: .ReadBackup { id }, why }))
+            .Look { .. } => desk.backed_up(.None, .Some(why))
+        }
+    }
+}
+
+priv fn run_backup(desk: Desk, folder: str, job: BackupJob) needs { Work } fails { live.Failed, std.sys.IoError } {
+    match job {
+        .Run { action, config } => {
+            match action {
+                .Connect => backup.init(folder, config)?
+                .Sync => backup.sync(folder, config)?
+                .Pull => backup.pull(folder, config)?
+                .ForcePush => backup.force_push(folder, config)?
+            }
+            desk.backed_up(.Some(action), .None)
+        }
+        .Read { id, config } => desk.reply(.Preferences(.BackupRead { id, status: backup.status(folder, config)? }))
+        .Look { config } => if (backup.is_due(config, now_ms()) { => is_behind(backup.status(folder, config)?) }?) {
+            backup.sync(folder, config)?
+            desk.backed_up(.None, .None)
+        }
+    }
+}
+
+priv fn is_behind(s: backup.Status) -> bool { s.dirty_count > 0 || s.ahead > 0 }
+
+priv fn Desk.backed_up(d: Desk, action: Option<preferences.BackupAction>, move failed: Option<str>) { let _ = d.chores.try_send(.BackedUp { action, failed }) }

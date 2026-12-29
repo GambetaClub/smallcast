@@ -1,0 +1,43 @@
+namespace smallcast
+
+const FINDER: str = "/System/Library/CoreServices/Finder.app"
+const DEEPEST: u64 = 2
+
+priv struct Found { folded: str, app: launcher.App }
+
+priv fn add(mut found: Vec<Found>, path: str, file: str) {
+    let name = file[0..file.len() - ".app".len()].clone()
+    found.push(Found { folded: std.text.lower(name), app: launcher.App { name, path: path.clone() } })
+}
+
+priv fn collect(folder: str, depth: u64, mut found: Vec<Found>) needs { std.sys.Fs } {
+    let entries = try { std.sys.Fs.list(folder)? } catch { std.sys.IoError { .. } => return }
+    for entry in entries {
+        let path = std.path.join(folder, entry.name)
+        if entry.name.ends_with(".app") {
+            add(mut found, path, entry.name)
+        } else if entry.kind is .Dir && depth < DEEPEST {
+            collect(path, depth + 1, mut found)
+        }
+    }
+}
+
+priv fn folders(home: str) -> Vec<str> { ["/Applications", "/System/Applications", std.path.join(home, "Applications")] }
+
+pub fn find_app(home: str, file: str) -> Option<str> needs { std.sys.Fs } {
+    for root in folders(home) {
+        let path = std.path.join(root, file)
+        if std.sys.Fs.exists(path) ?? false { return .Some(path) }
+    }
+    .None
+}
+
+pub fn installed_apps(home: str) -> Vec<launcher.App> needs { std.sys.Fs } {
+    let found: Vec<Found> = []
+    for root in folders(home) { collect(root, 0, mut found) }
+    add(mut found, FINDER, "Finder.app")
+    found.sort_by { a, b => a.folded.cmp(b.folded).then(a.app.path.cmp(b.app.path)) }
+    let apps: Vec<launcher.App> = []
+    for f in move found { apps.push(f.app) }
+    apps
+}

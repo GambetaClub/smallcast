@@ -1,0 +1,72 @@
+namespace backup
+
+priv const SECONDS: u64 = 30
+priv const STALE_NS: i64 = 60_000_000_000
+
+// The user's own settings still reach git, for signing in; these are the ones that would change what a backup does.
+priv const SETTINGS: [str; 11] = [
+    "user.name=smallcast", "user.email=smallcast@local", "commit.gpgSign=false", "core.hooksPath=/dev/null", "core.autocrlf=false",
+    "core.safecrlf=false", "core.attributesFile=/dev/null", "core.fsmonitor=false", "rebase.autoStash=false", "rerere.enabled=false",
+    "push.gpgSign=false",
+]
+
+priv fn git_dir(root: str) -> str { std.path.join(root, ".backup-git") }
+
+// Outside the live folder, so a conflict or a crash in a rebase never reaches the files the app reads.
+priv fn merge_dir(root: str) -> str { std.path.join(git_dir(root), "merge") }
+
+priv fn git(root: str, args: Vec<str>) -> live.Ran needs { live.Programs } fails { live.Failed } {
+    let all: Vec<str> = ["-C", root.clone(), "--git-dir", git_dir(root), "--work-tree", root.clone()]
+    all.append_cloned(args)
+    plain_git(all)?
+}
+
+priv fn git_in_merge(root: str, args: Vec<str>) -> live.Ran needs { live.Programs } fails { live.Failed } {
+    let all: Vec<str> = ["-C", merge_dir(root)]
+    all.append_cloned(args)
+    plain_git(all)?
+}
+
+priv fn plain_git(args: Vec<str>) -> live.Ran needs { live.Programs } fails { live.Failed } {
+    let all: Vec<str> = []
+    for setting in SETTINGS {
+        all.push("-c")
+        all.push(setting.clone())
+    }
+    all.append_cloned(args)
+    live.ask("git", all, SECONDS)?
+}
+
+priv fn succeeded(ran: live.Ran) -> bool { ran.exit is .Code { code: 0 } }
+
+priv fn done(ran: live.Ran, what: str) fails { live.Failed } {
+    if !succeeded(ran) { fail live.Failed { why: "$what: ${complaint(ran)}" } }
+}
+
+priv fn said(ran: live.Ran, what: str) -> str fails { live.Failed } {
+    done(ran, what)?
+    ran.out.to_str() catch { std.Malformed { .. } => fail live.Failed { why: "$what: a file name is not UTF-8" } }
+}
+
+priv fn complaint(ran: live.Ran) -> str { std.text.from_utf8_lossy(ran.err).trim() }
+
+priv fn line_of(root: str, args: Vec<str>) -> Option<str> needs { live.Programs } fails { live.Failed } {
+    let ran = git(root, args)?
+    let line = std.text.from_utf8_lossy(ran.out).trim()
+    if succeeded(ran) && !line.is_empty() { .Some(line) } else { .None }
+}
+
+priv fn commit_at(root: str, name: str) -> Option<str> needs { live.Programs } fails { live.Failed } {
+    line_of(root, ["rev-parse", "--verify", "--quiet", "$name^{commit}"])?
+}
+
+// A killed git leaves its lock files, and each blocks every later run. Ours are killed after `SECONDS`, so an older one is dead.
+priv fn drop_stale_locks(root: str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let dir = git_dir(root)
+    let found = [std.path.join(dir, name) for name in ["index.lock", "HEAD.lock", "config.lock", "packed-refs.lock"]]
+    for e in std.fs_ops.walk_dir(std.path.join(dir, "refs"))? { if e.path.ends_with(".lock") { found.push(e.path.clone()) } }
+    for path in found {
+        let .Ok(st) = try std.sys.Fs.lstat(path) else { continue }
+        if std.sys.Clock.wall().ns - st.modified.ns > STALE_NS { std.sys.Fs.remove(path)? }
+    }
+}

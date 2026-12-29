@@ -1,0 +1,10 @@
+[package]
+name = "recommend-reference"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+chrono = { version = "=0.4.44", features = ["serde"] }
+serde = { version = "=1.0.228", features = ["derive"] }
+serde_json = "=1.0.149"

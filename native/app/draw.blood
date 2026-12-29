@@ -1,0 +1,331 @@
+namespace smallcast
+
+pub const APP_ICON: f32 = 32.0
+const FILE_ICON: f32 = 22.0
+const ROW_PAD: f32 = 14.0
+const ROW_GAP: f32 = 12.0
+const ARROW_STEP: f32 = 48.0
+const PLAIN: ui.Mods = ui.Mods {}
+const CTRL: ui.Mods = ui.Mods { ctrl: true }
+const CMD: ui.Mods = ui.Mods { cmd: true }
+const CMD_SHIFT: ui.Mods = ui.Mods { cmd: true, shift: true }
+
+/// A text on a surface of its own: a text node by itself draws no background.
+priv fn pill(mut v: ui.View<Msg>, key: str, text: str, w: ui.Sizing, pad: ui.Insets, back: ui.Style, ink: ui.StyleId) {
+    v.row(key, ui.Box { w, align: .Center, pad, style: v.style(back) }) { mut v => v.text_box("text", text, w, .Hug, ink) }
+}
+
+priv fn hex(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
+
+pub fn draw(p: Palette, mut v: ui.View<Msg>) {
+    let c = look.colors(p.shade)
+    v.key(.Char('='), CMD, .Zoom(1))
+    v.key(.Char('+'), CMD_SHIFT, .Zoom(1))
+    v.key(.Char('-'), CMD, .Zoom(-1))
+    v.key(.Char('0'), CMD, .Zoom(0))
+    if p.launcher.view is .Palette { draw_palette(p, mut v, c) } else { draw_screen(p, mut v, c) }
+}
+
+priv fn bind(mut v: ui.View<Msg>, key: ui.KeyIn, mods: ui.Mods, means: launcher.Key) {
+    v.key(key, mods, .Key { key: means, mods: launcher.Mods { ctrl: mods.ctrl, opt: mods.opt, cmd: mods.cmd, shift: mods.shift } })
+}
+
+priv fn bind_letters(mut v: ui.View<Msg>, mods: ui.Mods, letters: Vec<u32>) {
+    for c in letters { bind(mut v, .Char(c), mods, .Char(std.text.Char(c))) }
+}
+
+priv fn bind_keys(p: Palette, mut v: ui.View<Msg>) {
+    bind(mut v, .Escape, PLAIN, .Escape)
+    bind(mut v, .Enter, PLAIN, .Enter)
+    bind(mut v, .Enter, CMD, .Enter)
+    bind(mut v, .Down, PLAIN, .Down)
+    bind(mut v, .Up, PLAIN, .Up)
+    bind_letters(mut v, CTRL, ['n', 'j', 'p', 'k', 'u'])
+    bind_letters(mut v, CMD, ['r', 'n', 'e', ','])
+    bind(mut v, .Delete, CMD, .Delete)
+    // Everywhere else these two edit the text of the field.
+    if p.query.value.is_empty() { bind(mut v, .Backspace, CMD, .Backspace) }
+    if p.launcher.item(p.launcher.selected) is .Some(.File { .. } | .Skill { .. }) {
+        for mods in [CMD, CMD_SHIFT] { bind_letters(mut v, mods, ['c']) }
+    }
+}
+
+priv fn draw_palette(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
+    bind_keys(p, mut v)
+    let outer = look.frame_box(mut v, c)
+    v.stack("palette", outer) { mut v =>
+        v.col("main", ui.Box { w: .Fixed(p.list_w()), h: .Fill }) { mut v =>
+            draw_search(p, mut v, c)
+            look.rule(mut v, "under search", c)
+            if p.launcher.len() > 0 { draw_list(p, mut v, c) } else { draw_empty(p, mut v, c) }
+            draw_footer(p, mut v, c)
+        }
+        if p.preview is .Some(preview) { draw_preview(p, mut v, c, preview) }
+        draw_banners(p, mut v, c)
+    }
+}
+
+priv fn draw_search(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
+    v.row("search", ui.Box { h: .Fixed(SEARCH_H - 1.0), align: .Center, pad: ui.Insets { left: 14.0, top: 4.0, right: 8.0, bottom: 0.0 } }) { mut v =>
+        if !p.label.is_empty() {
+            let chip = v.style(ui.Style {
+                font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(c.accent), corners: .Capsule, pad: ui.Insets.xy(10.0, 2.0)
+                bg: .Some(c.tint(c.accent, 0.10)), hover_bg: .Some(c.tint(c.accent, 0.16)), border_w: 1.0, border: .Some(c.tint(c.accent, 0.30))
+            })
+            v.button_box("chip", "${p.label}  ✕", .Hug, .Hug, chip, .CloseChip)
+        }
+        let field = v.style(ui.Style {
+            bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear())
+            color: .Some(if p.query.value.is_empty() { c.dim } else { c.ink }), caret_ink: .Some(c.caret), font: ui.Font.sized(18.0, ui.FACE_REGULAR)
+            pad: ui.Insets.xy(if p.label.is_empty() { 0.0 } else { 8.0 }, 0.0)
+        })
+        // The ring of keyboard focus goes to a text, which draws none: the caret shows enough here.
+        let no_ring = v.style(ui.Style { focus_for: v.scope_id().child("query") })
+        v.text_field("query", p.hint, p.query, ui.FieldSpec { h: .Fixed(30.0), style: field }) { move change => Msg.Edit(move change) }
+        v.text_box("no ring", "", .Fixed(1.0), .Fixed(1.0), no_ring)
+    }
+}
+
+priv fn draw_empty(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
+    let empty = p.launcher.empty()
+    let title = v.style(ui.Style { color: .Some(c.ink), font: ui.Font.aligned(15.0, ui.FACE_MEDIUM, .Center) })
+    let hint = v.style(ui.Style { color: .Some(c.dim), font: ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center) })
+    v.col("empty", ui.Box { h: .Fill, gap: 4.0, pad: ui.Insets.xy(20.0, 46.0) }) { mut v =>
+        v.text_box("title", empty.title, .Fill, .Hug, title)
+        v.text_box("hint", empty.hint, .Fill, .Hug, hint)
+    }
+}
+
+priv fn draw_list(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
+    let height = p.list_h()
+    let at = ui.ListAt { first: p.first, end: p.first + p.shown.len(), anchor: p.first, top: p.first.to_f32() * ROW_H - p.offset, sticky: .None, count: p.launcher.len() }
+    v.col("body", ui.Box { h: .Fill, pad: ui.Insets.all(LIST_GAP) }) { mut v =>
+        v.col("results", ui.Box { h: .Fixed(height) }) { mut v =>
+            v.list("rows", ui.Box { h: .Fixed(height), style: v.style(ui.Style { clip_children: true }) }, at) { mut v =>
+                for i in 0..p.shown.len() { draw_row(p, mut v, c, p.first + i, p.shown[i]) }
+            }
+        }
+        v.on_input { move e => match e.kind {
+            .Wheel { dy, .. } => .Send(Msg.Wheel(dy))
+            .Move => .Send(Msg.Move { x: e.x, y: e.y })
+            .Down { button, .. } => if button == .Right || e.mods.ctrl {
+                .Send(Msg.Menu { x: e.rect.x + e.x, y: e.rect.y + e.y, row_y: e.y })
+            } else {
+                .Send(Msg.Press { x: e.x, y: e.y })
+            }
+            .Up { .. } => .Send(Msg.Release(e.y))
+            _ => .Pass
+        } }
+    }
+}
+
+priv fn draw_row(p: Palette, mut v: ui.View<Msg>, c: look.Colors, at: u64, s: Shown) {
+    let name = look.text_style(mut v, 14.0, ui.FACE_REGULAR, c.ink)
+    let sub = look.text_style(mut v, 12.0, ui.FACE_REGULAR, c.dim)
+    let plain = ui.Style { radius: 8.0, clip_children: true }
+    let selected = if c.shine is .Some(shine) { ui.Style { gradient: .Some(shine.surface), border_w: 1.0, border: .Some(shine.edge), ..plain } } else { ui.Style { bg: .Some(c.active), ..plain } }
+    let back = v.style(if at == p.launcher.selected { selected } else { plain })
+    let spare = (APP_ICON - ICON) / 2.0
+    let pad = ui.Insets { left: ROW_PAD - spare, top: 0.0, right: ROW_PAD, bottom: 0.0 }
+    v.row_ix(at, ui.Box { h: .Fixed(ROW_H), gap: ROW_GAP - spare, align: .Center, pad, style: back }) { mut v =>
+        v.row("icon", ui.Box { w: .Fixed(APP_ICON), h: .Fixed(APP_ICON), align: .Center, justify: .Center }) { mut v => draw_icon(p, mut v, c, s) }
+        v.col("text", ui.Box { gap: 1.0 }) { mut v =>
+            v.text("name", s.row.title, name)
+            if !s.row.subtitle.is_empty() { v.text("sub", s.row.subtitle, sub) }
+        }
+        if !s.row.keyword.is_empty() {
+            let mono = look.text_style(mut v, 11.0, ui.FACE_MONO, c.dim)
+            pill(mut v, "keyword", s.row.keyword, .Hug, ui.Insets.xy(6.0, 1.0), ui.Style { bg: .Some(c.fill_2), radius: 4.0 }, mono)
+        }
+        if !s.kind.is_none() {
+            v.image("kind", ui.Size { w: KIND_ICON, h: KIND_ICON }, s.kind)
+            v.describe(0, s.row.badge)
+        }
+    }
+}
+
+priv fn draw_icon(p: Palette, mut v: ui.View<Msg>, c: look.Colors, s: Shown) {
+    match s.row.icon {
+        .App { path } => v.icon("app", path, ui.Size { w: APP_ICON, h: APP_ICON }, ui.IconSpec { kind: .File, tint: .Native {} })
+        .File { path } => v.icon("file", path, ui.Size { w: FILE_ICON, h: FILE_ICON }, ui.IconSpec { kind: .File, tint: .Native {} })
+        .Picture { path } => {
+            if p.pictures.get_view(path) is .Some(seen) && seen.image is .Some(image) {
+                let scale = ICON / std.num.max(seen.w, seen.h)
+                v.image("picture", ui.Size { w: seen.w * scale, h: seen.h * scale }, image)
+            } else {
+                draw_tile(mut v, .Image, letter_of(s.row.title), 12.0, ui.FACE_MEDIUM, hex(0xe8e8ea))
+            }
+        }
+        .Command { .. } | .Folder => if !s.icon.is_none() { v.image("shape", ui.Size { w: ICON, h: ICON }, s.icon) }
+        .Kind { mark: .Calc } => draw_tile(mut v, .Calc, "=", 18.0, ui.FACE_MONO, hex(0x052a25))
+        .Kind { mark } => {
+            let style = tile_style(mut v, mark)
+            v.row("tile", ui.Box { w: .Fixed(ICON), h: .Fixed(ICON), align: .Center, justify: .Center, style }) { mut v =>
+                if !s.icon.is_none() { v.image("glyph", ui.Size { w: GLYPH, h: GLYPH }, s.icon) }
+            }
+        }
+    }
+}
+
+priv fn tile_style(mut v: ui.View<Msg>, mark: launcher.Mark) -> ui.StyleId {
+    let (_, from, to) = tile(mark)
+    v.style(ui.Style { radius: 6.0, gradient: .Some(ui.Gradient { from: hex(from), to: hex(to), vertical: true }) })
+}
+
+priv fn draw_tile(mut v: ui.View<Msg>, mark: launcher.Mark, text: str, size: f32, face: u8, ink: ui.Color) {
+    let style = tile_style(mut v, mark)
+    let letter = v.style(ui.Style { font: ui.Font.aligned(size, face, .Center), color: .Some(ink) })
+    v.row("tile", ui.Box { w: .Fixed(ICON), h: .Fixed(ICON), align: .Center, style }) { mut v => v.text_box("letter", text, .Fill, .Hug, letter) }
+}
+
+priv fn letter_of(name: str) -> str {
+    for c in name.chars() { return std.text.upper(name[0..std.text.decode_char(name, 0).len]) }
+    ""
+}
+
+priv fn draw_footer(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
+    look.rule(mut v, "over footer", c)
+    // In a narrow footer the hints fit only when they stand closer together.
+    let gap = if p.preview.is_some() || p.size().w < 700.0 { 9.0 } else { 16.0 }
+    v.row("footer", ui.Box { h: .Fixed(look.FOOTER_H - 1.0), gap, align: .Center, pad: ui.Insets.xy(ROW_PAD, 0.0) }) { mut v =>
+        let room = p.list_w() - 2.0 * ROW_PAD
+        for hint in p.footer.right { room -= gap + hint_w(mut v, hint) }
+        for hint in p.footer.left {
+            room -= gap + hint_w(mut v, hint)
+            // What has no room stays away, the last hint first.
+            if room < 0.0 { break }
+            draw_hint(mut v, c, hint)
+        }
+        v.spacer("space", .Fill, .Fixed(1.0))
+        for hint in p.footer.right { draw_hint(mut v, c, hint) }
+    }
+}
+
+const HINT_FONT: ui.Font = ui.Font.sized(11.0, ui.FACE_REGULAR)
+
+// Text wraps when its row runs out of room, so each hint gets the width of its one line.
+priv fn hint_w(mut v: ui.View<Msg>, hint: launcher.Hint) -> f32 { v.measure_text(hint.keys, HINT_FONT).ceil() + 12.0 + 4.0 + v.measure_text(hint.label, HINT_FONT).ceil() }
+
+priv fn draw_hint(mut v: ui.View<Msg>, c: look.Colors, hint: launcher.Hint) {
+    let ink = look.text_style(mut v, 11.0, ui.FACE_REGULAR, c.dim)
+    v.row(hint.label, ui.Box { w: .Fixed(hint_w(mut v, hint)), gap: 4.0, align: .Center }) { mut v =>
+        look.key_cap(mut v, "keys", hint.keys, c.dim, c.fill_3)
+        v.text_box("what", hint.label, .Hug, .Hug, ink)
+    }
+}
+
+priv fn draw_preview(p: Palette, mut v: ui.View<Msg>, c: look.Colors, preview: launcher.Preview) {
+    let name = look.text_style(mut v, 13.0, ui.FACE_REGULAR, c.ink)
+    let sub = look.text_style(mut v, 11.0, ui.FACE_REGULAR, c.dim)
+    let faint = v.style(ui.Style { color: .Some(c.faint), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Center) })
+    v.row("beside", ui.Box { h: .Fill, pad: ui.Insets { left: p.list_w(), top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(c.line) }) })
+        v.col("preview", ui.Box { h: .Fill, gap: 10.0, pad: ui.Insets.all(PREVIEW_PAD) }) { mut v =>
+            match preview {
+                .Nothing => v.text_box("nothing", "No selection", .Fill, .Hug, faint)
+                .Screenshot { path, name: title, parent, facts } => {
+                    draw_large(p, mut v, c, path, title)
+                    v.col("facts", ui.Box { gap: 2.0 }) { mut v =>
+                        v.text("name", title, name)
+                        v.text("parent", parent, sub)
+                        v.text("size", facts, sub)
+                    }
+                }
+                .Skill { path, name: title, source, description } => {
+                    v.col("facts", ui.Box { gap: 4.0 }) { mut v =>
+                        v.text("name", title, name)
+                        v.text("source", source, sub)
+                        if !description.is_empty() { v.text("description", description, look.text_style(mut v, 12.0, ui.FACE_REGULAR, c.ink)) }
+                    }
+                    let page = v.style(ui.Style { bg: .Some(c.fill_1), radius: 8.0, border_w: 1.0, border: .Some(c.line), clip_children: true })
+                    v.scroll("page", ui.Box { h: .Fill, style: page, pad: ui.Insets.xy(12.0, 10.0) }) { mut v =>
+                        match p.body {
+                            .Some(b) if b.0 == path && !b.1.is_empty() => v.text("body", b.1, look.text_style(mut v, 11.5, ui.FACE_MONO, c.ink))
+                            .Some(b) if b.0 == path => v.text_box("none", "(empty body)", .Fill, .Hug, faint)
+                            _ => v.text_box("none", "Loading…", .Fill, .Hug, faint)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_large(p: Palette, mut v: ui.View<Msg>, c: look.Colors, path: str, name: str) {
+    let back = v.style(ui.Style { bg: .Some(c.fill_2), radius: 8.0, clip_children: true })
+    v.row("picture", ui.Box { h: .Fill, align: .Center, justify: .Center, style: back }) { mut v =>
+        if p.large is .Some(large) && large.0 == path && large.1.image is .Some(image) {
+            let room = ui.Size { w: PREVIEW_W - 1.0 - 2.0 * PREVIEW_PAD, h: p.size().h - 2.0 * look.BORDER - 2.0 * PREVIEW_PAD - 64.0 }
+            let scale = std.num.min(std.num.min(room.w / large.1.w, room.h / large.1.h), 1.0)
+            v.image("large", ui.Size { w: large.1.w * scale, h: large.1.h * scale }, image)
+        } else {
+            let letter = v.style(ui.Style { color: .Some(c.dim), font: ui.Font.aligned(36.0, ui.FACE_LIGHT, .Center) })
+            v.text_box("letter", letter_of(name), .Fill, .Hug, letter)
+        }
+    }
+}
+
+priv fn draw_banners(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
+    let l = p.launcher
+    if !l.message.is_empty() {
+        let back = ui.Style { bg: .Some(c.back), corners: .Capsule, border_w: 1.0, border: .Some(c.tint(c.good, 0.30)), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.2 }
+        let ink = look.text_style(mut v, 13.0, ui.FACE_REGULAR, c.good)
+        v.col("message", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 48.0 } }) { mut v =>
+            pill(mut v, "pill", "✓ ${l.message}", .Hug, ui.Insets.xy(18.0, 10.0), back, ink)
+        }
+    }
+    if l.pending_delete.is_some() {
+        let back = ui.Style {
+            bg: .Some(c.tint(c.danger, 0.10)), radius: 8.0, border_w: 1.0, border: .Some(c.tint(c.danger, 0.45)), shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.15
+        }
+        let ink = v.style(ui.Style { font: ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center), color: .Some(c.danger_ink) })
+        v.col("delete", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 42.0 } }) { mut v =>
+            pill(mut v, "pill", l.delete_question(), .Fill, ui.Insets.xy(14.0, 10.0), back, ink)
+        }
+    }
+    if !l.error.is_empty() { look.banner(mut v, "error", l.error, c, Msg.CloseError) }
+    if l.menu.is_some() {
+        let back = v.style(ui.Style { bg: .Some(c.back), radius: 8.0, border_w: 1.0, border: .Some(c.line), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.15 })
+        let item = v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(c.ink), bg: .Some(ui.Color.clear()), hover_bg: .Some(c.active), radius: 5.0, pad: ui.Insets.xy(12.0, 6.0) })
+        v.col("menu", ui.Box { pad: ui.Insets { left: p.menu_x, top: p.menu_y, right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.col("items", ui.Box { w: .Hug, pad: ui.Insets.all(4.0), style: back }) { mut v => v.button_box("copy", "Copy Path", .Hug, .Hug, item, .MenuCopy) }
+        }
+    }
+}
+
+priv fn draw_screen(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
+    v.stack("over", ui.Box { h: .Fill }) { mut v =>
+        if p.launcher.view is .Placeholder { name } { draw_question(p, mut v, c, name) }
+        if p.launcher.view is .Preferences {
+            bind_scroll(p, mut v)
+            if p.preferences is .Some(f) {
+                v.scope("preferences", { move m => Msg.Preferences(move m) }) { mut v => preferences.draw(f, mut v) }
+            } else {
+                look.screen(mut v, "screen", "Preferences", c, Msg.Back) { mut v => look.note(mut v, "refusal", p.refusal, c) }
+            }
+        }
+        if p.form is .Some(f) { v.scope("item", { move m => Msg.Form(move m) }) { mut v => forms.draw(f, mut v) } }
+        if p.reports.page() is .Some(page) {
+            bind_scroll(p, mut v)
+            v.scope("report", { move m => Msg.Report(move m) }) { mut v => reports.draw(page, mut v, c) }
+        }
+        let is_said = p.launcher.view is .Preferences && p.preferences.is_none() && p.launcher.error == p.refusal
+        if !p.launcher.error.is_empty() && !is_said { look.banner(mut v, "trouble", p.launcher.error, c, Msg.CloseError) }
+    }
+}
+
+/// Tab goes past what is scrolled out of sight, so these keys bring it into view.
+priv fn bind_scroll(p: Palette, mut v: ui.View<Msg>) {
+    let page = p.size().h * 0.8
+    v.key(.Down, PLAIN, .Scroll(ARROW_STEP))
+    v.key(.Up, PLAIN, .Scroll(-ARROW_STEP))
+    v.key(.PageDown, PLAIN, .Scroll(page))
+    v.key(.PageUp, PLAIN, .Scroll(-page))
+}
+
+priv fn draw_question(p: Palette, mut v: ui.View<Msg>, c: look.Colors, name: str) {
+    v.key(.Enter, PLAIN, .Give)
+    look.screen(mut v, "ask", "$name?", c, Msg.Key { key: .Escape, mods: launcher.Mods {} }) { mut v =>
+        look.field(mut v, "answer", name, p.answer, c) { move change => Msg.Answer(move change) }
+    }
+}

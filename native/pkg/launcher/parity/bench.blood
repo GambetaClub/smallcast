@@ -1,0 +1,99 @@
+namespace launcher.parity
+
+priv const WORDS: [str; 16] = [
+    "terminal", "browser", "calendar", "notes", "music", "photo", "editor", "mail", "maps", "clock", "server", "client", "release", "invoice", "report", "budget",
+]
+priv const ENTRIES: u64 = 400
+priv const ROUNDS: u64 = 400
+priv const TYPED: [str; 5] = ["release notes", "calendr", "weathre report", "music", "12*(3+4)"]
+priv const SHOWN: u64 = 9
+priv const NOW: u64 = 1_798_500_000_000
+
+priv struct Words { seed: u64 }
+
+fn Words.phrase(mut w: Words, n: u64) -> str {
+    let s = ""
+    for i in 0..n {
+        w.seed = w.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+        if i > 0 { s.push(" ") }
+        s.push(WORDS[(w.seed >> 33) % WORDS.len()])
+    }
+    s
+}
+
+priv fn sample() -> launcher.Input {
+    let w = Words { seed: 1 }
+    let snippets: Vec<store.Snippet> = []
+    let quicklinks: Vec<store.Quicklink> = []
+    let apps: Vec<launcher.App> = []
+    for i in launcher.commands().len()..ENTRIES {
+        let name = "${w.phrase(1 + i % 3)} $i"
+        match i % 4 {
+            0 => snippets.push(store.Snippet {
+                id: "$i", name, keyword: .Some("k$i"), text: w.phrase(12), created_at: "", updated_at: "", deleted: false, rev: 1, sensitive: false, extra: [],
+            }),
+            1 => quicklinks.push(store.Quicklink {
+                id: "$i", name, keyword: .None, url: "https://${w.phrase(1)}.example.com", open_in: .DefaultBrowser, created_at: "", updated_at: "", deleted: false, rev: 1, extra: [],
+            }),
+            _ => apps.push(launcher.App { path: "/Applications/$name.app", name }),
+        }
+    }
+    .Lists { number: 1, snippets, quicklinks, apps, settings: launcher.Settings {} }
+}
+
+priv struct Sample { label: str, times: Vec<u64> = [], allocations: u64 = 0 }
+
+fn Sample.print(mut s: Sample) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    s.times.sort()
+    let at = [(s.times.len() - 1) * p / 100 for p in [50u64, 95, 99]]
+    let each = s.allocations * 100 / s.times.len()
+    std.sys.Stdio.write_out("${s.label}: ${s.times.len()} times, p50 ${s.times[at[0]]} ns, p95 ${s.times[at[1]]} ns, p99 ${s.times[at[2]]} ns, allocations each ${each / 100}.${each / 10 % 10}${each % 10}\n")?
+}
+
+fn Sample.time(mut s: Sample, mut l: launcher.Launcher, move input: launcher.Input, mut out: Vec<launcher.Request>) needs { rank.Libm } {
+    out.clear()
+    let before = std.perf.heap_allocs()
+    let start = std.perf.now_ns()
+    l.step(move input, NOW, mut out)
+    let took = std.perf.now_ns() - start
+    s.allocations += std.perf.heap_allocs() - before
+    s.times.push(took)
+}
+
+fn Sample.type_all(mut s: Sample, mut l: launcher.Launcher, mut out: Vec<launcher.Request>) needs { rank.Libm } {
+    for text in TYPED {
+        for end in 1..=text.len() { s.time(mut l, .Query(text[0..end].clone()), mut out) }
+    }
+}
+
+fn measure() needs { std.sys.Stdio, rank.Libm } fails { std.sys.IoError } {
+    let out: Vec<launcher.Request> = Vec.with_capacity(16)
+    let l = launcher.Launcher.new("session", rank.Recents {}, NOW, mut out)
+    l.step(sample(), NOW, mut out)
+    l.step(.Opened { session: "session", clipboard: false }, NOW, mut out)
+    let letters = Sample { label: "a letter, with the request to search files" }
+    let filtered = Sample { label: "a letter in a filter, which requests nothing" }
+    let arrows = Sample { label: "an arrow" }
+    let rows = Sample { label: "the text of $SHOWN rows" }
+    letters.type_all(mut l, mut out)
+    letters = Sample { label: letters.label }
+    for _ in 0..ROUNDS {
+        letters.type_all(mut l, mut out)
+        l.step(.Query(""), NOW, mut out)
+        for i in 0..64u64 { arrows.time(mut l, .Key { key: if i % 32 < 16 { .Down } else { .Up }, mods: launcher.Mods {} }, mut out) }
+        let before = std.perf.heap_allocs()
+        let start = std.perf.now_ns()
+        for row in 0..SHOWN { let _ = l.row(row, NOW) }
+        let took = std.perf.now_ns() - start
+        rows.allocations += std.perf.heap_allocs() - before
+        rows.times.push(took)
+        l.step(.Query("Search Snippets"), NOW, mut out)
+        l.step(.Clicked(0), NOW, mut out)
+        filtered.type_all(mut l, mut out)
+        l.step(.ChipClosed, NOW, mut out)
+    }
+    letters.print()?
+    filtered.print()?
+    arrows.print()?
+    rows.print()?
+}

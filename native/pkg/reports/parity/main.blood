@@ -1,0 +1,272 @@
+namespace reports.parity
+
+pub fn main() needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, std.NotFound } {
+    let sessions = std.json.Value.parse(std.sys.Fs.read_text(std.os.args()[0])?)?
+    for i in 0..sessions.len() { std.sys.Stdio.write_out("${play(sessions.at(i)?)?.encode()}\n")? }
+}
+
+priv struct Answer { at: u64, call: str, reply: std.json.Value }
+
+priv struct App {
+    reports: reports.Reports
+    session: std.json.Value
+    now: u64 = 0
+    asked: Vec<reports.Request> = []
+    due: Vec<Answer> = []
+    calls: Vec<std.json.Value> = []
+}
+
+priv struct Window { scene: ui.Scene<reports.Msg>, shell: ui.FakeShell = ui.FakeShell {}, colors: look.Colors = look.colors(.Dark) }
+
+priv fn play(session: std.json.Value) -> std.json.Value needs { std.sys.Clock } fails { std.NotFound } {
+    let app = App { reports: reports.Reports.new(text(session, "log_path")), session: session.clone() }
+    let window = Window { scene: ui.Scene.open<reports.Msg>(1024, look.WIDTH, look.HEIGHT) }
+    window.scene.prefer(.Instant)
+    let shots: Vec<std.json.Value> = []
+    let events = session.get("events")?
+    for i in 0..events.len() {
+        let event = events.at(i)?
+        let at = count(event, "at") ?? 0
+        app.run_until(at)?
+        app.now = at
+        window.show(app)
+        let does = text(event, "do")
+        if does == "shot" { shots.push(shot(app.reports, window)) } else { app.perform(does, text(event, "what"), mut window)? }
+    }
+    object([("calls", list(app.calls)), ("shots", list(shots))])
+}
+
+priv fn draw(app: App, mut v: ui.View<reports.Msg>, c: look.Colors) {
+    if app.reports.page() is .Some(page) { reports.draw(page, mut v, c) }
+}
+
+priv fn Window.show(mut w: Window, app: App) {
+    w.scene.invalidate()
+    let c = w.colors
+    let _ = w.scene.step_with(app, mut w.shell, ui.OutlineText {}) { a, mut v => draw(a, mut v, c) }
+}
+
+priv fn Window.input(mut w: Window, mut app: App, ev: ui.Input) fails { std.NotFound } {
+    let c = w.colors
+    w.scene.input_with(mut app, ev, { a, mut v => draw(a, mut v, c) }, { mut a, move msg, move cmds =>
+        a.asked.append_move(move a.reports.update(move msg))
+        cmds
+    })
+    app.answer_requests()?
+    w.show(app)
+}
+
+priv fn Window.press(mut w: Window, mut app: App, label: str) fails { std.NotFound } {
+    for i in 0..w.scene.slab.v.decl.len() {
+        if w.scene.slab.v.decl.msg[i].is_some() && drawn_text(w, i) == label {
+            let id = w.scene.slab.v.decl.id[i]
+            let at = w.scene.slab.shown.presented[i]
+            w.input(mut app, ui.Input.Wheel { x: look.WIDTH / 2.0, y: look.HEIGHT / 2.0, dy: at.y - look.HEIGHT / 2.0 })?
+            w.input(mut app, ui.Input.Activate(id))?
+            return
+        }
+    }
+}
+
+priv fn drawn_text(w: Window, i: u64) -> str {
+    let d = w.scene.slab.v.decl
+    let at = d.text_at[i].to_u64()
+    std.text.from_utf8_slice(d.bytes.view_of()[at..at + d.text_len[i].to_u64()]) ?? ""
+}
+
+priv fn App.run_until(mut app: App, at: u64) needs { std.sys.Clock } fails { std.NotFound } {
+    loop {
+        let next = at
+        let answer: Option<u64> = .None
+        for i in 0..app.due.len() {
+            if app.due[i].at < next {
+                next = app.due[i].at
+                answer = .Some(i)
+            }
+        }
+        let .Some(i) = answer else { return }
+        let a = app.due.remove(i)?
+        app.now = next
+        app.send(reply_message(a.call, a.reply)?)?
+    }
+}
+
+priv fn App.perform(mut app: App, does: str, what: str, mut window: Window) fails { std.NotFound } {
+    if does == "open" {
+        app.send(.Open(if what == "help" { .Help } else { .Analytics }))?
+    } else if does == "close" { window.input(mut app, ui.Input.Key { key: .Escape })? } else { window.press(mut app, what)? }
+    if does == "clear" && app.reports.page() is .Some(p) && p.body is .Analytics { page: a } && a.question is .Some(q) {
+        app.record("confirm", q.text)
+        window.press(mut app, text(app.session, "confirm"))?
+    }
+}
+
+priv fn App.send(mut app: App, move msg: reports.Msg) fails { std.NotFound } {
+    app.asked.append_move(move app.reports.update(move msg))
+    app.answer_requests()?
+}
+
+priv fn App.answer_requests(mut app: App) fails { std.NotFound } {
+    for request in std.mem.take(mut app.asked) {
+        match request {
+            .LoadAnalytics => app.ask("analytics_summary")?
+            .ClearAnalytics => app.ask("analytics_clear")?
+            .ShowError { why } => app.record("error", why)
+            .Close => app.record("close", "")
+        }
+    }
+}
+
+priv fn App.record(mut app: App, call: str, what: str) {
+    app.calls.push(list([std.json.Value.from_u64(app.now), string(call), string(what)]))
+}
+
+priv fn App.ask(mut app: App, call: str) fails { std.NotFound } {
+    app.record(call, "")
+    let replies = app.session.get("replies")?.get(call)?
+    let reply = replies.at(app.now % replies.len())?
+    app.due.push(Answer { at: app.now + (count(reply, "delay") ?? 0), call: call.clone(), reply })
+}
+
+priv fn reply_message(call: str, reply: std.json.Value) -> reports.Msg needs { std.sys.Clock } fails { std.NotFound } {
+    if reply.get_view("error") is .Some(e) {
+        let why = e.as_str() ?? ""
+        return if call == "analytics_summary" { .AnalyticsFailed(why) } else { .ClearFailed(why) }
+    }
+    if call == "analytics_clear" { return .Cleared }
+    let v = reply.get("ok")?
+    .AnalyticsLoaded(reports.Usage.new(summary(v)))
+}
+
+priv fn summary(v: std.json.Value) -> store.Summary {
+    store.Summary {
+        total_events: count(v, "total_events") ?? 0, opens: count(v, "opens") ?? 0, executes: count(v, "executes") ?? 0,
+        no_results: count(v, "no_results") ?? 0, success_rate: decimal(v, "success_rate"),
+        top_queries: tallies(v, "top_queries", "q"),
+        top_items: [store.ItemTally { name: text(t, "name"), kind: text(t, "kind"), count: count(t, "count") ?? 0 } for t in elements(v, "top_items")],
+        kind_breakdown: tallies(v, "kind_breakdown", "kind"), daily_opens: tallies(v, "daily_opens", "day"),
+        avg_dwell_ms: count(v, "avg_dwell_ms"), first_event_ts: count(v, "first_event_ts"), last_event_ts: count(v, "last_event_ts"),
+    }
+}
+
+priv fn tallies(v: std.json.Value, key: str, name: str) -> Vec<store.Tally> {
+    [store.Tally { name: text(t, name), count: count(t, "count") ?? 0 } for t in elements(v, key)]
+}
+
+priv struct Shot { texts: Vec<std.json.Value> = [], marks: Vec<std.json.Value> = [] }
+
+priv fn shot(r: reports.Reports, w: Window) -> std.json.Value {
+    let .Some(page) = r.page() else { return .Null }
+    let s = Shot {}
+    s.texts([page.title, page.hint])
+    match move page.body {
+        .Help { groups, footer } => {
+            for g in move groups {
+                s.texts([g.title, g.blurb])
+                for f in move g.features {
+                    s.text(f.name)
+                    for k in f.shortcut { match k { .Key { label } => s.text(label), .Text { text } => s.text(text) } }
+                    s.texts([f.command, f.description])
+                }
+            }
+            s.text(footer)
+        }
+        .Notice { text, path, rest, buttons } => {
+            s.texts([text, path, rest])
+            for b in buttons { s.text(b.label) }
+        }
+        .Analytics { page: p } => {
+            for t in move p.tiles { s.texts([t.label, t.value]) }
+            if p.opens is .Some(o) {
+                s.text(o.title)
+                for b in o.bars { s.mark(b.percent, b.label) }
+            }
+            for l in move p.lists {
+                s.text(l.title)
+                for row in move l.rows {
+                    s.texts([row.name, row.kind, row.count])
+                    s.mark(row.percent, "")
+                }
+            }
+            for f in move p.facts { s.texts([f.label, f.value]) }
+            for b in p.buttons { s.text(b.label) }
+            s.text(p.footer)
+        }
+    }
+    object([("texts", list(s.texts)), ("marks", list(s.marks)), ("drawn", drawn(w))])
+}
+
+priv fn drawn(w: Window) -> std.json.Value {
+    let d = w.scene.slab.v.decl
+    let texts: Vec<std.json.Value> = []
+    let marks: Vec<std.json.Value> = []
+    for i in 0..d.len() {
+        if d.text_len[i] > 0 && d.style_of(i).font.size_pt > 0.0 { texts.push(string(drawn_text(w, i))) }
+        let parent = d.parent[i]
+        if parent == ui.NO_NODE { continue }
+        let size = w.scene.slab.laid.target[i]
+        let around = w.scene.slab.laid.target[parent.to_u64()]
+        if d.id[i] == d.id[parent.to_u64()].child("fill") {
+            marks.push(list([std.json.Value.from_f64((size.w / around.w * 100.0).to_f64()), string(tone(d.style_of(i).bg, w.colors))]))
+        }
+        if d.style_of(i).radii.is_some() { marks.push(list([std.json.Value.from_f64((size.h / around.h * 100.0).to_f64()), string("spark")])) }
+    }
+    let faults: Vec<std.json.Value> = []
+    for f in ui.lint_layout(w.scene, ui.LayoutLintConfig {}) {
+        let node = f.node.to_u64()
+        // Long names end in an ellipsis.
+        if f.rule == .ContentOverflow && d.id[node] == d.id[d.parent[node].to_u64()].child("name") { continue }
+        faults.push(string("${f.rule}: ${f.detail} ${drawn_text(w, node)}"))
+    }
+    let last = w.scene.slab.shown.presented[d.len() - 1]
+    if last.y + last.h < 50.0 { faults.push(string("scrolled out of the window")) }
+    object([("texts", list(texts)), ("marks", list(marks)), ("faults", list(faults))])
+}
+
+priv fn tone(bg: Option<ui.Color>, c: look.Colors) -> str {
+    if bg == .Some(c.accent) { "accent" } else { "" }
+}
+
+priv fn Shot.text(mut s: Shot, t: str) { if !t.is_empty() { s.texts.push(string(t)) } }
+
+priv fn Shot.texts(mut s: Shot, all: Vec<str>) { for t in all { s.text(t) } }
+
+priv fn Shot.mark(mut s: Shot, percent: f64, label: str) { s.marks.push(list([std.json.Value.from_f64(percent), string(label)])) }
+
+priv fn object(members: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let o = std.json.object()
+    for m in members { o.push(m.0, m.1) }
+    o.finish()
+}
+
+priv fn list(items: Vec<std.json.Value>) -> std.json.Value {
+    let own = items.clone()
+    .List { items: own.items }
+}
+
+priv fn string(s: str) -> std.json.Value { .Str { value: s.clone() } }
+
+priv fn elements(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    let .Some(all) = v.get_view(key) else { return [] }
+    let out: Vec<std.json.Value> = []
+    for i in 0..all.len() { if all.at_view(i) is .Some(x) { out.push(x.to_owned()) } }
+    out
+}
+
+priv fn maybe(v: std.json.Value, key: str) -> Option<str> {
+    let .Some(x) = v.get_view(key) else { return .None }
+    x.as_str()
+}
+
+priv fn text(v: std.json.Value, key: str) -> str { maybe(v, key) ?? "" }
+
+priv fn count(v: std.json.Value, key: str) -> Option<u64> {
+    let .Some(x) = v.get_view(key) else { return .None }
+    x.as_u64()
+}
+
+priv fn decimal(v: std.json.Value, key: str) -> Option<f64> {
+    let .Some(x) = v.get_view(key) else { return .None }
+    x.as_f64()
+}

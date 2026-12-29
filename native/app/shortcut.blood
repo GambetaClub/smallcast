@@ -1,0 +1,9 @@
+namespace smallcast
+
+pub const OPEN_SHORTCUT: u32 = 1
+pub const CLIPBOARD_SHORTCUT: u32 = 2
+
+/// False when another app holds it.
+pub fn take_shortcut(mut window: ui.Window, number: u32, s: shortcuts.Shortcut) -> bool needs { ui.WindowHost } {
+    window.register_hotkey(number, s.key, ui.Mods { cmd: s.cmd, shift: s.shift, ctrl: s.ctrl, opt: s.opt })
+}

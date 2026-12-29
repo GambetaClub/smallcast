@@ -1,0 +1,255 @@
+namespace forms
+
+@derive(Copy, Eq)
+pub enum Kind { Snippet, Quicklink }
+
+@derive(Copy, Eq)
+pub enum Stop { Kind, Name, Peek, Text, Sensitive, Url, OpenIn, Keyword }
+
+pub enum Request {
+    SaveSnippet { new: store.NewSnippet }
+    SaveQuicklink { new: store.NewQuicklink }
+    ChangeSnippet { id: str, change: store.SnippetChange }
+    ChangeQuicklink { id: str, change: store.QuicklinkChange }
+    DeleteSnippet { id: str }
+    DeleteQuicklink { id: str }
+    Cancel
+    /// The app answers with `Msg.Prefill` when the clipboard holds text.
+    ReadPrefill
+    /// The app answers with `Msg.Paste` when the clipboard holds text.
+    ReadPaste
+    Copy { text: str }
+}
+
+/// After a save or delete the app closes the form, or sends `SaveFailed` or `DeleteFailed`.
+pub enum Msg {
+    Open
+    Name { change: ui.FieldChange }
+    Url { change: ui.FieldChange }
+    Keyword { change: ui.FieldChange }
+    Text { change: look.AreaChange }
+    Show { kind: Kind }
+    Peek
+    Sensitive
+    OpenIn { choice: u64 }
+    At { stop: Stop }
+    Go { stop: Stop }
+    Tab { back: bool }
+    Save
+    Delete
+    Escape
+    Disarm { number: u64 }
+    Forget { number: u64 }
+    Prefill { text: str }
+    Paste { text: str }
+    SaveFailed { why: str }
+    DeleteFailed { why: str }
+}
+
+pub struct Editing { pub id: str, pub name: str }
+
+const CONFIRM_SECONDS: i64 = 4
+const ERROR_SECONDS: i64 = 6
+pub const BROWSERS: [store.OpenIn; 3] = [store.OpenIn.DefaultBrowser, store.OpenIn.Chrome, store.OpenIn.Safari]
+pub const BROWSER_NAMES: [str; 3] = ["Default browser", "Google Chrome", "Safari"]
+
+pub struct Form {
+    /// The `ui.View.scope` the app draws the form in.
+    pub within: ui.Id = ui.Id.root(),
+    pub shade: look.Shade = look.Shade.Dark,
+    pub width: f32 = look.WIDTH,
+    pub editing: Option<Editing> = .None,
+    pub kind: Kind,
+    pub name: ui.TextField = ui.TextField {},
+    pub text: look.Area,
+    pub sensitive: bool = false,
+    pub peeking: bool = true,
+    pub url: ui.TextField = ui.TextField {},
+    pub open_in: store.OpenIn = .DefaultBrowser,
+    pub keyword: ui.TextField = ui.TextField {},
+    pub stop: Stop = .Name,
+    pub saving: bool = false,
+    pub confirming: bool = false,
+    pub error: str = "",
+    pub requests: Vec<Request> = [],
+    confirm_number: u64 = 0,
+    error_number: u64 = 0,
+}
+
+priv fn filled(text: str) -> ui.TextField {
+    let f = ui.TextField {}
+    f.set(text)
+    f
+}
+
+pub fn Form.create(kind: Kind) -> Form { Form { kind, text: look.Area.new("") } }
+
+pub fn Form.edit_snippet(s: store.Snippet) -> Form {
+    Form {
+        editing: .Some(Editing { id: s.id.clone(), name: s.name.clone() }), kind: .Snippet, name: filled(s.name),
+        text: look.Area.new(s.text.clone()), sensitive: s.sensitive, peeking: !s.sensitive, keyword: filled(s.keyword ?? ""),
+    }
+}
+
+pub fn Form.edit_quicklink(q: store.Quicklink) -> Form {
+    Form {
+        editing: .Some(Editing { id: q.id.clone(), name: q.name.clone() }), kind: .Quicklink, name: filled(q.name),
+        text: look.Area.new(""), url: filled(q.url), open_in: q.open_in, keyword: filled(q.keyword ?? ""),
+    }
+}
+
+pub fn Form.masked(f: Form) -> bool { f.sensitive && !f.peeking }
+
+pub fn Form.browser(f: Form) -> u64 {
+    for i in 0..BROWSERS.len() { if BROWSERS[i] == f.open_in { return i } }
+    0
+}
+
+pub fn Form.id_of(f: Form, stop: Stop) -> ui.Id {
+    let body = f.within.child("form").child("page").child("body")
+    match stop {
+        .Kind => f.within.child("form").child("page").child("header").child("kind").child(if f.kind is .Snippet { "Snippet" } else { "Quicklink" })
+        .Name => body.child("name").child("field")
+        .Peek => body.child("text").child("label").child("peek")
+        .Text => body.child("text").child("field")
+        .Sensitive => body.child("sensitive").child("switch")
+        .Url => body.child("url").child("field")
+        .OpenIn => body.child("open in").child("choice").child(BROWSER_NAMES[f.browser()])
+        .Keyword => body.child("keyword").child("field")
+    }
+}
+
+priv fn Form.after(f: Form, back: bool) -> Stop {
+    let middle: (Stop, Stop) = if f.kind is .Snippet { (.Text, .Sensitive) } else { (.Url, .OpenIn) }
+    let stops: [Stop; 4] = [.Name, middle.0, middle.1, .Keyword]
+    if f.stop is .Kind { return if back { .Keyword } else { .Name } }
+    if f.stop is .Peek { return if back { .Name } else { .Text } }
+    for i in 0..stops.len() {
+        if stops[i] == f.stop { return stops[(i + if back { 3 } else { 1 }) % 4] }
+    }
+    .Name
+}
+
+priv fn Form.go(mut f: Form, stop: Stop, mut cmds: ui.Cmds<Msg>) {
+    f.stop = stop
+    cmds.focus(f.id_of(stop))
+}
+
+priv fn looks_like_url(text: str) -> bool {
+    let low = std.text.ascii_lower_str(text)
+    low.starts_with("http://") || low.starts_with("https://") || low.starts_with("www.")
+}
+
+priv fn Form.fail_with(mut f: Form, move why: str, mut cmds: ui.Cmds<Msg>) {
+    f.error = move why
+    f.error_number += 1
+    cmds.after(std.time.seconds(ERROR_SECONDS), .Forget { number: f.error_number })
+}
+
+priv fn Form.missing(f: Form) -> str {
+    if rank.trim(f.name.value).is_empty() { return "Name is required" }
+    match f.kind {
+        .Snippet => if rank.trim(f.text.text()).is_empty() { "Text is required for snippets" } else { "" }
+        .Quicklink => if rank.trim(f.url.value).is_empty() { "URL is required for quicklinks" } else { "" }
+    }
+}
+
+priv fn Form.save(mut f: Form, mut cmds: ui.Cmds<Msg>) {
+    if f.saving { return }
+    let missing = f.missing()
+    if !missing.is_empty() {
+        f.fail_with(move missing, mut cmds)
+        return
+    }
+    f.saving = true
+    let name = f.name.value.clone()
+    let keyword = rank.trim(f.keyword.value).to_owned()
+    let kept: Option<str> = if keyword.is_empty() { .None } else { .Some(keyword.clone()) }
+    let request: Request = match (f.kind, f.editing) {
+        (.Snippet, .None) => .SaveSnippet { new: store.NewSnippet { name, text: f.text.text(), keyword: kept, sensitive: f.sensitive } }
+        (.Quicklink, .None) => .SaveQuicklink { new: store.NewQuicklink { name, url: f.url.value.clone(), keyword: kept, open_in: f.open_in } }
+        (.Snippet, .Some(e)) => .ChangeSnippet { id: e.id.clone(), change: store.SnippetChange { name: .Some(name), text: .Some(f.text.text()), keyword: .Some(keyword), sensitive: .Some(f.sensitive) } }
+        (.Quicklink, .Some(e)) => .ChangeQuicklink { id: e.id.clone(), change: store.QuicklinkChange { name: .Some(name), url: .Some(f.url.value.clone()), keyword: .Some(keyword), open_in: .Some(f.open_in) } }
+    }
+    f.requests.push(move request)
+}
+
+priv fn Form.delete(mut f: Form, mut cmds: ui.Cmds<Msg>) {
+    let .Some(e) = f.editing else { return }
+    let id = e.id.clone()
+    f.confirm_number += 1
+    f.confirming = !f.confirming
+    if f.confirming {
+        cmds.after(std.time.seconds(CONFIRM_SECONDS), .Disarm { number: f.confirm_number })
+    } else {
+        f.requests.push(if f.kind is .Snippet { .DeleteSnippet { id } } else { .DeleteQuicklink { id } })
+    }
+}
+
+priv fn Form.prefill(mut f: Form, text: str) {
+    if f.kind is .Snippet {
+        if f.text.text().is_empty() { f.text = look.Area.new(text.clone()) }
+    } else if f.url.value.is_empty() && looks_like_url(text) {
+        f.url.set(text.replace("\r", "").replace("\n", ""))
+    }
+}
+
+pub fn update(mut f: Form, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Open => {
+            f.go(.Name, mut cmds)
+            if f.editing is .None { f.requests.push(.ReadPrefill) }
+        }
+        .Name { change } => { let _ = f.name.apply_change(change) }
+        .Url { change } => { let _ = f.url.apply_change(change) }
+        .Keyword { change } => { let _ = f.keyword.apply_change(change) }
+        .Text { change } => {
+            if change.edit is .Focus { f.stop = .Text }
+            match f.text.apply(move change) {
+                .None => ()
+                .Copy { text } => f.requests.push(.Copy { text })
+                .Paste => f.requests.push(.ReadPaste)
+            }
+        }
+        .Show { kind } => {
+            f.stop = .Kind
+            if kind != f.kind {
+                f.kind = kind
+                f.requests.push(.ReadPrefill)
+            }
+        }
+        .Peek => {
+            f.stop = .Peek
+            f.peeking = !f.peeking
+        }
+        .Sensitive => {
+            f.stop = .Sensitive
+            f.sensitive = !f.sensitive
+            f.peeking = !f.sensitive
+        }
+        .OpenIn { choice } => {
+            f.open_in = BROWSERS[choice]
+            f.go(.OpenIn, mut cmds)
+        }
+        .At { stop } => f.stop = stop
+        .Go { stop } => f.go(stop, mut cmds)
+        .Tab { back } => {
+            f.go(f.after(back), mut cmds)
+            if f.stop is .Name { f.name.select_all() }
+            if f.stop is .Url { f.url.select_all() }
+            if f.stop is .Keyword { f.keyword.select_all() }
+        }
+        .Save => f.save(mut cmds)
+        .Delete => f.delete(mut cmds)
+        .Escape => if f.confirming { f.confirming = false } else { f.requests.push(.Cancel) }
+        .Disarm { number } => if number == f.confirm_number { f.confirming = false }
+        .Forget { number } => if number == f.error_number { f.error = "" }
+        .Prefill { text } => f.prefill(text)
+        .Paste { text } => if f.stop is .Text { f.text.insert(move text) }
+        .SaveFailed { why } => {
+            f.saving = false
+            f.fail_with(move why, mut cmds)
+        }
+        .DeleteFailed { why } => f.fail_with(move why, mut cmds)
+    }
+}

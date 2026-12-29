@@ -1,0 +1,42 @@
+namespace launcher
+
+pub struct Empty { pub title: str, pub hint: str }
+
+pub fn Launcher.empty(l: Launcher) -> Empty {
+    if l.mode == .Clipboard && l.lists.clipboard.is_empty() {
+        return Empty { title: "Clipboard is empty", hint: "Copy something — it'll show up here." }
+    }
+    let q: view str = rank.trim(l.query)
+    Empty {
+        title: "No matches"
+        hint: if l.mode == .All && !q.is_empty() { "↵ to search your files for “$q”." } else { "Try a different search or ⌘N to create a new item." }
+    }
+}
+
+pub fn Launcher.delete_question(l: Launcher) -> str {
+    let .Some(p) = l.pending_delete else { return "" }
+    "Delete ${p.name}? Press ⌘⌫ again to confirm, esc to cancel."
+}
+
+/// The pane beside the list of screenshots and of skills. The app loads the picture or the text at `path`.
+pub enum Preview {
+    Nothing
+    Screenshot { path: str, name: str, parent: str, facts: str }
+    Skill { path: str, name: str, source: str, description: str }
+}
+
+pub fn Launcher.preview(l: Launcher, now_ms: u64) -> Option<Preview> {
+    if !(l.mode is .Screenshots | .Skills) { return .None }
+    .Some(match l.item(l.selected) {
+        .Some(.File { at }) => {
+            let f = l.lists.files[at]
+            .Screenshot { path: f.path.clone(), name: f.name.clone(), parent: f.parent.clone(), facts: file_facts(f, now_ms) }
+        }
+        .Some(.Skill { at }) => {
+            let s = l.lists.skills[at]
+            let source = if s.source == "user" { "Personal skill" } else { "Plugin · ${s.source}" }
+            .Skill { path: s.path.clone(), name: s.name.clone(), source, description: s.description.clone() }
+        }
+        _ => .Nothing,
+    })
+}

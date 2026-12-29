@@ -1,0 +1,215 @@
+namespace live
+
+pub struct FileEntry {
+    pub path: str,
+    pub name: str,
+    /// `~` stands for the home folder.
+    pub parent: str,
+    pub size: u64,
+    /// Unix milliseconds.
+    pub modified_at: u64,
+    pub is_image: bool,
+    pub is_dir: bool,
+    pub ext: str,
+}
+
+@derive(Copy, std.Eq)
+pub enum Category { Any, Image, Screenshot }
+
+pub struct FileSearch {
+    pub query: str = "",
+    pub extensions: Vec<str> = Vec.new(),
+    pub category: Category = Category.Any,
+    /// Empty means the home folder, or the usual document folders for recent files.
+    pub roots: Vec<str> = Vec.new(),
+    pub newest_first: bool = false,
+    pub limit: u64 = 100,
+    pub folders: bool = false,
+}
+
+priv const IMAGE_EXTS: [str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "heic"]
+priv const VIDEO_EXTS: [str; 2] = ["mov", "mp4"]
+priv const ICLOUD: str = "Library/Mobile Documents/com~apple~CloudDocs"
+priv const RECENT_DIRS: [str; 6] = ["Desktop", "Documents", "Downloads", "Pictures", "Movies", ICLOUD]
+priv const NOISE_DIRS: [str; 13] = [
+    "node_modules", "target", "build", "dist", "out", "coverage", "DerivedData", "__pycache__", "venv", "site-packages",
+    "Pods", "vendor", "worktrees",
+]
+priv const NOISE_BUNDLES: [str; 6] = [".app", ".bundle", ".framework", ".photoslibrary", ".noindex", ".xcassets"]
+priv const WINDOWS: [str; 6] = ["1h", "6h", "1d", "7d", "30d", "365d"]
+priv const MAX_HITS: u64 = 5000
+
+priv struct Hit { path: str, score: f64, mtime: u64 }
+
+pub fn search_files(home: str, search: FileSearch) -> Vec<FileEntry> needs { Programs, std.sys.Fs } {
+    let query = trim(search.query).to_owned()
+    if query == "." { query = "" }
+    let asked = Asked { home: home.clone(), query, extensions: wanted_extensions(search), folders: search.folders }
+    let roots = search.roots.clone()
+    if roots.is_empty() {
+        roots = if search.newest_first && trim(search.query).is_empty() {
+            [std.path.join(home, dir) for dir in RECENT_DIRS]
+        } else {
+            [home.clone()]
+        }
+    }
+    roots.retain { root => exists(root) }
+    let request = within(6)
+    let found = std.tasks.for_n_bounded(roots.len(), AT_ONCE) { i =>
+        let root = roots[i]
+        if search.newest_first { newest(asked, root, search.limit, request) ?? [] } else { fsearch(asked, root, "", request) ?? [] }
+    }
+    let hits: Vec<Hit> = []
+    let seen = Set.new<str>()
+    for some in move found {
+        for hit in move some { if seen.insert(hit.path.clone()) { hits.push(hit) } }
+    }
+    drop_lookalikes(mut hits, asked.query)
+    if search.newest_first {
+        hits.sort_by { a, b => b.mtime.cmp(a.mtime) }
+    } else {
+        hits.sort_by { a, b => b.score.cmp(a.score).then(b.mtime.cmp(a.mtime)) }
+    }
+    let out: Vec<FileEntry> = []
+    for hit in hits {
+        if out.len() == search.limit { break }
+        if describe(home, hit.path, search.folders) is .Some(entry) { out.push(entry) }
+    }
+    out
+}
+
+/// Where screenshots may be: the `configured` folders, the one macOS saves to, and its defaults. Only those that exist.
+pub fn screenshot_dirs(home: str, configured: Vec<str>) -> Vec<str> needs { Programs, std.sys.Fs } {
+    let dirs = [expand_tilde(home, dir) for dir in configured]
+    if output_of("defaults", ["read", "com.apple.screencapture", "location"], within(3)) is .Some(out) {
+        let place = trim(std.text.from_utf8_lossy(out)).to_owned()
+        if !place.is_empty() { dirs.push(expand_tilde(home, place)) }
+    }
+    dirs.push(std.path.join(home, "Screenshots"))
+    dirs.push(std.path.join(home, "Desktop"))
+    let seen = Set.new<str>()
+    dirs.retain { dir => exists(dir) }
+    [dir.clone() for dir in dirs if seen.insert(dir.clone())]
+}
+
+priv fn expand_tilde(home: str, path: str) -> str {
+    if path == "~" { return home.clone() }
+    let .Some(rest) = after(path, "~/") else { return path.clone() }
+    std.path.join(home, rest.to_owned())
+}
+
+priv fn exists(path: str) -> bool needs { std.sys.Fs } {
+    (try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))).is_ok()
+}
+
+priv fn wanted_extensions(search: FileSearch) -> Vec<str> {
+    let out = [std.text.lower(e) for e in search.extensions]
+    if search.category != .Any {
+        for e in IMAGE_EXTS { if !out.contains(e) { out.push(e.clone()) } }
+    }
+    if search.category == .Screenshot {
+        for e in VIDEO_EXTS { if !out.contains(e) { out.push(e.clone()) } }
+    }
+    out
+}
+
+priv struct Asked { home: str, query: str, extensions: Vec<str>, folders: bool }
+
+// fsearch cannot sort by time, so the window grows until it holds `limit` files.
+priv fn newest(asked: Asked, root: str, limit: u64, request: Limit) -> Option<Vec<Hit>> needs { Programs } {
+    for window in WINDOWS {
+        let hits = fsearch(asked, root, window, request)?
+        if hits.len() >= limit { return .Some(hits) }
+    }
+    fsearch(asked, root, "", request)
+}
+
+priv fn fsearch(asked: Asked, root: str, window: str, request: Limit) -> Option<Vec<Hit>> needs { Programs } {
+    if root.contains("\"") { return .None }
+    let query = "kind:${if asked.folders { "dir" } else { "file" }} in:\"$root\" limit:$MAX_HITS"
+    if !asked.extensions.is_empty() { query.push(" ext:${std.text.join(asked.extensions, ",")}") }
+    if !window.is_empty() { query.push(" mtime:<$window") }
+    if !asked.query.is_empty() { query.push(" ${asked.query}") }
+    let bytes = output_of(std.path.join(asked.home, ".local/bin/fsearch"), [query, "--json"], request)?
+    let .Ok(answer) = try parse(bytes) else { return .None }
+    let hits = each_hit(answer)?
+    let out: Vec<Hit> = []
+    for h in hits {
+        let .Some(p) = h.get_view("path") else { continue }
+        let .Some(path) = p.as_str() else { continue }
+        if is_noise(path, asked.home) { continue }
+        out.push(Hit { path, score: number_at(h, "score"), mtime: whole_at(h, "mtime") })
+    }
+    .Some(out)
+}
+
+priv fn each_hit(answer: std.json.Value) -> Option<Vec<std.json.Value>> {
+    let hits = answer.get_view("hits")?
+    elements(hits)
+}
+
+priv fn number_at(v: std.json.Value, key: str) -> f64 {
+    let .Some(n) = v.get_view(key) else { return 0.0 }
+    n.as_f64() ?? 0.0
+}
+
+priv fn whole_at(v: std.json.Value, key: str) -> u64 {
+    let .Some(n) = v.get_view(key) else { return 0 }
+    n.as_u64() ?? 0
+}
+
+priv fn under(path: str, dir: str) -> Option<view str> {
+    let rest = after(path, dir)?
+    if rest.is_empty() || rest.starts_with("/") { .Some(rest) } else { .None }
+}
+
+priv fn is_noise(path: str, home: str) -> bool {
+    let rel = path.clone()
+    if under(path, home) is .Some(rest) { rel = rest.to_owned() }
+    while rel.starts_with("/") { rel = rel[1..rel.len()].clone() }
+    if rel.starts_with("Library/") && under(rel, ICLOUD).is_none() && under(rel, "Library/CloudStorage").is_none() { return true }
+    let parts = rel.split("/")
+    for i in 0..parts.len() {
+        if parts[i].starts_with(".") { return true }
+        if i + 1 == parts.len() { break }
+        if one_of(NOISE_DIRS, parts[i]) { return true }
+        for suffix in NOISE_BUNDLES { if parts[i].ends_with(suffix) { return true } }
+    }
+    false
+}
+
+// fsearch forgives typos, so "falko" also finds "Fallback"; when no name holds every word, the typo was the user's.
+priv fn drop_lookalikes(mut hits: Vec<Hit>, query: str) {
+    let wanted: Vec<str> = []
+    for word in words(query) {
+        if word.contains(":") || word.starts_with("!") { continue }
+        let bare = std.text.lower(std.text.trim_matches(word, "^$'"))
+        if !bare.is_empty() { wanted.push(bare) }
+    }
+    if wanted.is_empty() || !(hits.any { h => names_all(h.path, wanted) }) { return }
+    hits.retain { h => names_all(h.path, wanted) }
+}
+
+priv fn names_all(path: str, wanted: Vec<str>) -> bool {
+    let name = std.text.lower(last_part(path))
+    wanted.all { w => name.contains(w) }
+}
+
+priv fn describe(home: str, path: str, folders: bool) -> Option<FileEntry> needs { std.sys.Fs } {
+    let .Ok(st) = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) else { return .None }
+    let is_dir = st.kind is .Dir
+    if folders != is_dir || !(is_dir || st.kind is .File) { return .None }
+    let .Ok(name) = try std.path.file_name(path) else { return .None }
+    let ext = std.text.lower(std.path.extension(path) ?? "")
+    let ms = st.modified.ns / 1_000_000
+    .Some(FileEntry {
+        path: path.clone(), name, parent: short(home, std.path.parent(path) ?? ""), size: st.len,
+        modified_at: if ms < 0 { 0 } else { ms.to_u64() }, is_image: one_of(IMAGE_EXTS, ext), is_dir, ext,
+    })
+}
+
+priv fn short(home: str, dir: str) -> str {
+    if under(dir, std.path.join(home, ICLOUD)) is .Some(rest) { return "iCloud Drive$rest" }
+    if under(dir, home) is .Some(rest) { return "~$rest" }
+    dir.clone()
+}

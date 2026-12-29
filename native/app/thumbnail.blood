@@ -1,0 +1,16 @@
+namespace smallcast
+
+pub struct Thumbnail {
+    pub rgba: buf<u8>
+    pub width: u64
+    pub height: u64
+}
+
+// Reads the file, so never on the main thread. `side` is in pixels, not points.
+pub fn thumbnail(path: str, side: u32) -> Option<Thumbnail> needs { NativeSys } {
+    let room = side.to_u64() * side.to_u64() * 4
+    let rgba = std.buf.filled<u8>(room, 0)
+    let size = NativeSys.thumbnail(std.bytes.of_str(path), side, mut std.buf.slice_mut<u8>(mut rgba, 0, room))
+    if size == 0 { return .None }
+    .Some(Thumbnail { rgba, width: size >> 32, height: size & 0xffff_ffff })
+}

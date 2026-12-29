@@ -1,0 +1,4 @@
+.blood/
+/parity/.build/
+/parity/rust/target/
+__pycache__/

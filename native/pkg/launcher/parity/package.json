@@ -1,0 +1,21 @@
+{
+  "name": "launcher-parity",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@crabnebula/tauri-plugin-drag": "2.1.0",
+    "@pierre/trees": "1.0.0",
+    "@sinonjs/fake-timers": "15.0.0",
+    "@tauri-apps/api": "2.10.1",
+    "@tauri-apps/plugin-autostart": "2.5.1",
+    "@tauri-apps/plugin-clipboard-manager": "2.3.2",
+    "@tauri-apps/plugin-dialog": "2.7.0",
+    "@tauri-apps/plugin-process": "2.3.1",
+    "@tauri-apps/plugin-updater": "2.10.1",
+    "esbuild": "0.25.12",
+    "fuse.js": "7.3.0",
+    "jsdom": "26.1.0",
+    "react": "19.2.5",
+    "react-dom": "19.2.5"
+  }
+}

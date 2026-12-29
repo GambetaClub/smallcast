@@ -1,0 +1,5 @@
+Package {
+    name: "rank"
+    version: "0.1.0"
+    ffi: Ffi { symbols: ["expf", "logf", "exp", "log", "log2", "log10", "sin", "cos", "tan", "pow"] }
+}

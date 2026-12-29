@@ -1,0 +1,249 @@
+namespace forms.parity
+
+const STOPS: [(forms.Stop, str); 8] = [(.Kind, "kind"), (.Name, "name"), (.Peek, "peek"), (.Text, "text"), (.Sensitive, "sensitive"), (.Url, "url"), (.OpenIn, "open_in"), (.Keyword, "keyword")]
+const OPEN_IN: [str; 3] = ["default_browser", "chrome", "safari"]
+
+priv struct Desk {
+    form: forms.Form,
+    scene: ui.Scene<forms.Msg>,
+    window: ui.Window,
+    clipboard: str,
+    now: u64 = 0,
+    calls: Vec<std.json.Value> = [],
+    waiting: Vec<bool> = [],
+    closed: str = "",
+}
+
+priv fn on(mut f: forms.Form, move msg: forms.Msg, move cmds: ui.Cmds<forms.Msg>) -> ui.Cmds<forms.Msg> {
+    forms.update(mut f, move msg, mut cmds)
+    cmds
+}
+
+priv fn Desk.step(mut d: Desk) {
+    let _ = d.scene.step_with(d.form, mut d.window, ui.OutlineText {}, forms.draw)
+}
+
+priv fn Desk.send(mut d: Desk, move msg: forms.Msg) {
+    ui.dispatch_with(mut d.scene, mut d.form, move msg, forms.draw, on)
+    d.serve()
+}
+
+priv fn Desk.input(mut d: Desk, event: ui.Input) {
+    d.scene.input_with(mut d.form, event, forms.draw, on)
+    d.serve()
+}
+
+priv fn Desk.serve(mut d: Desk) {
+    for request in std.mem.replace(mut d.form.requests, []) {
+        match move request {
+            .ReadPrefill => {
+                d.calls.push(call("read_clipboard", std.json.object().finish()))
+                if !d.clipboard.is_empty() { d.send(.Prefill { text: d.clipboard.clone() }) }
+            }
+            .ReadPaste => if !d.clipboard.is_empty() { d.send(.Paste { text: d.clipboard.clone() }) }
+            .Copy { text } => d.clipboard = move text
+            .Cancel => d.closed = "cancel"
+            .SaveSnippet { new } => d.ask("create_snippet", input([("name", text_of(new.name)), ("text", text_of(new.text)), ("keyword", maybe(new.keyword)), ("sensitive", flag(new.sensitive))]))
+            .SaveQuicklink { new } => d.ask("create_quicklink", input([("name", text_of(new.name)), ("url", text_of(new.url)), ("keyword", maybe(new.keyword)), ("open_in", browser(.Some(new.open_in)))]))
+            .ChangeSnippet { id, change } => d.ask("update_snippet", input([("id", text_of(id)), ("name", maybe(change.name)), ("text", maybe(change.text)), ("keyword", maybe(change.keyword)), ("sensitive", if change.sensitive is .Some(s) { flag(s) } else { .Null })]))
+            .ChangeQuicklink { id, change } => d.ask("update_quicklink", input([("id", text_of(id)), ("name", maybe(change.name)), ("url", maybe(change.url)), ("keyword", maybe(change.keyword)), ("open_in", browser(change.open_in))]))
+            .DeleteSnippet { id } => d.ask("delete_snippet", object([("id", text_of(id))]))
+            .DeleteQuicklink { id } => d.ask("delete_quicklink", object([("id", text_of(id))]))
+        }
+    }
+    d.step()
+}
+
+priv fn Desk.ask(mut d: Desk, command: str, move args: std.json.Value) {
+    d.calls.push(call(command, move args))
+    d.waiting.push(command.starts_with("delete"))
+}
+
+priv fn call(command: str, move args: std.json.Value) -> std.json.Value { list([text_of(command), args]) }
+priv fn text_of(s: str) -> std.json.Value { .Str { value: s.clone() } }
+priv fn flag(b: bool) -> std.json.Value { .Bool { value: b } }
+priv fn maybe(s: Option<str>) -> std.json.Value { if s is .Some(t) { text_of(t) } else { .Null } }
+priv fn browser(b: Option<store.OpenIn>) -> std.json.Value {
+    for i in 0..3 { if b == .Some(forms.BROWSERS[i]) { return text_of(OPEN_IN[i]) } }
+    .Null
+}
+priv fn list(move items: Vec<std.json.Value>) -> std.json.Value { .List { items: items.items } }
+priv fn object(move members: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let o = std.json.object()
+    for (key, value) in members { if !value.is_null() { o.push(key, value) } }
+    o.finish()
+}
+priv fn input(move members: Vec<(str, std.json.Value)>) -> std.json.Value { object([("input", object(move members))]) }
+
+priv fn text(op: std.json.Value, key: str) -> str { if op.get_view(key) is .Some(v) && v.as_str() is .Some(s) { s.clone() } else { "" } }
+priv fn number(op: std.json.Value, key: str) -> u64 { if op.get_view(key) is .Some(v) { v.as_u64() ?? 0 } else { 0 } }
+priv fn truth(op: std.json.Value, key: str) -> bool { if op.get_view(key) is .Some(v) { v.as_bool() ?? false } else { false } }
+
+priv fn open(session: std.json.Value) -> forms.Form {
+    let .Some(item) = session.get_view("item") else {
+        return forms.Form.create(if text(session, "create") == "snippet" { .Snippet } else { .Quicklink })
+    }
+    let id = text(item, "id")
+    let name = text(item, "name")
+    let keyword: Option<str> = if item.get_view("keyword").is_some() { .Some(text(item, "keyword")) } else { .None }
+    if text(item, "kind") == "snippet" {
+        return forms.Form.edit_snippet(store.Snippet { id, name, keyword, text: text(item, "text"), created_at: "", updated_at: "", deleted: false, rev: 1, sensitive: truth(item, "sensitive"), extra: [] })
+    }
+    let chosen = text(item, "open_in")
+    let open_in: store.OpenIn = if chosen == "chrome" { .Chrome } else if chosen == "safari" { .Safari } else { .DefaultBrowser }
+    forms.Form.edit_quicklink(store.Quicklink { id, name, keyword, url: text(item, "url"), open_in, created_at: "", updated_at: "", deleted: false, rev: 1, extra: [] })
+}
+
+priv fn Desk.focus(d: Desk) -> str {
+    for (stop, name) in STOPS { if d.scene.focused() == d.form.id_of(stop) { return name.clone() } }
+    "none"
+}
+
+priv fn Desk.press_on(mut d: Desk, id: ui.Id) {
+    let .Some(r) = d.scene.rect_of(id) else { return }
+    d.input(.Down { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
+    d.input(.Up { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
+}
+
+priv fn Desk.click(mut d: Desk, what: str) {
+    let page = ui.key("form").child("page")
+    if what == "snippet" { d.press_on(page.child("header").child("kind").child("Snippet")) }
+    if what == "quicklink" { d.press_on(page.child("header").child("kind").child("Quicklink")) }
+    if what == "title" { d.press_on(page.child("header").child("title")) }
+    if what == "text label" { d.press_on(page.child("body").child("text").child("label").child("name")) }
+    for (stop, name) in STOPS {
+        if what == name && !(stop is .Kind) { d.press_on(d.form.id_of(stop)) }
+        if what == "$name label" { d.press_on(page.child("body").child(name).child("name")) }
+    }
+}
+
+priv fn letters(text: str) -> u64 {
+    let n: u64 = 0
+    for _ in text.chars() { n += 1 }
+    n
+}
+
+priv fn Desk.select(mut d: Desk, op: std.json.Value) -> bool {
+    let focus = d.focus()
+    let value = if focus == "text" { d.form.text.text() } else if focus == "name" { d.form.name.value.clone() }
+        else if focus == "url" { d.form.url.value.clone() } else if focus == "keyword" { d.form.keyword.value.clone() } else { return false }
+    let from = std.num.min(std.num.min(number(op, "from"), number(op, "to")), letters(value))
+    let to = std.num.min(std.num.max(number(op, "from"), number(op, "to")), letters(value))
+    d.input(.Key { key: .Char('a'), mods: ui.Mods { cmd: true } })
+    d.input(.Key { key: .Left })
+    for _ in 0..from { d.input(.Key { key: .Right }) }
+    for _ in from..to { d.input(.Key { key: .Right, mods: ui.Mods { shift: true } }) }
+    true
+}
+
+priv fn Desk.play(mut d: Desk, op: std.json.Value) {
+    let what = text(op, "op")
+    let key: ui.KeyIn = if text(op, "key") == "Backspace" { .Backspace } else { .Delete }
+    if what == "click" { d.click(text(op, "on")) }
+    if what == "choose" { d.press_on(d.form.within.child("form").child("page").child("body").child("open in").child("choice").child(forms.BROWSER_NAMES[number(op, "choice")])) }
+    if what == "type" && d.select(op) {
+        for c in text(op, "text").chars() { d.input(.Commit { text: std.text.from_scalar(c) }) }
+    }
+    if what == "erase" && d.select(op) { d.input(.Key { key }) }
+    if what == "newline" && d.focus() == "text" && d.select(op) { d.input(.Key { key: .Enter }) }
+    if what == "paste" && d.select(op) {
+        let held = std.mem.replace(mut d.clipboard, text(op, "text"))
+        d.scene.clipboard = text(op, "text")
+        d.input(.Key { key: .Char('v'), mods: ui.Mods { cmd: true } })
+        d.clipboard = held
+    }
+    if what == "tab" { d.input(.Key { key: .Tab, mods: ui.Mods { shift: truth(op, "back") } }) }
+    if what == "space" && (d.focus() == "kind" || d.focus() == "peek" || d.focus() == "sensitive") { d.input(.Key { key: .Space }) }
+    if what == "save" { d.input(.Key { key: .Enter, mods: if text(op, "mod") == "Meta" { ui.Mods { cmd: true } } else { ui.Mods { ctrl: true } } }) }
+    if what == "delete" && d.form.editing.is_some() { d.input(.Key { key, mods: ui.Mods { cmd: true } }) }
+    if what == "escape" { d.input(.Key { key: .Escape }) }
+    if what == "wait" {
+        d.now += number(op, "ms") * 1_000_000
+        d.input(.Tick { now_ns: d.now })
+    }
+    if what == "clipboard" { d.clipboard = text(op, "text") }
+    if what == "reply" && !d.waiting.is_empty() {
+        let deleting = d.waiting[0]
+        d.waiting = d.waiting.slice(1, d.waiting.len())
+        let why = text(op, "error")
+        if why.is_empty() { d.closed = "done" } else { d.send(if deleting { .DeleteFailed { why } } else { .SaveFailed { why } }) }
+    }
+}
+
+priv fn inside(tree: ui.engine.Decl, node: u64, outer: ui.Id) -> bool {
+    let at = node
+    loop {
+        if tree.id[at] == outer { return true }
+        if tree.parent[at] == ui.NO_NODE { return false }
+        at = tree.parent[at].to_u64()
+    }
+}
+
+priv fn leaks(f: forms.Form, bytes: [u8]) -> bool {
+    let shown = std.text.from_utf8_slice(bytes) ?? ""
+    let elsewhere = "${f.name.value}\n${f.url.value}\n${f.keyword.value}"
+    for line in f.text.text().lines() { if line.len() > 7 && shown.contains(line) && !elsewhere.contains(line) { return true } }
+    false
+}
+
+priv fn Desk.box_of(d: Desk, id: ui.Id) -> std.json.Value {
+    let .Some(r) = d.scene.rect_of(id) else { return .Null }
+    list([std.json.Value.from_u64(n.to_u64()) for n in [r.x, r.w, r.h]])
+}
+
+priv fn Desk.look(mut d: Desk) -> std.json.Value {
+    let f = d.form
+    let snippet = f.kind is .Snippet
+    let tree = d.scene.slab.v.decl
+    let seen = ""
+    let area = ""
+    let error = ""
+    let outside = 0u64
+    for i in 0..tree.len() {
+        let r = d.scene.slab.shown.presented[i]
+        let in_area = inside(tree, i, f.id_of(.Text))
+        if !in_area && (r.x < 0.0 || r.y < 0.0 || r.x + r.w > look.WIDTH + 0.01 || r.y + r.h > look.HEIGHT + 0.01) { outside += 1 }
+        if tree.font[i].effective_pt() <= 0.0 { continue }
+        let at = tree.text_at[i].to_u64()
+        let words = std.text.from_utf8_slice(tree.bytes.view_of()[at..at + tree.text_len[i].to_u64()]) ?? "?"
+        if in_area { area.push(words) }
+        else if inside(tree, i, ui.key("form").child("error")) { if words != "✕" { error.push(words) } }
+        else { seen.push(words) }
+    }
+    let leaked = f.masked() && leaks(f, tree.bytes.view_of())
+    let drifted = d.focus() != "none" && d.scene.focused() != f.id_of(f.stop)
+    object([
+        ("closed", text_of(d.closed)), ("calls", list(std.mem.replace(mut d.calls, []))), ("focus", text_of(d.focus())), ("error", text_of(error)),
+        ("kind", text_of(if snippet { "snippet" } else { "quicklink" })), ("name", text_of(f.name.value)), ("keyword", text_of(f.keyword.value)),
+        ("text", if snippet { text_of(f.text.text()) } else { .Null }), ("url", if snippet { .Null } else { text_of(f.url.value) }),
+        ("open_in", if snippet { .Null } else { browser(.Some(f.open_in)) }), ("sensitive", if snippet { flag(f.sensitive) } else { .Null }),
+        ("seen", text_of(seen)), ("area", if snippet { text_of(area) } else { .Null }),
+        ("leaked", flag(leaked)), ("drifted", flag(drifted)),
+        ("outside", std.json.Value.from_u64(outside)),
+        ("boxes", object([
+            ("name", d.box_of(f.id_of(.Name))), ("text", d.box_of(f.id_of(.Text))), ("url", d.box_of(f.id_of(.Url))),
+            ("keyword", d.box_of(f.id_of(.Keyword))), ("footer", d.box_of(ui.key("form").child("page").child("footer"))),
+        ])),
+    ])
+}
+
+priv fn run(session: std.json.Value) -> std.json.Value fails { std.NotFound } {
+    let d = Desk { form: open(session), scene: ui.Scene.open<forms.Msg>(128, look.WIDTH, look.HEIGHT), window: ui.Window.headless(.Dark), clipboard: text(session, "clipboard") }
+    d.scene.prefer(.Instant)
+    d.step()
+    d.send(.Open)
+    let steps: Vec<std.json.Value> = [d.look()]
+    if session.get_view("ops") is .Some(ops) {
+        for i in 0..ops.len() {
+            if !d.closed.is_empty() { break }
+            d.play(ops.at(i)?)
+            steps.push(d.look())
+        }
+    }
+    list(move steps)
+}
+
+pub fn main() needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, std.NotFound } {
+    let sessions = std.json.Value.parse(std.sys.Fs.read_text(std.os.args()[0])?)?
+    for i in 0..sessions.len() { std.sys.Stdio.write_out("${run(sessions.at(i)?)?.encode()}\n")? }
+}

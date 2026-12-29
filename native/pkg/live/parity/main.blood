@@ -1,0 +1,107 @@
+namespace live.parity
+
+pub fn main() needs { std.sys.Host, std.sys.ProcSys }
+    fails { std.sys.IoError, std.json.Bad, std.NotFound } {
+    let args = std.os.args()
+    let op = std.json.Value.parse(args[0])?
+    let home = std.sys.Env.var("HOME") ?? ""
+    let result = provide { std.tasks.PoolTasks } {
+        run(op, home) catch {
+            live.Failed { why } => object([("error", string(why))]),
+            live.BadTarget { .. } => object([("error", string("refused"))]),
+            _ => ?,
+        }
+    }
+    std.sys.Stdio.write_out("${result.encode()}\n")?
+}
+
+priv fn run(op: std.json.Value, home: str) -> std.json.Value
+    needs { live.Programs, std.sys.Fs } fails { live.Failed, live.BadTarget, std.NotFound } {
+    let name = text(op, "op")?
+    if name == "files" { return list([file(f) for f in live.search_files(home, search(op)?)]) }
+    if name == "screenshots" {
+        let roots = live.screenshot_dirs(home, texts(op, "dirs")?)
+        return list([file(f) for f in live.search_files(home, live.FileSearch {
+            category: .Screenshot, roots, newest_first: true, limit: 50,
+        })])
+    }
+    let step = action(op, name)?
+    if flag(op, "plan") {
+        let words: Vec<str> = [step.program.clone()]
+        words.append_cloned(step.args)
+        return strings(words)
+    }
+    live.perform(step)?
+    .Null
+}
+
+priv fn action(op: std.json.Value, name: str) -> live.Action fails { live.BadTarget, std.NotFound } {
+    if name == "settings" { return live.open_settings(text(op, "pane")?)? }
+    if name == "quicklink" {
+        let browser: live.Browser = match text(op, "browser")? {
+            "chrome" => .Chrome,
+            "safari" => .Safari,
+            _ => .Default,
+        }
+        return live.open_quicklink(text(op, "url")?, answers(op.get("answers")?), browser)?
+    }
+    if name == "open_file" || name == "app" { return live.open_file(text(op, "path")?)? }
+    if name == "reveal" { return live.reveal_file(text(op, "path")?)? }
+    let what: live.SystemAction = if name == "lock" { .Lock } else if name == "sleep" { .Sleep } else if name == "empty_trash" {
+        .EmptyTrash
+    } else if name == "restart" { .Restart } else if name == "shut_down" { .ShutDown } else if name == "log_out" { .LogOut } else {
+        fail std.NotFound {}
+    }
+    live.system_action(what)
+}
+
+priv fn answers(v: std.json.Value) -> Map<str, str> {
+    let out = Map.new<str, str>()
+    if v is .Object { keys, values } {
+        for i in 0..keys.len() { out.insert(keys[i].clone(), values[i].as_str() ?? "") }
+    }
+    out
+}
+
+priv fn search(op: std.json.Value) -> live.FileSearch fails { std.NotFound } {
+    let kind = text(op, "category")?
+    live.FileSearch {
+        query: text(op, "query")?, extensions: texts(op, "extensions")?, roots: texts(op, "roots")?,
+        category: if kind == "image" { .Image } else if kind == "screenshot" { .Screenshot } else { .Any },
+        newest_first: flag(op, "newest"), limit: op.get("limit")?.as_u64() ?? 100, folders: flag(op, "folders"),
+    }
+}
+
+priv fn file(f: live.FileEntry) -> std.json.Value {
+    object([
+        ("path", string(f.path)), ("name", string(f.name)), ("parent", string(f.parent)), ("size", number(f.size)),
+        ("modified_at", number(f.modified_at)), ("is_image", .Bool { value: f.is_image }), ("is_dir", .Bool { value: f.is_dir }),
+        ("ext", string(f.ext)),
+    ])
+}
+
+priv fn object(members: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let o = std.json.object()
+    for m in members { o.push(m.0, m.1) }
+    o.finish()
+}
+
+priv fn list(move items: Vec<std.json.Value>) -> std.json.Value { .List { items: items.items } }
+
+priv fn string(s: str) -> std.json.Value { .Str { value: s.clone() } }
+
+priv fn strings(all: Vec<str>) -> std.json.Value { list([string(s) for s in all]) }
+
+priv fn number(n: u64) -> std.json.Value { std.json.Value.from_u64(n) }
+
+priv fn text(op: std.json.Value, key: str) -> str fails { std.NotFound } { op.get(key)?.as_str() ?? "" }
+
+priv fn texts(op: std.json.Value, key: str) -> Vec<str> fails { std.NotFound } {
+    let all = op.get(key)?
+    [all.at(i)?.as_str() ?? "" for i in 0..all.len()]
+}
+
+priv fn flag(op: std.json.Value, key: str) -> bool {
+    let .Some(v) = op.get_view(key) else { return false }
+    v.as_bool() ?? false
+}

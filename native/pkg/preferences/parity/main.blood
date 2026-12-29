@@ -1,0 +1,259 @@
+namespace preferences.parity
+
+/// `scores <models>` prints each model's scores; `replay <sessions>` prints what every step asked for and showed.
+pub fn main() needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, std.NotFound } {
+    let args = std.os.args()
+    let all = std.json.Value.parse(std.sys.Fs.read_text(args[1])?)?
+    for i in 0..all.len() {
+        let line = provide { rank.Libm } { if args[0] == "scores" { scores(all.at(i)?)? } else { replay(all.at(i)?)? } }
+        std.sys.Stdio.write_out("${line.encode()}\n")?
+    }
+}
+
+priv struct Session {
+    p: preferences.Preferences,
+    scene: ui.Scene<preferences.Input> = ui.Scene.open<preferences.Input>(256, look.WIDTH, TALL),
+    window: ui.Window = ui.Window.headless(.Dark),
+    asked: Vec<(str, preferences.Request)> = [],
+    calls: Vec<std.json.Value> = [],
+}
+
+// Tall enough to show the whole screen without scrolling.
+priv const TALL: f32 = 9000.0
+
+priv fn scores(model: std.json.Value) -> std.json.Value needs { rank.Libm } fails { std.NotFound } {
+    let o = std.json.object()
+    rank.Model.from_json(model.get("state")?.encode()).scores(count(model, "scored_at")?).for_each { key, score =>
+        let digits: str = ""
+        digits.push_f32_shortest(score)
+        o.push(key, text(digits))
+    }
+    o.finish()
+}
+
+priv fn replay(steps: std.json.Value) -> std.json.Value needs { rank.Libm } fails { std.NotFound } {
+    let s = Session { p: preferences.Preferences.new(config(steps.at(0)?.get("config")?)?, "~/Library/Application Support/smallcast/") }
+    s.p.shade = if steps.len() % 2 == 1 { .Light } else { .Dark }
+    s.scene.prefer(.Instant)
+    let out: Vec<std.json.Value> = []
+    for i in 0..steps.len() {
+        let step = steps.at(i)?
+        s.p.now_ms = count(step, "now")?
+        s.scene.invalidate()
+        s.draw()
+        let done = s.take(step) ?? false
+        s.draw()
+        if !done { s.calls.push(list([text("nothing on the screen does this")])) }
+        out.push(object([("calls", list(std.mem.replace(mut s.calls, []))), ("screen", if done { list(s.seen()) } else { .Null })]))
+        if !done { break }
+    }
+    list(out)
+}
+
+priv fn Session.draw(mut s: Session) { let _ = s.scene.step_with(s.p, mut s.window, ui.OutlineText {}, preferences.draw) }
+
+priv fn Session.input(mut s: Session, event: ui.Input) {
+    s.scene.input_with(mut s.p, event, preferences.draw, on)
+    s.note()
+}
+
+priv fn Session.send(mut s: Session, move msg: preferences.Input) {
+    ui.dispatch_with(mut s.scene, mut s.p, move msg, preferences.draw, on)
+    s.note()
+}
+
+priv fn on(mut p: preferences.Preferences, move msg: preferences.Input, move cmds: ui.Cmds<preferences.Input>) -> ui.Cmds<preferences.Input> {
+    p.update(move msg)
+    cmds
+}
+
+priv fn Session.note(mut s: Session) {
+    for r in std.mem.take(mut s.p.requests) {
+        let (name, call) = described(r)
+        s.calls.push(call)
+        s.asked.push((name, r.clone()))
+    }
+    s.draw()
+}
+
+priv fn Session.take(mut s: Session, step: std.json.Value) -> bool needs { rank.Libm } fails { std.NotFound } {
+    let what = said(step, "do")?
+    if what == "open" { s.send(.Open(config(step.get("config")?)?)) }
+    if what == "close" { s.input(.Key { key: .Escape }) }
+    if what == "answer" { s.send(s.answer(step)?) }
+    if what == "leave" { return s.click(.Label, "Preferences", "") }
+    if what == "press" { return s.click(.Control, said(step, "label")?, said(step, "row")?) }
+    if what == "type" {
+        if !s.click(.Field, said(step, "label")?, "") { return false }
+        s.input(.Key { key: .Char('a'), mods: ui.Mods { cmd: true } })
+        let typed = said(step, "text")?
+        if typed.is_empty() { s.input(.Key { key: .Backspace }) } else { s.input(.Commit { text: typed }) }
+    }
+    true
+}
+
+/// Presses what is called `label`, or the first such thing after the text `row`.
+priv fn Session.click(mut s: Session, kind: NodeKind, label: str, row: str) -> bool {
+    let past = row.is_empty()
+    for node in s.nodes() {
+        if past && node.kind == kind && node.name == label && s.scene.rect_of(node.id) is .Some(r) {
+            let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+            for event in [ui.Input.Move { x, y }, ui.Input.Down { x, y }, ui.Input.Up { x, y }] { s.input(event) }
+            return true
+        }
+        if node.name == row { past = true }
+    }
+    false
+}
+
+priv fn Session.answer(s: Session, step: std.json.Value) -> preferences.Input needs { rank.Libm } fails { std.NotFound } {
+    let name = said(step, "name")?
+    let skip = count(step, "nth")?
+    let found = [a.1.clone() for a in s.asked if a.0 == name]
+    if skip >= found.len() { fail std.NotFound {} }
+    let request = found[skip].clone()
+    if step.get_view("why") is .Some(why) { return .Failed { request, why: why.as_str() ?? "" } }
+    let v = step.get("value")?
+    match request {
+        .Save { id, change } => .Saved { id, change: change.clone() },
+        .StartAtLogin { id, on } => .Saved { id, change: .Flip { switch: .Login, on } },
+        .ReadLogin { id } => .LoginRead { id, on: v.as_bool() ?? false },
+        .ReadModel { id } | .TrainModel { id } => .ModelRead {
+            id, status: preferences.ModelStatus.of(rank.Model.from_json(v.get("state")?.encode()), count(v, "scored_at")?),
+        },
+        .ClearModel => .ModelCleared,
+        .ConfirmForcePush { .. } => .ForcePushConfirmed(v.as_bool() ?? false),
+        .Backup(_) => .BackupDone,
+        .ReadBackup { id } => .BackupRead { id, status: backup.Status {
+            initialized: v.get("initialized")?.as_bool() ?? false, remote: v.get("remote")?.as_str(),
+            dirty_count: count(v, "dirty_count")?, ahead: count(v, "ahead")?, behind: count(v, "behind")?,
+            last_synced_ms: v.get("last_synced_ms")?.as_u64(), last_error: v.get("last_error")?.as_str(),
+        } },
+        .ChooseFiles { .. } => .FilesChosen(if v.is_null() { [] } else { texts(v)? }),
+        .Import { .. } => .Imported(store.Imported {
+            snippets: count(v, "snippets")?, quicklinks: count(v, "quicklinks")?, skipped: count(v, "skipped")?,
+        }),
+        .FindRaycast => .RaycastFound(v.get("path")?.as_str()),
+        .OpenApp { .. } | .ShowError(_) | .Close => fail std.NotFound {},
+    }
+}
+
+priv fn described(r: preferences.Request) -> (str, std.json.Value) {
+    let (name, args): (str, std.json.Value) = match r {
+        .Save { change, .. } => match change {
+            .Flip { switch, on } => (match switch {
+                .Login => "",
+                .Updates => "set_check_updates_on_launch",
+                .Snippets => "set_show_snippets_inline",
+                .Quicklinks => "set_show_quicklinks_inline",
+                .Recommendations => "set_enable_recommendations",
+                .Backup => "set_backup_enabled",
+                .BackupAnalytics => "set_backup_include_analytics",
+            }, flag(on)),
+            .Theme(theme) => ("set_theme", text(theme.to_text())),
+            .ScreenshotDirs(dirs) => ("set_screenshot_dirs", list([text(d) for d in dirs])),
+            .BackupRemote(remote) => ("set_backup_remote", text(remote)),
+            .BackupBranch(branch) => ("set_backup_branch", text(branch)),
+        },
+        .StartAtLogin { on, .. } => (if on { "enable" } else { "disable" }, std.json.Value.Null),
+        .ReadLogin { .. } => ("is_enabled", std.json.Value.Null),
+        .ReadModel { .. } => ("recommend_status", std.json.Value.Null),
+        .TrainModel { .. } => ("recommend_train", std.json.Value.Null),
+        .ClearModel => ("recommend_clear", std.json.Value.Null),
+        .ConfirmForcePush { question } => ("confirm", text(question)),
+        .Backup(action) => (match action {
+            .Connect => "backup_init",
+            .Sync => "backup_sync",
+            .Pull => "backup_pull",
+            .ForcePush => "backup_force_push",
+        }, std.json.Value.Null),
+        .ReadBackup { .. } => ("backup_status", std.json.Value.Null),
+        .ChooseFiles { title, extension } => ("choose_files", list([text(title), text(extension)])),
+        .Import { path } => ("import_from_file", text(path)),
+        .FindRaycast => ("detect_raycast", std.json.Value.Null),
+        .OpenApp { path } => ("execute_app", text(path)),
+        .ShowError(why) => ("error", text(why)),
+        .Close => ("close", std.json.Value.Null),
+    }
+    (name.clone(), list([text(name), args]))
+}
+
+@derive(Copy, Eq)
+priv enum NodeKind { Label, Field, Control }
+
+priv struct Node { id: ui.Id, kind: NodeKind, name: str, shown: std.json.Value }
+
+/// What was drawn, in order, read back from the frame.
+priv fn Session.nodes(s: Session) -> Vec<Node> {
+    let tree = s.scene.slab.v.decl
+    let c = look.colors(s.p.shade)
+    let out: Vec<Node> = []
+    for i in 0..tree.len() {
+        let name = part(tree.bytes, tree.text_at[i], tree.text_len[i])
+        if name.is_empty() { continue }
+        let marks = [m for m in tree.marks if m.node == i.to_u32()]
+        let flags: u8 = 0
+        let hint = ""
+        let is_switch = false
+        let field: Option<(str, str)> = .None
+        for m in marks {
+            flags = flags | m.flags
+            if m.is_switch { is_switch = true }
+            if m.field_label is .Some((at, len)) {
+                field = .Some((part(tree.bytes, at, len), part(tree.bytes, m.value_at, m.value_len)))
+            } else { hint = part(tree.bytes, m.value_at, m.value_len) }
+        }
+        let ink = tree.styles[tree.style[i].to_u64()].color
+        let color = if ink == .Some(c.danger) { "danger" } else if ink == .Some(c.accent) { "accent" } else if ink == .Some(c.warn) { "warning" } else if ink == .Some(c.back) { "primary" } else { "" }
+        let disabled = flags & ui.DISABLED != 0
+        let (kind, shown): (NodeKind, std.json.Value) = if field is .Some((label, value)) {
+            name = label.clone()
+            (.Field, list([text("field"), text(label), text(value)]))
+        } else if is_switch { (.Control, list([text("switch"), text(name), flag(flags & ui.CHECKED != 0)])) }
+        else if disabled || tree.kind[i] is .Button { (.Control, list([text("button"), text(name), text(color), flag(!disabled), text(hint)])) }
+        else { (.Label, list([text("text"), text(name), text(color)])) }
+        out.push(Node { id: tree.id[i], kind, name, shown })
+    }
+    out
+}
+
+priv fn Session.seen(s: Session) -> Vec<std.json.Value> {
+    let out = [n.shown.clone() for n in s.nodes()]
+    let tree = s.scene.slab.v.decl
+    for i in 0..tree.len() {
+        let r = s.scene.slab.shown.presented[i]
+        if r.x < 0.0 || r.x + r.w > look.WIDTH + 0.01 || r.y + r.h > TALL { out.push(list([text("outside the window"), text("${tree.id[i].bits}")])) }
+    }
+    out
+}
+
+priv fn part(bytes: [u8], at: u32, len: u32) -> str {
+    std.text.from_utf8_slice(bytes[at.to_u64()..at.to_u64() + len.to_u64()]) ?? "not UTF-8"
+}
+
+priv fn config(v: std.json.Value) -> store.Config fails { std.NotFound } {
+    let b = v.get("backup")?
+    store.Config {
+        active_workspace: "personal", workspaces: [], show_snippets_inline: yes(v, "show_snippets_inline")?,
+        show_quicklinks_inline: yes(v, "show_quicklinks_inline")?, screenshot_dirs: texts(v.get("screenshot_dirs")?)?,
+        check_updates_on_launch: yes(v, "check_updates_on_launch")?,
+        backup: store.BackupConfig {
+            enabled: yes(b, "enabled")?, remote: said(b, "remote")?, branch: said(b, "branch")?,
+            include_analytics: yes(b, "include_analytics")?, last_synced_ms: .None, last_error: .None, auto_interval_min: 10, extra: [],
+        },
+        enable_recommendations: yes(v, "enable_recommendations")?, theme: .None, extra: [],
+    }
+}
+
+priv fn yes(v: std.json.Value, key: str) -> bool fails { std.NotFound } { v.get(key)?.as_bool() ?? false }
+priv fn count(v: std.json.Value, key: str) -> u64 fails { std.NotFound } { v.get(key)?.as_u64() ?? 0 }
+priv fn said(v: std.json.Value, key: str) -> str fails { std.NotFound } { v.get(key)?.as_str() ?? "" }
+priv fn texts(v: std.json.Value) -> Vec<str> fails { std.NotFound } { [v.at(i)?.as_str() ?? "" for i in 0..v.len()] }
+priv fn text(s: str) -> std.json.Value { .Str { value: s.clone() } }
+priv fn flag(b: bool) -> std.json.Value { .Bool { value: b } }
+priv fn list(move items: Vec<std.json.Value>) -> std.json.Value { .List { items: items.items } }
+priv fn object(members: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let o = std.json.object()
+    for m in members { o.push(m.0, m.1) }
+    o.finish()
+}

@@ -1,0 +1,7 @@
+namespace shortcuts
+
+/// `key` is the number macOS gives a key by its place on the keyboard.
+pub struct Shortcut { pub key: u32, pub cmd: bool = false, pub shift: bool = false, pub ctrl: bool = false, pub opt: bool = false, pub label: str }
+
+pub const PALETTE: Shortcut = Shortcut { key: 49, cmd: true, label: "⌘ Space" }
+pub const CLIPBOARD: Shortcut = Shortcut { key: 9, cmd: true, shift: true, label: "⌘⇧V" }

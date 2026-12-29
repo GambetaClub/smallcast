@@ -1,0 +1,19 @@
+namespace store
+
+// `std.text.trim` only knows ASCII whitespace; the old app trims all of Unicode's.
+priv fn trim_start(s: str) -> view str {
+    for (at, c) in std.text.char_indices(s) {
+        if !std.text.is_whitespace(c) { return s[at..s.len()] }
+    }
+    s[s.len()..s.len()]
+}
+
+priv fn trim_end(s: str) -> view str {
+    let end = 0u64
+    for (at, c) in std.text.char_indices(s) {
+        if !std.text.is_whitespace(c) { end = at + std.text.decode_char(s, at).len }
+    }
+    s[0..end]
+}
+
+priv fn trim(s: str) -> view str { trim_start(trim_end(s)) }

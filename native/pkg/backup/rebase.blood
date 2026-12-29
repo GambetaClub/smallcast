@@ -1,0 +1,145 @@
+namespace backup
+
+priv struct Change { path: str, added: bool, removed: bool }
+
+// Call with the store's lock held and nothing left to commit.
+priv fn rebase(root: str, c: store.BackupConfig, overwritten_too: bool)
+    needs { live.Programs, std.sys.Fs } fails { live.Failed, std.sys.IoError } {
+    // A run cut short can have left it.
+    clear_merge(root)?
+    let .Some(theirs) = commit_at(root, tracking(c))? else {
+        tidy(root, c, .None)?
+        return
+    }
+    let shared = line_of(root, ["merge-base", theirs.clone(), "HEAD"])?
+    // The newest commit of ours the remote is known to have had. If it no longer has it, someone forced a push over it.
+    let had = line_of(root, ["merge-base", "--fork-point", tracking(c), "HEAD"])?
+    let base = shared.clone()
+    if had is .Some(known) && !(shared is .Some(s) && s == known) {
+        if !overwritten_too {
+            fail live.Failed {
+                why: "Another machine replaced the backup. Click Pull to take its version and lose what only this machine had backed up, or Force Push to put yours back.",
+            }
+        }
+        base = had.clone()
+    }
+    if base is .Some(b) && b == theirs {
+        tidy(root, c, base)?
+        return
+    }
+    if keep_theirs(root, theirs)? { commit(root, c, .None)? }
+    let ours = said(git(root, ["rev-parse", "HEAD"])?, "git rev-parse")?.trim()
+    errdefer { clear_merge(root) ?? () }
+    done(git(root, ["worktree", "add", "--quiet", "--no-checkout", "--detach", merge_dir(root), ours.clone()])?, "git worktree")?
+    let onto = cleaned(root, c, theirs, is_replaced)?
+    // What both sides leave out must also be missing from what they are compared with, or git sees a conflict.
+    let from = if base is .Some(b) { cleaned(root, c, b, is_private)? } else { onto.clone() }
+    let tip = ours.clone()
+    if from != (base ?? onto.clone()) || is_private_since(root, c, base)? {
+        tip = squashed(root, c, if base.is_some() { .Some(from.clone()) } else { .None })?
+    } else if base == shared {
+        // Then git also leaves out a change that both sides made.
+        from = onto.clone()
+    }
+    done(git_in_merge(root, ["reset", "--hard", "--quiet", tip])?, "git reset")?
+    // No file here is ever renamed, but git takes a new one for a deleted one with the same text. Its default strategy cannot be told not to.
+    let ran = git_in_merge(root, ["rebase", "--strategy=recursive", "-Xno-renames", "--onto", onto, from])?
+    if !succeeded(ran) {
+        fail live.Failed {
+            why: "Pull/rebase failed — resolve manually with `git` in ${git_dir(root)}, or click Force Push to overwrite remote: ${complaint(ran)}",
+        }
+    }
+    let after = said(git_in_merge(root, ["rev-parse", "HEAD"])?, "git rev-parse")?.trim()
+    if after != ours {
+        check_names(root)?
+        // The store waits for the lock, but a person's editor does not.
+        if !unsaved(root, c)?.is_empty() { fail live.Failed { why: "Something changed a file during the sync. Nothing was replaced; sync again." } }
+        apply(root, changes(root, c, ours, after)?)?
+        // Last: until HEAD moves, a run cut short is committed as our own change, and the same rebase then settles it.
+        done(git(root, ["reset", "--mixed", "--quiet", after])?, "git reset")?
+    }
+    clear_merge(root)?
+}
+
+// Two names in the backup can be one file here: a Mac disk ignores case. Then git put one text over the other.
+priv fn check_names(root: str) needs { live.Programs } fails { live.Failed } {
+    done(git_in_merge(root, ["reset", "--hard", "--quiet"])?, "git reset")?
+    let mixed = said(git_in_merge(root, ["-c", "core.quotePath=false", "status", "--porcelain", "--untracked-files=no"])?, "git status")?
+    if mixed.is_empty() { return }
+    fail live.Failed {
+        why: "Two files have names that are the same to this disk (${mixed.lines()[0][3..]}). Rename one of them, here or on the other machine, and sync again.",
+    }
+}
+
+priv fn clear_merge(root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for dir in [merge_dir(root), std.path.join(git_dir(root), "worktrees/merge")] {
+        if std.sys.Fs.exists(dir)? { std.sys.Fs.remove_tree(dir)? }
+    }
+}
+
+priv fn changes(root: str, c: store.BackupConfig, ours: str, after: str) -> Vec<Change>
+    needs { live.Programs } fails { live.Failed } {
+    let args: Vec<str> = ["diff-tree", "-r", "-z", "--no-renames", "--name-status", ours.clone(), after.clone()]
+    args.append_move(backed_up(c))
+    // "M\0path\0A\0path\0"
+    let parts = said(git(root, args)?, "git diff-tree")?.split("\0")
+    let out: Vec<Change> = []
+    let i = 0u64
+    while i + 1 < parts.len() {
+        out.push(Change { path: parts[i + 1].clone(), added: parts[i] == "A", removed: parts[i] == "D" })
+        i += 2
+    }
+    out
+}
+
+priv fn apply(root: str, all: Vec<Change>) needs { std.sys.Fs } fails { live.Failed, std.sys.IoError } {
+    for x in all { if !x.removed { check(root, x, all)? } }
+    for x in all {
+        // A file only renamed from `A` to `a` is still there, and `place` replaces it.
+        if !x.removed || file_at(std.path.join(merge_dir(root), x.path)).is_some() { continue }
+        std.sys.Fs.remove(std.path.join(root, x.path))?
+        drop_empty_folders(root, x.path)
+    }
+    for x in all { if !x.removed { place(root, x.path)? } }
+}
+
+// Everything is checked before the first live file changes.
+priv fn check(root: str, x: Change, all: Vec<Change>) needs { std.sys.Fs } fails { live.Failed, std.sys.IoError } {
+    let live_path = std.path.join(root, x.path)
+    if x.added && file_at(live_path) is .Some(here) && !all.any({ r => r.removed && is_file(here, std.path.join(root, r.path)) }) {
+        fail live.Failed { why: "The backup has ${x.path}, and the one here was never backed up because git ignores it. Move it away first." }
+    }
+    if !x.path.ends_with(".json") || x.path.starts_with("themes/") { return }
+    // Another machine can have pushed conflict markers, and the store refuses to open such a file.
+    let bytes = std.sys.Fs.read(std.path.join(merge_dir(root), x.path))?
+    let _ = std.json.Doc.parse_bytes_with(bytes, std.json.ParseOptions { surrogates: .Reject }) catch {
+        e => fail live.Failed { why: "The backup's ${x.path} is damaged (${e.format_in(bytes)}). Click Force Push to overwrite remote." }
+    }
+}
+
+priv fn file_at(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } {
+    if (try std.sys.Fs.lstat(path)) is .Ok(st) && !(st.kind is .Dir) { .Some(st) } else { .None }
+}
+
+priv fn is_file(st: std.sys.Stat, path: str) -> bool needs { std.sys.Fs } {
+    file_at(path) is .Some(other) && other.file_id() == st.file_id()
+}
+
+priv fn place(root: str, path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let from = std.path.join(merge_dir(root), path)
+    let to = std.path.join(root, path)
+    store.create_folder(std.path.parent(to) ?? root.clone())?
+    match std.sys.Fs.lstat(from)?.kind {
+        .Dir => {}
+        .File => store.replace(to, std.sys.Fs.read(from)?)?,
+        _ => std.sys.Fs.rename(from, to)?,
+    }
+}
+
+priv fn drop_empty_folders(root: str, path: str) needs { std.sys.Fs } {
+    let dir = std.path.parent(path) ?? ""
+    if dir.is_empty() || dir == "." { return }
+    // `remove` refuses a folder that holds anything.
+    std.sys.Fs.remove(std.path.join(root, dir)) catch { std.sys.IoError { .. } => { return } }
+    drop_empty_folders(root, dir)
+}

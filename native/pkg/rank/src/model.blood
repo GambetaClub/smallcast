@@ -1,0 +1,204 @@
+namespace rank
+
+priv const FEATURES: u64 = 7
+priv const HALF_LIFE_HOURS: f32 = 168.0
+priv const NEGATIVES: u64 = 4
+priv const LEARNING_RATE: f32 = 0.05
+priv const L2: f32 = 0.005
+priv const EPOCHS: u64 = 5
+priv const SESSION_MS: u64 = 1_800_000
+priv const MIN_EVENTS: u64 = 20
+priv const DAY_SECONDS: u64 = 86_400
+priv const MAX_SECONDS: u64 = 8_210_266_876_799
+
+@derive(std.Json)
+pub struct ItemStats {
+    pub exec_count: u32
+    pub last_used_ms: u64
+    pub tod_counts: Vec<u32>
+    pub dow_counts: Vec<u32>
+    pub kind: str
+}
+
+/// The app's `recommender_state.json`.
+@derive(std.Json)
+pub struct Model {
+    pub weights: Vec<f32>
+    pub items: Map<str, ItemStats>
+    pub kind_counts: Map<str, u32>
+    pub train_examples: u64
+    pub last_event_ms: u64
+    pub trained_at_ms: u64
+}
+
+priv struct Event { at_ms: u64, key: str, kind: str }
+
+priv struct Example { picked: [f32; 7], others: Vec<[f32; 7]> }
+
+fn ItemStats.new(kind: str) -> ItemStats {
+    ItemStats { exec_count: 0, last_used_ms: 0, tod_counts: [0, 0, 0, 0], dow_counts: [0, 0], kind: kind.clone() }
+}
+
+pub fn Model.new() -> Model {
+    Model { weights: Vec.filled(FEATURES, 0.0), items: Map.new(), kind_counts: Map.new(), train_examples: 0, last_event_ms: 0, trained_at_ms: 0 }
+}
+
+/// An unreadable state is a new model, as the app treats it.
+pub fn Model.from_json(text: str) -> Model {
+    let m = std.json.decode<Model>(text) catch { std.json.Bad { .. } => return Model.new() }
+    let ok = m.weights.len() == FEATURES
+    m.items.for_each { _, s => if s.tod_counts.len() != 4 || s.dow_counts.len() != 2 { ok = false } }
+    if ok { m } else { Model.new() }
+}
+
+pub fn Model.to_json(m: Model) -> str {
+    std.json.format_pretty(std.json.encode(m)) ?? ""
+}
+
+priv fn part_of_day(at_ms: u64) -> u64 {
+    let hour = at_ms / 1000 % DAY_SECONDS / 3600
+    if hour >= 5 && hour < 12 { 0 } else if hour >= 12 && hour < 17 { 1 } else if hour >= 17 && hour < 22 { 2 } else { 3 }
+}
+
+priv fn is_weekend(at_ms: u64) -> u64 {
+    if (at_ms / 1000 / DAY_SECONDS + 3) % 7 < 5 { 0 } else { 1 }
+}
+
+priv fn affinity(counts: Vec<u32>, at: u64) -> f32 needs { Libm } {
+    let total: u64 = 0
+    for n in counts { total += n.to_u64() }
+    let buckets = counts.len().to_f32()
+    Libm.ln32((counts[at].to_f32() + 1.0) / (total.to_f32() + buckets)) - Libm.ln32(1.0 / buckets)
+}
+
+priv fn features(s: ItemStats, kind_total: u32, now_ms: u64) -> [f32; 7] needs { Libm } {
+    let age_ms = if now_ms > s.last_used_ms { now_ms - s.last_used_ms } else { 0 }
+    [
+        1.0,
+        Libm.ln32(1.0 + s.exec_count.to_f32()),
+        Libm.exp32(-(age_ms.to_f32() / 3_600_000.0) / HALF_LIFE_HOURS),
+        affinity(s.tod_counts, part_of_day(now_ms)),
+        affinity(s.dow_counts, is_weekend(now_ms)),
+        if age_ms > 0 && age_ms <= SESSION_MS { 1.0 } else { 0.0 },
+        Libm.ln32(1.0 + kind_total.to_f32()),
+    ]
+}
+
+priv fn dot(w: Vec<f32>, f: [f32; 7]) -> f32 {
+    let sum: f32 = 0.0
+    for i in 0..FEATURES { sum += w[i] * f[i] }
+    sum
+}
+
+priv fn sigmoid(x: f32) -> f32 needs { Libm } {
+    if x >= 0.0 { return 1.0 / (1.0 + Libm.exp32(-x)) }
+    let e = Libm.exp32(x)
+    e / (1.0 + e)
+}
+
+pub fn Model.scores(m: Model, now_ms: u64) -> Map<str, f32> needs { Libm } {
+    let out: Map<str, f32> = Map.new()
+    m.items.for_each { key, s =>
+        if s.exec_count > 0 {
+            let f = features(s, m.kind_counts.get(s.kind) ?? 0, now_ms)
+            out.insert(key.clone(), sigmoid(dot(m.weights, f)))
+        }
+    }
+    out
+}
+
+priv fn read_event(line: str) -> Option<Event> {
+    let doc = std.json.Doc.parse_with(line, std.json.ParseOptions { surrogates: .Reject }) catch { std.json.Bad { .. } => return .None }
+    let root = doc.root()
+    let kind = root.get("kind")?.as_str()?
+    let data = root.get("data")?
+    let item_kind = data.get("kind")?.as_str()?
+    if kind != "execute" || !data.get("success")?.as_bool()? { return .None }
+    if item_kind == "command" || item_kind == "clipboard" || item_kind.is_empty() { return .None }
+    let at_ms = if root.get("ts") is .Some(ts) { ts.as_u64() ?? 0 } else { 0 }
+    let name = if data.get("name") is .Some(n) { n.as_str() ?? "" } else { "" }
+    .Some(Event { at_ms, key: "$item_kind:$name", kind: item_kind })
+}
+
+priv fn next_random(seed: u64) -> u64 {
+    let x = seed
+    x = x ^ (x >> 12)
+    x = x ^ (x << 25)
+    x = x ^ (x >> 27)
+    x.wrapping_mul(0x2545F4914F6CDD1D)
+}
+
+fn Model.count(mut m: Model, e: Event) {
+    let at = m.items.ensure(e.key.clone(), ItemStats.new(e.kind))
+    m.items.with_value_mut(at, { s =>
+        s.exec_count += 1
+        s.last_used_ms = e.at_ms
+        s.tod_counts[part_of_day(e.at_ms)] += 1
+        s.dow_counts[is_weekend(e.at_ms)] += 1
+    })
+    m.kind_counts.insert(e.kind.clone(), (m.kind_counts.get(e.kind) ?? 0) + 1)
+}
+
+fn Model.learn(mut m: Model, better: [f32; 7], worse: [f32; 7]) needs { Libm } {
+    let p = sigmoid(dot(m.weights, worse) - dot(m.weights, better))
+    for i in 0..FEATURES {
+        let gradient = p * (worse[i] - better[i]) + 2.0 * L2 * m.weights[i]
+        m.weights[i] -= LEARNING_RATE * gradient
+    }
+}
+
+pub fn Model.train(log: str, now_ms: u64) -> Model needs { Libm } {
+    let m = Model.new()
+    m.trained_at_ms = now_ms
+    let events: Vec<Event> = []
+    for line in log.lines_views() { if read_event(line) is .Some(e) { events.push(e) } }
+    events.sort_by { a, b => a.at_ms.cmp(b.at_ms) }
+    if events.len() < MIN_EVENTS {
+        for e in events {
+            m.last_event_ms = e.at_ms
+            if e.at_ms / 1000 <= MAX_SECONDS { m.count(e) }
+        }
+        m.train_examples = events.len()
+        return m
+    }
+
+    let examples: Vec<Example> = []
+    let seen: Vec<str> = []
+    let random: u64 = 0x9E3779B97F4A7C15
+    let unknown = ItemStats.new("")
+    for e in events {
+        if e.at_ms / 1000 > MAX_SECONDS { continue }
+        let known = m.items.contains(e.key)
+        let picked = features(m.items.get_view(e.key) ?? unknown, m.kind_counts.get(e.kind) ?? 0, e.at_ms)
+        let others: Vec<[f32; 7]> = [features(unknown, 0, e.at_ms)]
+        if seen.len() >= 2 {
+            for _ in 0..NEGATIVES {
+                random = next_random(random)
+                let key: view str = seen[random % seen.len()]
+                if key == e.key { continue }
+                if m.items.get_view(key) is .Some(s) {
+                    others.push(features(s, m.kind_counts.get(s.kind) ?? 0, e.at_ms))
+                }
+            }
+        }
+        examples.push(Example { picked, others })
+        if !known { seen.push(e.key.clone()) }
+        m.count(e)
+        m.train_examples += 1
+        m.last_event_ms = e.at_ms
+    }
+
+    let order = [i for i in 0..examples.len()]
+    for _ in 0..EPOCHS {
+        let i = order.len()
+        while i > 1 {
+            random = next_random(random)
+            i -= 1
+            order.swap(i, random % (i + 1))
+        }
+        for at in order {
+            for other in examples[at].others { m.learn(examples[at].picked, other) }
+        }
+    }
+    m
+}

@@ -1,0 +1,161 @@
+namespace reports
+
+pub struct HelpGroup { pub title: str, pub blurb: str = "", pub features: Vec<Feature> }
+
+pub struct Feature { pub name: str, pub shortcut: Vec<Keys> = [], pub command: str = "", pub description: str }
+
+pub enum Keys { Key { label: str }, Text { text: str } }
+
+priv fn help() -> Body {
+    .Help { groups: help_groups(), footer: "${shortcuts.PALETTE.label} shows and hides smallcast. Your data stays in a folder on this Mac." }
+}
+
+priv fn help_groups() -> Vec<HelpGroup> {
+    [
+        HelpGroup {
+            title: "Palette basics", blurb: "${shortcuts.PALETTE.label} works in every app. Type a few letters of a name; small typing mistakes are fine."
+            features: [
+                Feature {
+                    name: "Toggle palette", shortcut: [.Key(shortcuts.PALETTE.label)]
+                    description: "Shows the panel, or hides it if it is open. It also hides when you click somewhere else."
+                }
+                Feature {
+                    name: "Run / open selected", shortcut: [.Key("↵")]
+                    description: "Does what suits the row: opens an app, a file or a link, pastes a snippet, starts a command."
+                }
+                Feature {
+                    name: "Navigate", shortcut: [.Key("↑"), .Text("/"), .Key("↓"), .Text(" · "), .Key("⌃N"), .Text("/"), .Key("⌃P")]
+                    description: "Moves up and down the list. The ⌃ keys do the same as the arrows."
+                }
+                Feature {
+                    name: "Edit selected", shortcut: [.Key("⌘E")]
+                    description: "Changes the chosen snippet or quicklink in a form."
+                }
+                Feature {
+                    name: "Delete selected", shortcut: [.Key("⌘⌫")]
+                    description: "Removes a snippet, a quicklink or a clipboard entry. For the first two, press it twice within 4 seconds."
+                }
+                Feature {
+                    name: "Close", shortcut: [.Key("esc")]
+                    description: "Hides the panel. In a form or on a page like this one it goes back to the list."
+                }
+            ]
+        }
+        HelpGroup {
+            title: "Snippets & Quicklinks"
+            features: [
+                Feature {
+                    name: "Create Snippet", shortcut: [.Key("⌘N")], command: "create.snippet"
+                    description: "Saves a text you use often. The form starts with what you copied last."
+                }
+                Feature {
+                    name: "Create Quicklink", command: "create.quicklink"
+                    description: "Saves a web address under a name. Put a word in braces, like {city}, and you are asked for it each time."
+                }
+                Feature {
+                    name: "Search Snippets", command: "search.snippets"
+                    description: "Lists your snippets and nothing else, even if Preferences keeps them out of the first list."
+                }
+                Feature {
+                    name: "Search Quicklinks", command: "search.quicklinks"
+                    description: "Lists your quicklinks and nothing else."
+                }
+            ]
+        }
+        HelpGroup {
+            title: "Plugins", blurb: "Lists of what is already on this Mac."
+            features: [
+                Feature {
+                    name: "Apps"
+                    description: "Every app in the Applications folders of this Mac and of your account."
+                }
+                Feature {
+                    name: "Find Files", command: "files.find"
+                    description: "Finds files in your home folder with fsearch, a separate program. Add :pdf or another ending, :img for pictures or :newest for the latest. Begin with / to find folders. ⌘C copies the path and ⌘R shows the file in Finder. A right click offers the path too, and a row can be dragged into another app."
+                }
+                Feature {
+                    name: "Find Screenshots", command: "files.screenshots"
+                    description: "Shows your latest screenshots with a large picture. ↵ copies the picture."
+                }
+                Feature {
+                    name: "Search Skills", command: "skills.search"
+                    description: "Lists the skills of Claude Code, your own and those of plugins, with their text. ↵ copies the path of the file and ⌘⇧C its text."
+                }
+                Feature {
+                    name: "Show Clipboard History", shortcut: [.Key(shortcuts.CLIPBOARD.label)], command: "show.clipboard"
+                    description: "Lists the texts you copied. ↵ pastes one again and ⌘⌫ forgets it."
+                }
+            ]
+        }
+        HelpGroup {
+            title: "System", blurb: "Commands for the Mac itself. Those that close or delete something ask you first."
+            features: [
+                Feature {
+                    name: "System Settings pages"
+                    description: "Type the name of a page, such as Sound or Wi-Fi, and ↵ opens it."
+                }
+                Feature {
+                    name: "Lock Screen", command: "system.lock"
+                    description: "Locks the Mac by pressing ⌃⌘Q for you, so macOS must allow smallcast under Accessibility."
+                }
+                Feature {
+                    name: "Sleep", command: "system.sleep"
+                    description: "Puts the Mac to sleep at once."
+                }
+                Feature {
+                    name: "Empty Trash", command: "system.empty_trash"
+                    description: "Has Finder delete everything in the Trash for good, after you say yes."
+                }
+                Feature {
+                    name: "Restart", command: "system.restart"
+                    description: "Restarts the Mac after you say yes. An app with unsaved work can still stop it."
+                }
+                Feature {
+                    name: "Shut Down", command: "system.shut_down"
+                    description: "Turns the Mac off after you say yes."
+                }
+                Feature {
+                    name: "Log Out", command: "system.log_out"
+                    description: "Ends your macOS session after you say yes."
+                }
+            ]
+        }
+        HelpGroup {
+            title: "Other"
+            features: [
+                Feature {
+                    name: "Open Preferences", shortcut: [.Key("⌘,")], command: "open.preferences"
+                    description: "Opens the settings: login, updates, search, screenshot folders, ranking, backup and import."
+                }
+                Feature {
+                    name: "Theme"
+                    description: "Preferences → General. Simple follows the light or dark look of macOS. Blood is always dark, with red."
+                }
+                Feature {
+                    name: "Show Help", command: "help.show"
+                    description: "Opens this page."
+                }
+                Feature {
+                    name: "Show Analytics", command: "show.analytics"
+                    description: "Shows what you search for and open most, and how often. The numbers come from a log on this Mac that is sent to nobody."
+                }
+                Feature {
+                    name: "Check for Updates", command: "app.check_updates"
+                    description: "Looks for a newer smallcast now and says what it found. By itself it looks once a day, unless you switch that off in Preferences. An update installs while you are away from the Mac or when you quit, never while the panel is open. A copy built from the source does not update itself."
+                }
+                Feature {
+                    name: "Backup to git"
+                    description: "Keeps a copy of your data in a git repository of yours. Set it up in Preferences. Once it is on, changes are pushed about every 10 minutes, or when you press Sync now. Texts of sensitive snippets and the clipboard are never in it, and the usage log only if you ask for it."
+                }
+                Feature {
+                    name: "Smart palette ranking"
+                    description: "Puts what you are likely to want first, before you type. It learns on this Mac from what you opened, how often, how recently and at what time of day. It is off until you turn it on in Preferences."
+                }
+                Feature {
+                    name: "Import from Raycast"
+                    description: "Reads the snippets and quicklinks that Raycast can export as JSON. The button is in Preferences."
+                }
+            ]
+        }
+    ]
+}

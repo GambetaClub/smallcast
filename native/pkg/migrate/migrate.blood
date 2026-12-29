@@ -1,0 +1,93 @@
+namespace migrate
+
+/// `path` is relative to the old folder, or absolute for the web view's database.
+@derive(std.Json)
+pub struct Problem { pub path: str, pub why: str }
+
+/// Damaged files and `extras`, which the new app does not know, are under `migration/kept` in the new folder.
+@derive(std.Json)
+pub struct Report { pub problems: Vec<Problem>, pub extras: Vec<str> }
+
+pub enum Outcome { Copied { report: Report }, AlreadyCopied, HasOwnData, NoOldData }
+
+/// `recents.json` in the new folder is a list of these, newest first; `zoom.json` is a number.
+@derive(std.Json)
+pub struct Recent { pub key: str, pub at_ms: u64 }
+
+priv const PRIVATE_FILE: u32 = 0o600
+
+/// Call before anything opens the new folder's store.
+pub fn copy_once(old: str, new: str, home: str) -> Outcome needs { std.sys.Fs } fails { std.sys.IoError } {
+    let done = std.path.join(new, "migration")
+    // Asked first: another start moves its files into place only after `done` exists.
+    let own = has_data(new)?
+    if std.sys.Fs.exists(done)? {
+        settle(new)?
+        return .AlreadyCopied
+    }
+    if own { return .HasOwnData }
+    if !(kind_of(old) is .Some(.Dir)) { return .NoOldData }
+    store.create_folder(new)?
+    let (pid, nonce) = std.sys.Fs.temp_seed("migration")
+    let stage = std.path.join(new, "migration.$pid.$nonce.tmp")
+    let report = try {
+        let report = prepare(old, stage, home)?
+        // Fails when another start got here first, because `done` is never empty.
+        std.sys.Fs.rename(stage, done)?
+        report
+    } catch {
+        std.sys.IoError { kind, path } => {
+            std.sys.Fs.remove_tree(stage) ?? ()
+            if !std.sys.Fs.exists(done)? { fail std.sys.IoError { kind, path } }
+            settle(new)?
+            return .AlreadyCopied
+        }
+    }
+    settle(new)?
+    .Copied { report }
+}
+
+priv fn prepare(old: str, stage: str, home: str) -> Report needs { std.sys.Fs } fails { std.sys.IoError } {
+    let c = Copy {
+        old: old.clone(), data: std.path.join(stage, "data"), kept: std.path.join(stage, "kept"),
+        report: Report { problems: [], extras: [] },
+    }
+    store.create_folder(c.data)?
+    old_folder(mut c, home)?
+    web_values(mut c, home, std.path.join(stage, "web"))?
+    write_new(std.path.join(stage, "report.json"), std.bytes.of_str(std.json.encode(c.report)))?
+    sync_tree(stage)?
+    c.report
+}
+
+priv fn settle(new: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    sync_dir(new)?
+    let done = std.path.join(new, "migration")
+    let data = std.path.join(done, "data")
+    if std.sys.Fs.exists(data)? {
+        for entry in list_or_empty(data)? {
+            let to = std.path.join(new, entry.name)
+            if std.sys.Fs.exists(to)? {
+                store.create_folder(std.path.join(done, "kept"))?
+                to = std.path.join(std.path.join(done, "kept"), entry.name)
+            }
+            allow(.NotFound, try std.sys.Fs.rename(std.path.join(data, entry.name), to))?
+        }
+        sync_dir(new)?
+        sync_dir(done)?
+        allow(.NotFound, try std.sys.Fs.remove(data))?
+    }
+    for entry in std.sys.Fs.list(new)? {
+        if entry.name.starts_with("migration.") && entry.name.ends_with(".tmp") {
+            std.sys.Fs.remove_tree(std.path.join(new, entry.name)) ?? ()
+        }
+    }
+}
+
+priv fn has_data(new: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let names = [
+        "config.json", "workspaces", "clipboard.json", "analytics.jsonl", "recommender_state.json", "recents.json", "zoom.json",
+    ]
+    for name in names { if std.sys.Fs.exists(std.path.join(new, name))? { return true } }
+    false
+}

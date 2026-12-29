@@ -1,0 +1,26 @@
+namespace rank
+
+priv const MAX_RECENTS: u64 = 24
+
+@derive(std.Json)
+pub struct Recent { pub key: str, pub at_ms: u64 }
+
+pub struct Recents { pub items: Vec<Recent> = [] }
+
+pub fn Recents.touch(mut r: Recents, key: str, now_ms: u64) {
+    let known = false
+    for item in mut r.items {
+        if item.key == key {
+            item.at_ms = now_ms
+            known = true
+        }
+    }
+    if !known { r.items.push(Recent { key: key.clone(), at_ms: now_ms }) }
+    r.items.sort_by { a, b => b.at_ms.cmp(a.at_ms) }
+    r.items.truncate(MAX_RECENTS)
+}
+
+fn Recents.last_used(r: Recents, key: str) -> u64 {
+    for item in r.items { if item.key == key { return item.at_ms } }
+    0
+}

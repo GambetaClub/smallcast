@@ -1,0 +1,14 @@
+namespace live
+
+// Only `Doc` can refuse a lone surrogate.
+priv fn parse(bytes: [u8]) -> std.json.Value fails { std.json.Bad } {
+    std.json.Doc.parse_bytes_with(bytes, std.json.ParseOptions { surrogates: .Reject })?
+    std.json.Value.parse_bytes(bytes)?
+}
+
+priv fn elements(v: std.json.Value) -> Option<Vec<std.json.Value>> {
+    match v {
+        .List { items } => .Some([items[i].clone() for i in 0..items.len()]),
+        _ => .None
+    }
+}
