@@ -1,0 +1,21 @@
+<?xml version="1.0" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>smallcast</title>
+        <sparkle:bundleIdentifier>com.smallcast.blood</sparkle:bundleIdentifier>
+        <item>
+            <title>0.4.0</title>
+            <pubDate>Tue, 29 Dec 2026 18:11:54 -0300</pubDate>
+            <link>https://github.com/GambetaClub/smallcast</link>
+            <sparkle:version>0.4.0</sparkle:version>
+            <sparkle:shortVersionString>0.4.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/GambetaClub/smallcast/releases/download/v0.4.0/smallcast-0.4.0.zip" length="4275420" type="application/octet-stream" sparkle:edSignature="AcWS5KPiwyAzRZl6IahEvQQQ18XmMY1Pq7KKDeSDZ8BuMiDogPdoPOET9z7OpgOSUHOT3GmjSSKIazqVdpksCA=="></enclosure>
+        </item>
+    </channel>
+</rss><!-- sparkle-signatures:
+edSignature: d/f57t4DEZF9DoROQXw3GckNJEaejqS9KfvlNYQxOhvCkcRRb+LtkkjiF1ZBUMS3Ss6TR99y8Z9BzbXFBgmfAg==
+length: 1277
+-->
