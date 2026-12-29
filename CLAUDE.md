@@ -38,7 +38,7 @@ native/app/check/updates.sh                                # updates, from a fee
 just install                                               # bundle.sh, then replace /Applications/smallcast.app
 ```
 
-- `check.sh` never shows a window: `check/hidden.m` keeps the app off the screen, and `check/hidden_proof.swift` fails the run if a window shows or the app comes to the front.
+- `check.sh` never shows a window: `check/hidden.m` keeps the app off the screen, and `check/hidden_proof.swift` fails the run if a window shows or the app comes to the front. Only with `CHECK_SHOWN=1` does it show one, for the virtual display of GitHub, which stops drawing windows off the screen. Never set that on a Mac someone uses.
 - `backup`, `forms`, `launcher`, `live`, `migrate`, `preferences`, `rank`, `reports` and `store` each have a `parity/run.sh`. Run the one of each package you change.
 - The harnesses of `backup`, `live`, `migrate` and `store` need Python 3.10 or newer in `PYTHON`; the `python3` of macOS is 3.9. All but `forms`, `preferences` and `reports` need cargo. `forms`, `launcher`, `preferences`, `rank` and `reports` need node.
 - `native/release.sh <version>` builds, signs, notarizes and packs a release, and with `--publish` puts it on GitHub, in the update feed and on the website. It stops while its update key or certificates are missing. `native/release.sh --site` publishes only the website, which is `site/` as last committed. `app/sparkle.sh` downloads Sparkle, and `app/seal.sh` puts it in the bundle. A bundle from `bundle.sh` has no Sparkle and never looks for updates.

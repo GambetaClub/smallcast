@@ -19,7 +19,10 @@ extern int CGSGetWindowAlpha(int connection, CGWindowID window, float *alpha);
 // The SDK hides CGWindowListCreateImage; screencapture refuses windows outside every display.
 extern CGImageRef capture(CGRect, uint32_t, CGWindowID, uint32_t) __asm("_CGWindowListCreateImage");
 
+static BOOL shown(void) { return getenv("CHECK_SHOWN") != NULL; }
+
 static NSRect moved(NSRect frame) {
+    if (shown()) return frame;
     NSRect displays = NSZeroRect;
     for (NSScreen *screen in NSScreen.screens) displays = NSUnionRect(displays, screen.frame);
     frame.origin.x = MAX(frame.origin.x, NSMaxX(displays) + FAR);
@@ -122,14 +125,14 @@ static void hidden_style(id self, SEL name, NSUInteger wanted) {
     set_style(self, name, wanted & ~NSWindowStyleMaskFullScreen);
 }
 static NSUInteger windowed_style(id self, SEL name) { return style_of(self, name) & ~NSWindowStyleMaskFullScreen; }
-static void transparent(id self, SEL name, CGFloat wanted) { set_opacity(self, name, 0); }
+static void transparent(id self, SEL name, CGFloat wanted) { set_opacity(self, name, shown() ? wanted : 0); }
 static NSWindowAnimationBehavior still(id self, SEL name) { return NSWindowAnimationBehaviorNone; }
 static void hidden_order(NSWindow *self, SEL name, id options) {
     check_guards();
     check_object(self);
     self.ignoresMouseEvents = YES;
     self.collectionBehavior = PINNED;
-    set_alpha(self, @selector(setAlphaValue:), 0);
+    set_alpha(self, @selector(setAlphaValue:), shown() ? 1 : 0);
     if (!NSEqualRects(self.frame, moved(self.frame))) [self setFrame:moved(self.frame) display:NO];
     order(self, name, options);
 }
@@ -176,7 +179,7 @@ static CFDataRef picture(CFMessagePortRef port, SInt32 window, CFDataRef path, v
         CGImageRelease(image);
         image = capture(CGRectNull, kCGWindowListOptionIncludingWindow, window, kCGWindowImageBoundsIgnoreFraming);
     }
-    CGSSetWindowAlpha(connection, window, 0);
+    CGSSetWindowAlpha(connection, window, shown() ? 1 : 0);
     float applied;
     CGSGetWindowAlpha(connection, window, &applied);  // returns once hidden-proof can see the 0
     notify_set_state(pictured, clock_gettime_nsec_np(CLOCK_UPTIME_RAW));

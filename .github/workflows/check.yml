@@ -54,3 +54,5 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/blood
       - run: native/app/check.sh
+        env:
+          CHECK_SHOWN: 1
