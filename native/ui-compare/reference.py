@@ -30,9 +30,10 @@ def quoted(text):
 
 
 def row(at, r):
-    kind = KINDS[r["mark"]]
+    mark = r["mark"].removeprefix("Mark.")
+    kind = KINDS[mark]
     fields = {"title": r["title"], "subtitle": r["subtitle"], "kind_label": r["badge"], "copy_text": r["path"] or r["title"],
-              "uri_key": f"ref:{at}", "sf_symbol": SYMBOLS.get(r["mark"], "")}
+              "uri_key": f"ref:{at}", "sf_symbol": SYMBOLS.get(mark, "")}
     if kind == "Calc":
         fields["title"] = r["title"].removeprefix("= ")
         fields["answer_from"] = r["subtitle"].split(" — ")[0]

@@ -60,8 +60,10 @@ priv fn wait(mut r: Rig, desk: smallcast.Desk, what: str, holds: |smallcast.Pane
     }
 }
 
+/// A typed character travels in `b`, a key and a shortcut in `a`.
 priv fn post(mut r: Rig, desk: smallcast.Desk, kind: u32, mods: u64, code: u64) needs { smallcast.Front } {
-    let _ = smallcast.NativeSys.post_event(r.panel.window.host_handle(), kind.to_u64(), mods, code.to_i64(), 0)
+    let (a, b): (u64, u64) = if kind == ui.engine.EV_TEXT { (0, code) } else { (code, 0) }
+    let _ = smallcast.NativeSys.post_event(r.panel.window.host_handle(), kind.to_u64(), mods, a.to_i64(), b.to_i64())
     turn(mut r, desk)
 }
 
