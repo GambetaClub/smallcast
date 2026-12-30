@@ -1,42 +1,64 @@
 namespace smallcast.web
 
 /// Answers what the launcher asks for, until it asks for nothing more.
-fn Session.carry(mut s: Session) needs { rank.Libm } {
+fn Session.carry(mut s: Session) needs { Host } {
     while !s.out.is_empty() {
         for request in move std.mem.take(mut s.out) { s.answer(move request) }
     }
 }
 
-fn Session.send(mut s: Session, move input: launcher.Input) needs { rank.Libm } { s.launcher.step(move input, s.now, mut s.out) }
+priv fn Session.reply(mut s: Session, move input: launcher.Input) needs { Host } { s.palette.launcher.step(move input, s.now, mut s.out) }
 
-fn Session.finish(mut s: Session, number: u64, outcome: str) needs { rank.Libm } {
+priv fn Session.finish(mut s: Session, number: u64, outcome: str) needs { Host } {
     if !outcome.is_empty() { s.outcome = outcome.clone() }
-    s.send(.Done(number))
+    s.reply(.Done(number))
 }
+
+/// The page may have a window for this.
+priv fn Session.tell(mut s: Session, what: str, of: str) { s.news.push((what.clone(), of.clone())) }
 
 priv fn file_name(path: str) -> str { std.path.file_name(path) ?? path.clone() }
 
-fn Session.answer(mut s: Session, move request: launcher.Request) needs { rank.Libm } {
+priv fn Session.answer(mut s: Session, move request: launcher.Request) needs { Host } {
     match move request {
-        .LoadLists { number } => s.send(.Lists {
-            number, snippets: s.world.snippets.clone(), quicklinks: s.world.quicklinks.clone(), apps: s.world.apps.clone(), settings: launcher.Settings {}
+        .LoadLists { number } => s.reply(.Lists {
+            number, snippets: s.world.snippets.clone(), quicklinks: s.world.quicklinks.clone(), apps: s.world.apps.clone()
+            settings: launcher.Settings { show_snippets: s.config.show_snippets_inline, show_quicklinks: s.config.show_quicklinks_inline }
         })
-        .LoadUsage { number } => s.send(.Usage { number, scores: Map.new<str, f32>() })
-        .LoadClipboard { number } => s.send(.Clipboard { number, entries: s.world.clipboard.clone() })
-        .SearchFiles { number, search } => s.send(.Files { number, files: s.world.find(search) })
-        .LoadScreenshots { number, limit } => s.send(.Files { number, files: s.world.find(live.FileSearch { category: .Screenshot, roots: ["${s.world.home}/Screenshots"], newest_first: true, limit }) })
-        .LoadSkills { number } => s.send(.Skills { number, skills: [] })
+        .LoadUsage { number } => s.reply(.Usage { number, scores: Map.new<str, f32>() })
+        .LoadClipboard { number } => s.reply(.Clipboard { number, entries: s.world.clipboard.clone() })
+        .SearchFiles { number, search } => s.reply(.Files { number, files: s.world.find(search) })
+        .LoadScreenshots { number, limit } => s.reply(.Files { number, files: s.world.find(live.FileSearch { category: .Screenshot, roots: ["${s.world.home}/Screenshots"], newest_first: true, limit }) })
+        .LoadSkills { number } => s.reply(.Skills { number, skills: [] })
         .Hide => s.hidden = true
-        .RunApp { number, path } => s.finish(number, "Opens ${file_name(path).replace(".app", "")}")
-        .OpenQuicklink { number, url, .. } => s.finish(number, "Opens $url")
+        .RunApp { number, path } => {
+            let name = file_name(path).replace(".app", "")
+            s.tell("app", name)
+            s.finish(number, "Opens $name")
+        }
+        .OpenQuicklink { number, url, answers, .. } => {
+            let address = match (try live.open_quicklink(url, answers, .Default)) { .Ok(action) => action.args[0].clone(), .Err(_) => url.clone() }
+            s.tell("web", address)
+            s.finish(number, "Opens $address")
+        }
         .OpenPane { number, pane } => s.finish(number, "Opens ${s.pane_name(pane)} in System Settings")
-        .OpenFile { number, path } => s.finish(number, "Opens ${file_name(path)}")
+        .OpenFile { number, path } => {
+            s.tell("file", path)
+            s.finish(number, "Opens ${file_name(path)}")
+        }
         .RevealFile { number, path } => s.finish(number, "Shows ${file_name(path)} in Finder")
-        .CopyText { number, .. } | .CopyImage { number, .. } | .CopySkill { number, .. } => s.finish(number, "")
-        .Paste { number } => s.finish(number, "Pastes it into the app you came from")
+        .CopyText { number, text, .. } => {
+            s.copied = move text
+            s.finish(number, "")
+        }
+        .CopyImage { number, .. } | .CopySkill { number, .. } => s.finish(number, "")
+        .Paste { number } => {
+            s.tell("paste", s.copied)
+            s.finish(number, "Pastes it into the app you came from")
+        }
         .Confirm { number, title, .. } => {
             s.outcome = "Asks first: $title"
-            s.send(.Declined(number))
+            s.reply(.Declined(number))
         }
         .System { number, action } => s.finish(number, match action { .Sleep => "Puts the Mac to sleep", _ => "Locks the screen" })
         .DeleteSnippet { number, id } => {
@@ -58,27 +80,91 @@ fn Session.answer(mut s: Session, move request: launcher.Request) needs { rank.L
     }
 }
 
-fn Session.pane_name(s: Session, pane: str) -> str {
-    for c in s.launcher.lists.commands { if c.id == "settings:$pane" { return c.name.clone() } }
+priv fn Session.pane_name(s: Session, pane: str) -> str {
+    for c in s.palette.launcher.lists.commands { if c.id == "settings:$pane" { return c.name.clone() } }
     pane.clone()
 }
 
-/// The website has only the list, so a screen of its own is named and closed again.
-fn Session.leave_screen(mut s: Session) needs { rank.Libm } {
-    let outcome = match s.launcher.view {
-        .Palette => return
+/// The forms keep something for good and Analytics needs a past, so the website only names them.
+fn Session.leave_form(mut s: Session) needs { Host } {
+    let outcome = match s.palette.launcher.view {
         .CreateSnippet | .SaveAsSnippet { .. } => "Opens the form for a new snippet"
         .CreateQuicklink => "Opens the form for a new quicklink"
         .EditSnippet { snippet } => "Opens ${snippet.name} to edit it"
         .EditQuicklink { quicklink } => "Opens ${quicklink.name} to edit it"
-        .Placeholder { name } => "Asks for the $name, then opens the link"
-        .Preferences => "Opens Preferences"
-        .Help => "Opens the list of commands and shortcuts"
         .Analytics => "Opens the numbers of your own use"
-        .Monitor => "Shows what the Mac is doing: processor, memory, disk, battery and network"
-        .Processes => "Lists what is running, to sort, search and quit"
+        _ => return
     }
     s.outcome = outcome
-    s.send(if s.launcher.view is .Placeholder { .. } { .Key { key: .Escape, mods: launcher.Mods {} } } else { .Back })
-    s.carry()
+    s.step(.Back)
+}
+
+fn Session.serve_preferences(mut s: Session, move request: preferences.Request) needs { Host } {
+    match move request {
+        .Save { id, change } => {
+            change.apply(mut s.config)
+            let lists = change is .Flip { switch: .Snippets | .Quicklinks, .. }
+            s.palette.prefer(.Saved { id, change })
+            s.follow_look()
+            if lists { s.step(.Changed) }
+        }
+        .StartAtLogin { id, on } => s.palette.prefer(.LoginRead { id, on })
+        .ReadLogin { id } => s.palette.prefer(.LoginRead { id, on: false })
+        .ReadBackup { id } => s.palette.prefer(.BackupRead { id, status: backup.Status {} })
+        .ReadModel { id } | .TrainModel { id } => s.palette.prefer(.ModelRead { id, status: preferences.ModelStatus { trained: false, trained_at_ms: 0, train_examples: 0, item_count: 0, weights: [], top: [] } })
+        .ClearModel => s.palette.prefer(.ModelCleared)
+        .ConfirmForcePush { .. } => s.palette.prefer(.ForcePushConfirmed(false))
+        .Backup(_) => s.palette.prefer(.BackupDone)
+        .ChooseFiles { .. } => s.palette.prefer(.FilesChosen([]))
+        .FindRaycast => s.palette.prefer(.RaycastFound(.None))
+        .Close => if s.preferring { s.step(.Back) }
+        _ => {}
+    }
+    s.scene.invalidate()
+}
+
+/// What is asked for later waits for `tick`, in place of an older request of its kind.
+fn Session.serve_monitor(mut s: Session, move request: monitor.Request) needs { Host } {
+    let after_ms = match request {
+        .ReadSystem { after_ms, .. } | .ReadProcesses { after_ms, .. } | .Expire { after_ms, .. } | .EndScroll { after_ms, .. } => after_ms
+        _ => 0
+    }
+    if after_ms == 0 {
+        s.serve_now(move request)
+        return
+    }
+    let kind = kind_of(request)
+    s.later.retain(|one: (f64, monitor.Request)| -> bool { kind_of(one.1) != kind })
+    s.later.push((s.since + after_ms.to_f64(), move request))
+}
+
+priv fn kind_of(request: monitor.Request) -> u8 {
+    match request { .ReadSystem { .. } => 0, .ReadProcesses { .. } => 1, .Expire { .. } => 2, .EndScroll { .. } => 3, _ => 4 }
+}
+
+fn Session.serve_now(mut s: Session, move request: monitor.Request) needs { Host } {
+    match move request {
+        .ReadSystem { visit, .. } => {
+            // The first look finds a minute already measured.
+            let behind = if s.sample.second == 0 { monitor.HISTORY } else { 0 }
+            for _ in 0..behind { let _ = s.palette.monitor.sampled(visit, .Some(s.sample.next())) }
+            if s.palette.monitor.sampled(visit, .Some(s.sample.next())) is .Some(next) { s.serve_monitor(move next) }
+        }
+        .ReadProcesses { visit, .. } => for next in move s.palette.monitor.listed(visit, .Some(s.sample.listing(s.since))) { s.serve_monitor(move next) }
+        .Kill { pid, force, .. } => {
+            s.sample.ended.push(pid)
+            s.palette.tell_monitor(.Killed { pid, force, ok: true })
+        }
+        .Copy { text } => s.copied = move text
+        .OpenUrl { url } => {
+            s.tell("web", url)
+            s.outcome = "Opens $url"
+            s.step(.Back)
+        }
+        .Expire { serial, .. } => s.palette.tell_monitor(.Expired(serial))
+        .EndScroll { serial, .. } => s.palette.tell_monitor(.ScrollDone(serial))
+        .FocusSearch => s.send(.Focus)
+        .Close => s.step(.Back)
+    }
+    s.scene.invalidate()
 }
