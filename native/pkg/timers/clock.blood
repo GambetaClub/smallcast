@@ -1,0 +1,102 @@
+namespace timers
+
+/// `steady_ms` has to keep counting while the Mac sleeps and must not move when the clock is set.
+@derive(Copy)
+pub struct Now { pub wall_ms: i64, pub steady_ms: i64 }
+
+@derive(Copy)
+pub struct ZoneChange { pub at_s: i64, pub offset_s: i64 }
+
+/// `offset_s` is the offset east of UTC before the first change. The changes are in time order.
+pub struct Zone { pub offset_s: i64, pub changes: Vec<ZoneChange> = [] }
+
+priv const DAY_S: i64 = 86400
+priv const WEEKDAYS: [str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+priv const MONTHS: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+pub fn Zone.offset_at(z: Zone, utc_s: i64) -> i64 {
+    let offset = z.offset_s
+    for change in z.changes {
+        if change.at_s > utc_s { break () }
+        offset = change.offset_s
+    }
+    offset
+}
+
+/// The zone between two moments, from a function that gives the offset at a moment. It asks once a day, then narrows.
+pub fn Zone.between(from_s: i64, to_s: i64, offset: i64 -> i64) -> Zone {
+    let first = offset(from_s)
+    let zone = Zone { offset_s: first }
+    let last = first
+    let at = from_s
+    while at < to_s {
+        let next = at + DAY_S
+        let found = offset(next)
+        if found != last {
+            let low = at
+            let high = next
+            while high - low > 1 {
+                let middle = (low + high) / 2
+                if offset(middle) == last { low = middle } else { high = middle }
+            }
+            zone.changes.push(ZoneChange { at_s: high, offset_s: offset(high) })
+            last = offset(high)
+            at = high
+            continue
+        }
+        at = next
+    }
+    zone
+}
+
+// A repeated local time gives both instants. A skipped one gives the instant as far past the gap as it was into it.
+pub fn Zone.instants(z: Zone, local_s: i64) -> (i64, Option<i64>) {
+    let before = z.offset_at(local_s - DAY_S)
+    let after = z.offset_at(local_s + DAY_S)
+    let a = local_s - before
+    let b = local_s - after
+    let a_holds = z.offset_at(a) == before
+    let b_holds = z.offset_at(b) == after
+    if a_holds && b_holds && a != b { return (std.num.min(a, b), .Some(std.num.max(a, b))) }
+    if !a_holds && b_holds { (b, .None) } else { (a, .None) }
+}
+
+priv fn floor_div(a: i64, b: i64) -> i64 { std.i64.div_floor(a, b) }
+
+priv fn floor_mod(a: i64, b: i64) -> i64 { std.i64.rem_floor(a, b) }
+
+priv fn local_day(utc_s: i64, zone: Zone) -> i64 { floor_div(utc_s + zone.offset_at(utc_s), DAY_S) }
+
+priv fn days_from_civil(y: i64, m: u64, d: u64) -> i64 {
+    let year = if m <= 2 { y - 1 } else { y }
+    let era = floor_div(year, 400)
+    let of_era = year - era * 400
+    let month = m.to_i64()
+    let shifted = if month > 2 { month - 3 } else { month + 9 }
+    let of_year = (153 * shifted + 2) / 5 + d.to_i64() - 1
+    era * 146097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719468
+}
+
+priv fn civil_from_days(day: i64) -> (i64, u64, u64) {
+    let z = day + 719468
+    let era = floor_div(z, 146097)
+    let of_era = z - era * 146097
+    let year_of_era = (of_era - of_era / 1460 + of_era / 36524 - of_era / 146096) / 365
+    let of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100)
+    let shifted = (5 * of_year + 2) / 153
+    let d = of_year - (153 * shifted + 2) / 5 + 1
+    let m = if shifted < 10 { shifted + 3 } else { shifted - 9 }
+    let year = year_of_era + era * 400
+    (if m <= 2 { year + 1 } else { year }, m.to_u64(), d.to_u64())
+}
+
+priv fn weekday_of(day: i64) -> i64 { floor_mod(day + 4, 7) }
+
+priv fn days_in_month(y: i64, m: u64) -> u64 {
+    let next = if m >= 12 { days_from_civil(y + 1, 1, 1) } else { days_from_civil(y, m + 1, 1) }
+    (next - days_from_civil(y, m, 1)).to_u64()
+}
+
+priv fn valid_date(y: i64, m: u64, d: u64) -> bool {
+    y >= 1 && y <= 9999 && m >= 1 && m <= 12 && d >= 1 && d <= days_in_month(y, m)
+}

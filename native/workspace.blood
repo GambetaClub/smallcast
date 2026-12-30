@@ -1,4 +1,4 @@
 Workspace {
-    members: ["app", "app/check", "pkg/rank", "pkg/rank/tools", "pkg/store", "pkg/live", "pkg/launcher", "pkg/look", "pkg/reports", "pkg/forms", "pkg/migrate", "pkg/backup", "pkg/preferences", "pkg/shortcuts", "web", "web/parity"]
+    members: ["app", "app/check", "pkg/rank", "pkg/rank/tools", "pkg/store", "pkg/live", "pkg/launcher", "pkg/look", "pkg/reports", "pkg/forms", "pkg/migrate", "pkg/backup", "pkg/preferences", "pkg/shortcuts", "pkg/timers", "web", "web/parity"]
     toolchain: "0.0.19"
 }

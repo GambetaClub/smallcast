@@ -1,0 +1,328 @@
+namespace timers
+
+/// What to post and what to show.
+pub struct Notice { pub title: str, pub body: str, pub toast: str }
+
+pub struct Preview { pub title: str, pub meta: str, pub clock: str }
+
+/// The answer under the main list. `copy_text` read back gives the same countdown.
+pub struct Row { pub title: str, pub subtitle: str, pub copy_text: str, pub category: str }
+
+priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// "04:59", or "1:02:03" from an hour up.
+pub fn clock_text(secs: i64) -> str {
+    let s = std.num.max(secs, 0)
+    let h = s / 3600
+    let m = two(s % 3600 / 60)
+    if h > 0 { "$h:$m:${two(s % 60)}" } else { "$m:${two(s % 60)}" }
+}
+
+/// "45s", "25m", "1h 30m".
+pub fn duration_text(secs: i64) -> str {
+    let s = std.num.max(secs, 0)
+    let h = s / 3600
+    let m = s % 3600 / 60
+    let sec = s % 60
+    if h > 0 {
+        if m > 0 && sec > 0 { "${h}h ${m}m ${sec}s" }
+        else if m > 0 { "${h}h ${m}m" }
+        else if sec > 0 { "${h}h ${sec}s" }
+        else { "${h}h" }
+    } else if m > 0 {
+        if sec > 0 { "${m}m ${sec}s" } else { "${m}m" }
+    } else {
+        "${sec}s"
+    }
+}
+
+/// Like `duration_text`, and "4d 2h" from a day up.
+pub fn span_text(secs: i64) -> str {
+    let s = std.num.max(secs, 0)
+    if s < DAY_S { return duration_text(s) }
+    let d = s / DAY_S
+    let h = s % DAY_S / 3600
+    if h > 0 { "${d}d ${h}h" } else { "${d}d" }
+}
+
+/// "4:43 PM" in the local zone.
+pub fn time_text(at_ms: i64, zone: Zone) -> str {
+    let s = floor_div(at_ms, 1000)
+    let minute = floor_mod(floor_div(s + zone.offset_at(s), 60), 1440)
+    let h = minute / 60
+    let h12 = if h % 12 == 0 { 12 } else { h % 12 }
+    "$h12:${two(minute % 60)} ${if h < 12 { "AM" } else { "PM" }}"
+}
+
+priv fn date_text(day: i64) -> str {
+    let (_, month, d) = civil_from_days(day)
+    "${WEEKDAYS[weekday_of(day).to_u64()]} ${MONTHS[month - 1]} $d"
+}
+
+/// "7:30 AM" today, "Tomorrow 7:30 AM", else "Fri Mar 19, 9:00 AM".
+pub fn due_text(ends_ms: i64, now: Now, zone: Zone) -> str {
+    let today = local_day(floor_div(now.wall_ms, 1000), zone)
+    let day = local_day(floor_div(ends_ms, 1000), zone)
+    let time = time_text(ends_ms, zone)
+    if day == today { time }
+    else if day == today + 1 { "Tomorrow $time" }
+    else { "${date_text(day)}, $time" }
+}
+
+/// The same for a small badge: "Tmr 7:30 AM", "Fri 9:00 AM", or a date past a week.
+pub fn due_short_text(ends_ms: i64, now: Now, zone: Zone) -> str {
+    let today = local_day(floor_div(now.wall_ms, 1000), zone)
+    let day = local_day(floor_div(ends_ms, 1000), zone)
+    let time = time_text(ends_ms, zone)
+    if day == today { time }
+    else if day == today + 1 { "Tmr $time" }
+    else if day > today + 1 && day <= today + 6 { "${WEEKDAYS[weekday_of(day).to_u64()]} $time" }
+    else { date_text(day) }
+}
+
+priv fn seconds_up(ms: i64) -> i64 { floor_div(ms + 999, 1000) }
+
+/// The whole seconds a timer shows: counted by a stopwatch, left for the others.
+pub fn Timer.shown_secs(it: Timer, now: Now) -> i64 {
+    if it.kind == .Stopwatch { return elapsed_ms(it, now) / 1000 }
+    match it.state {
+        .Running => std.num.max(seconds_up(it.ends_ms - now.wall_ms), 0),
+        .Paused => std.num.max(seconds_up(it.left_ms), 0),
+        .Done => 0,
+    }
+}
+
+/// 0 to 1, for a progress bar.
+pub fn Timer.progress(it: Timer, now: Now) -> f32 {
+    if it.kind == .Stopwatch { return 0.0 }
+    if it.state == .Done { return 1.0 }
+    let total = seconds_up(it.total_ms)
+    if total <= 0 { return 0.0 }
+    let done = total - it.shown_secs(now)
+    if done <= 0 { return 0.0 }
+    if done >= total { return 1.0 }
+    done.to_f32() / total.to_f32()
+}
+
+pub fn Timer.row_clock(it: Timer, now: Now) -> str {
+    let secs = it.shown_secs(now)
+    if it.kind.is_scheduled() && secs >= DAY_S { span_text(secs) } else { clock_text(secs) }
+}
+
+pub fn Timer.row_meta(it: Timer, now: Now, zone: Zone) -> str {
+    let paused = it.state == .Paused
+    if it.kind == .Stopwatch {
+        let n = it.laps_ms.len()
+        let laps = if n == 1 { " · 1 lap" } else if n > 1 { " · $n laps" } else { "" }
+        return if paused { "Paused · Stopwatch$laps" } else { "Stopwatch$laps" }
+    }
+    if it.kind.is_scheduled() {
+        let due = due_text(it.ends_ms, now, zone)
+        if it.state == .Done { return "Due $due" }
+        if paused { return "Paused · $due" }
+        return "${it.kind.name()} · $due"
+    }
+    let length = duration_text(seconds_up(it.total_ms))
+    if it.state == .Done { "Finished · $length" }
+    else if paused { "Paused · $length" }
+    else { "Ends ${time_text(it.ends_ms, zone)}" }
+}
+
+/// The line under the large title of the chosen timer.
+pub fn Timer.subtitle(it: Timer, now: Now, zone: Zone) -> str {
+    let paused = it.state == .Paused
+    if it.kind == .Stopwatch {
+        let base = if paused { "Paused · Stopwatch" } else { "Stopwatch" }
+        let n = it.laps_ms.len()
+        if n == 0 { return base }
+        let previous = if n > 1 { it.laps_ms[n - 2] } else { 0 }
+        return "$base · Lap $n (${clock_text(it.laps_ms[n - 1] / 1000 - previous / 1000)})"
+    }
+    if it.kind.is_scheduled() {
+        let due = due_text(it.ends_ms, now, zone)
+        if it.state == .Done { return "Due $due · ${it.kind.name()}" }
+        if paused { return "Paused · $due" }
+        return "${it.kind.name()} · $due"
+    }
+    let length = duration_text(seconds_up(it.total_ms))
+    if it.state == .Done { "Finished · $length" }
+    else if paused { "Paused · $length" }
+    else { "Ends ${time_text(it.ends_ms, zone)} · $length" }
+}
+
+/// The time counted, then each lap with its split and total: what Copy Laps puts on the clipboard.
+pub fn Timer.laps_text(it: Timer, now: Now) -> str {
+    let text = clock_text(it.shown_secs(now))
+    let previous: i64 = 0
+    for i in 0..it.laps_ms.len() {
+        let at = it.laps_ms[i] / 1000
+        text.push("\nLap ${i + 1}: ${clock_text(at - previous)} (${clock_text(at)})")
+        previous = at
+    }
+    text
+}
+
+/// The clock for the menu bar: the countdown that ends first, else a running stopwatch, else nothing.
+pub fn Timers.menu_title(t: Timers, now: Now) -> str {
+    let first: Option<i64> = .None
+    for it in t.items {
+        if it.state == .Running && it.kind == .Countdown && it.ends_ms > now.wall_ms {
+            first = .Some(sooner(first, it.ends_ms))
+        }
+    }
+    if first is .Some(ends) { return clock_text(seconds_up(ends - now.wall_ms)) }
+    for it in t.items {
+        if it.state == .Running && it.kind == .Stopwatch { return clock_text(it.shown_secs(now)) }
+    }
+    ""
+}
+
+/// The one to show alone: the countdown that ends first, a running stopwatch, the next alarm, a paused one, a finished one.
+pub fn Timers.primary(t: Timers) -> Option<u64> {
+    let countdown: Option<u64> = .None
+    let countdown_end: i64 = 0
+    let watch: Option<u64> = .None
+    let alarm: Option<u64> = .None
+    let alarm_end: i64 = 0
+    for it in t.items {
+        if it.state != .Running { continue }
+        match it.kind {
+            .Countdown => if countdown is .None || it.ends_ms < countdown_end {
+                countdown = .Some(it.id)
+                countdown_end = it.ends_ms
+            },
+            .Stopwatch => if watch is .None { watch = .Some(it.id) },
+            .Alarm | .Reminder => if alarm is .None || it.ends_ms < alarm_end {
+                alarm = .Some(it.id)
+                alarm_end = it.ends_ms
+            },
+        }
+    }
+    if countdown is .Some { return countdown }
+    if watch is .Some { return watch }
+    if alarm is .Some { return alarm }
+    for it in t.items {
+        if it.state == .Paused { return .Some(it.id) }
+    }
+    for it in t.items {
+        if it.state == .Done { return .Some(it.id) }
+    }
+    .None
+}
+
+/// What the Timers screen shows while something that can start is being typed.
+pub fn preview(entry: Entry, now: Now, zone: Zone) -> Preview {
+    let named = entry.label.len() > 0
+    match entry.kind {
+        .Countdown => {
+            let secs = entry.ms / 1000
+            Preview {
+                title: if named { entry.label.clone() } else { "New Timer" },
+                meta: "Ends ${time_text(now.wall_ms + entry.ms, zone)} · ${duration_text(secs)}",
+                clock: clock_text(secs),
+            }
+        }
+        .Alarm | .Reminder => Preview {
+            title: if named { entry.label.clone() } else { "New ${entry.kind.name()}" },
+            meta: "${entry.kind.name()} · ${due_text(entry.ends_ms, now, zone)}",
+            clock: "in ${span_text(seconds_up(entry.ends_ms - now.wall_ms))}",
+        },
+        .Stopwatch => Preview { title: if named { entry.label.clone() } else { "New Stopwatch" }, meta: "Counts up from zero", clock: "00:00" },
+    }
+}
+
+/// The message after starting something. `in_timers` is for the Timers screen, which says less.
+pub fn started_text(entry: Entry, now: Now, zone: Zone, in_timers: bool) -> str {
+    let name = std.text.trim(entry.label)
+    let named = name.len() > 0
+    match entry.kind {
+        .Countdown => {
+            let length = duration_text(entry.ms / 1000)
+            let what = if in_timers { "Started $length" } else { "Started $length timer" }
+            if named { "$what · $name" } else { what }
+        }
+        .Alarm | .Reminder => {
+            let what = "${entry.kind.name()} set for ${due_text(entry.ends_ms, now, zone)}"
+            if named { "$what · $name" } else { what }
+        }
+        .Stopwatch => if named { "Started stopwatch · $name" } else { "Started stopwatch" },
+    }
+}
+
+pub fn row(entry: Entry, now: Now, zone: Zone) -> Row {
+    let label = std.text.trim(entry.label)
+    let named = label.len() > 0
+    match entry.kind {
+        .Countdown => {
+            let secs = entry.ms / 1000
+            let length = duration_text(secs)
+            let copy = if !named { "timer $length" } else {
+                let plain = "timer $length $label"
+                let low = std.text.lower(plain)
+                let same = if keyword_span(plain, low) is .Some(back) { back.secs == secs && back.label == label } else { false }
+                if same { plain } else { "timer $length - $label" }
+            }
+            Row { title: if named { "$length · $label" } else { length }, subtitle: "Chimes and notifies when done", copy_text: copy, category: "Timer" }
+        }
+        .Alarm | .Reminder => {
+            let kind = entry.kind.name()
+            let due = due_text(entry.ends_ms, now, zone)
+            Row {
+                title: if named { "$due · $label" } else { due.clone() },
+                subtitle: "In ${span_text(seconds_up(entry.ends_ms - now.wall_ms))} · Notifies while running",
+                copy_text: if named { "$kind $due · $label" } else { "$kind $due" },
+                category: kind,
+            }
+        }
+        .Stopwatch => Row {
+            title: if named { "Stopwatch · $label" } else { "Start Stopwatch" },
+            subtitle: "Counts up · Pause, lap, copy or reset",
+            copy_text: if named { "stopwatch $label" } else { "stopwatch" },
+            category: "Stopwatch",
+        },
+    }
+}
+
+/// The one-press timers under the list.
+pub fn presets() -> Vec<Entry> {
+    [preset(300, "Quick"), preset(600, "Break"), preset(900, "Tea"), preset(POMODORO_S, "Pomodoro"), preset(2700, "Focus"), preset(3600, "Hour")]
+}
+
+priv fn preset(secs: i64, label: str) -> Entry { Entry { kind: .Countdown, ms: secs * 1000, label: label.clone() } }
+
+/// The notification for one finished item.
+pub fn Due.notice(d: Due) -> Notice {
+    match d.kind {
+        .Alarm | .Reminder => Notice { title: d.kind.name(), body: d.label.clone(), toast: "${d.kind.name()} · ${d.label}" },
+        .Countdown | .Stopwatch => Notice { title: "Timer", body: "${d.label} finished", toast: "${d.label} finished" },
+    }
+}
+
+/// The one message in the window for everything `advance` returned.
+pub fn due_toast(due: Vec<Due>) -> str {
+    if due.len() == 0 { return "" }
+    if due.len() == 1 { return due[0].notice().toast.clone() }
+    "${due.len()} timers finished"
+}
+
+/// One notice for every alarm and reminder that came due while the app was closed.
+pub fn missed_notice(missed: Vec<Due>, now: Now, zone: Zone) -> Option<Notice> {
+    let n = missed.len()
+    if n == 0 { return .None }
+    if n == 1 {
+        let body = "${missed[0].label} (${due_text(missed[0].ends_ms, now, zone)})"
+        let reminder = missed[0].kind == .Reminder
+        return .Some(Notice {
+            title: if reminder { "Missed Reminder" } else { "Missed Alarm" },
+            body: body.clone(),
+            toast: "Missed ${if reminder { "reminder" } else { "alarm" }}: $body",
+        })
+    }
+    let list: str = ""
+    for i in 0..std.num.min(n, 3) {
+        if i > 0 { list.push(", ") }
+        list.push(missed[i].label)
+    }
+    if n > 3 { list.push(" +${n - 3} more") }
+    .Some(Notice { title: "$n Missed Alerts", body: list.clone(), toast: "Missed $n: $list" })
+}
