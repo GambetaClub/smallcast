@@ -4,9 +4,11 @@ import random
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -15,7 +17,8 @@ if sys.version_info < (3, 10):
     sys.exit(f"parity.py needs Python 3.10 or newer, not {sys.version.split()[0]}")
 
 SEEDS = int(sys.argv[4]) if len(sys.argv) > 4 else 2400
-WORK = Path(tempfile.mkdtemp(prefix="parity-")).resolve()
+# The path of a socket has room for 103 bytes, and the usual temporary folder takes half of them.
+WORK = Path(tempfile.mkdtemp(prefix="parity-", dir="/tmp")).resolve()
 BLOOD, RUST, STANDIN = (shutil.copy(program, WORK / name) for program, name in zip(sys.argv[1:4], ["blood", "rust", "standin"]))
 HERE = Path(__file__).resolve().parent
 PROGRAMS = ["pmset", "defaults", "open", "osascript"]
@@ -483,12 +486,98 @@ def nothing_installed(s):
         s.same(op)
 
 
+class Daemon:
+    """Plays the fsearch daemon: `reply` gets the query and gives the bytes to send, or None to close at once."""
+
+    def __init__(self, s, reply):
+        self.path = s.home / "Library/Application Support/FSearch/fsearch.sock"
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.limits, self.reply = [], reply
+        self.listener = socket.socket(socket.AF_UNIX)
+        self.listener.bind(str(self.path))
+        self.listener.listen(8)
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        while True:
+            try:
+                peer, _ = self.listener.accept()
+            except OSError:
+                return
+            with peer:
+                query = json.loads(peer.makefile().readline())["q"]
+                self.limits.append(int(re.search(r"limit:(\d+)", query)[1]))
+                sent = self.reply(query)
+                if sent is not None:
+                    try:
+                        peer.sendall(sent)
+                    except OSError:
+                        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.listener.close()
+        self.path.unlink(missing_ok=True)
+
+
+def best_hits(hits):
+    ranked = sorted(hits, key=lambda h: -h["score"])
+    return lambda query: json.dumps({"ok": True, "hits": ranked[: int(re.search(r"limit:(\d+)", query)[1])], "id": None}).encode() + b"\n"
+
+
+def daemon_agrees(s):
+    r = random.Random(1)
+    places = ["Documents", "Documents/deep/er", "code/node_modules/x", "Library/Caches", ".hidden", "Pictures"]
+    paths = [s.home / r.choice(places) / f"{r.choice(['plan', 'Plan b', 'plna', 'map'])}{n}.txt" for n in range(2500)]
+    for path in paths:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x")
+    asked = []
+    for n in range(60):
+        last, steps, count = r.choice(["", "", "documents", "plan"]), r.choice([1, 3, 40, 5000]), r.choice([0, 30, 999, 1000, 1001, 2500])
+        chosen = r.sample(paths, count)
+        chosen += r.sample(chosen, len(chosen) // 50)
+        hits = [{"path": str(p) + some(r, 0.02, "gone"), "score": r.randrange(steps) - (steps if last and last in str(p).lower() else 0), "mtime": r.randrange(50)} for p in chosen]
+        op = search_op(s, query=r.choice(["plan", "plan b", "map", "nowhere", "", "!plan"]), limit=r.choice([1, 20, 100]), roots=[str(s.home)], newest=r.random() < 0.2)
+        reply = best_hits(hits)
+        s.reply(["fsearch"], reply("limit:5000"))
+        # The Rust version lists a file twice when fsearch does.
+        want = s.run(BLOOD, op)
+        with Daemon(s, reply) as d:
+            got = s.run(BLOOD, op)
+        check(got == want, f"{op} with a daemon\n  want {[f['name'] for f in want]}\n  got  {[f['name'] for f in got]}")
+        check(not s.calls, f"a daemon runs, and the program was started too: {s.calls}")
+        asked.append(d.limits)
+    check([1000] in asked and [1000, 5000] in asked, f"only one way was tried: {asked}")
+
+
+def daemon_fails(s):
+    one = found(s, s.home / "a.txt")
+    want = s.same(SEARCH)
+    check(len(want) == 1, f"{one}: {want}")
+    for reply in (lambda _: None), (lambda _: b""), (lambda _: b'{"hits": ['):
+        with Daemon(s, reply):
+            got = s.run(BLOOD, SEARCH)
+        check(got == want and len(s.calls) == 1, f"{got} {s.calls}")
+    left = Daemon(s, lambda _: None)
+    left.listener.close()
+    check(left.path.exists() and s.run(BLOOD, SEARCH) == want and len(s.calls) == 1, f"a socket nobody listens to: {s.calls}")
+
+
+def daemon_hangs(s):
+    found(s, s.home / "a.txt")
+    with Daemon(s, lambda _: time.sleep(20)):
+        check(s.run(BLOOD, SEARCH) == [] and 6 <= s.took < 6 + GRACE and not s.calls, f"took {s.took:.1f}s, ran {s.calls}")
+
+
 HANGS = [hangs(p, side) for p in OPS for side in (RUST, BLOOD)] + [
-    child_survives_timeout, child_keeps_pipe_open, many_folders_hang, slow_time_windows, slow_answers_keep_order,
+    child_survives_timeout, child_keeps_pipe_open, many_folders_hang, slow_time_windows, slow_answers_keep_order, daemon_hangs,
 ]
 SPECIAL = [
     big_output, closed_early, asks_nothing, empty_query, similar_home, nested_folders, hostile_targets, every_pane, open_fails,
-    nothing_installed, short_path, endless_output, closed_output,
+    nothing_installed, short_path, endless_output, closed_output, daemon_agrees, daemon_fails,
 ]
 
 

@@ -99,6 +99,27 @@ priv fn script(mut r: Rig, desk: smallcast.Desk) needs { App } {
     first_frame(mut r, desk)
 }
 
+priv fn small_picture(p: smallcast.Panel, path: str) -> Option<ui.ImageId> { p.palette.pictures.get_view(path)?.image }
+
+priv fn small_pictures(mut r: Rig, desk: smallcast.Desk) needs { App } {
+    let path = std.path.join(r.home, "Greenshots/green.png")
+    open(mut r, desk)
+    typed("green.png")
+    r.expect(desk, "the row of a picture shows it small") { p => title_of(p, 0) == "green.png" && small_picture(p, path).is_some() }
+    let first = small_picture(r.panel, path)
+    close(mut r, desk)
+    open(mut r, desk)
+    typed("green.png")
+    r.expect(desk, "it is not loaded again for the next opening") { p => title_of(p, 0) == "green.png" && small_picture(p, path) == first }
+    close(mut r, desk)
+    let other_picture = std.sys.Fs.read(std.path.join(r.home, "Screenshots/shot one.png")) ?? []
+    note(mut r, other_picture.len() > 0 && (try std.sys.Fs.write(path, other_picture)).is_ok(), "the picture is saved again")
+    open(mut r, desk)
+    typed("green.png")
+    r.expect(desk, "a picture that was saved again is loaded again") { p => small_picture(p, path).is_some() && small_picture(p, path) != first }
+    close(mut r, desk)
+}
+
 priv fn first_frame(mut r: Rig, desk: smallcast.Desk) needs { App } {
     open(mut r, desk)
     settle(mut r, desk, 700)
@@ -191,6 +212,7 @@ priv fn lists(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host } {
     }
     tap(ENTER)
     r.expect(desk, "Enter copies the picture") { p => !p.shown && other(["same", board.clone(), "public.png", std.path.join(home, "Screenshots/shot one.png")]).ends_with("true") }
+    small_pictures(mut r, desk)
 
     pick(mut r, desk, "lock screen", "Lock Screen")
     does(mut r, desk, "Lock Screen runs", "keystroke \"q\"")

@@ -148,7 +148,7 @@ priv fn draw_icon(p: Palette, mut v: ui.View<Msg>, c: look.Colors, s: Shown) {
     match s.row.icon {
         .App { path } => v.icon("app", path, ui.Size { w: APP_ICON, h: APP_ICON }, ui.IconSpec { kind: .File, tint: .Native {} })
         .File { path } => v.icon("file", path, ui.Size { w: FILE_ICON, h: FILE_ICON }, ui.IconSpec { kind: .File, tint: .Native {} })
-        .Picture { path } => {
+        .Picture { path, .. } => {
             if p.pictures.get_view(path) is .Some(seen) && seen.image is .Some(image) {
                 let scale = ICON / std.num.max(seen.w, seen.h)
                 v.image("picture", ui.Size { w: seen.w * scale, h: seen.h * scale }, image)

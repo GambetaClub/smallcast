@@ -63,7 +63,7 @@ priv fn row(r: launcher.Row) -> std.json.Value {
 priv fn icon(i: launcher.Icon) -> std.json.Value {
     let (kind, of) = match i {
         .App { path } => ("app", path.clone()),
-        .Picture { path } => ("picture", path.clone()),
+        .Picture { path, .. } => ("picture", path.clone()),
         .File { path } => ("file", path.clone()),
         .Folder => ("folder", ""),
         .Command { id } => ("command", id.clone()),
