@@ -35,11 +35,14 @@ pub enum Msg {
     At { stop: Stop }
     Go { stop: Stop }
     Tab { back: bool }
+    /// The plain Return key: saves, or takes the next browser.
+    Return
+    Break
     Save
     Delete
+    Cancel
     Escape
     Disarm { number: u64 }
-    Forget { number: u64 }
     Prefill { text: str }
     Paste { text: str }
     SaveFailed { why: str }
@@ -49,7 +52,6 @@ pub enum Msg {
 pub struct Editing { pub id: str, pub name: str }
 
 const CONFIRM_SECONDS: i64 = 4
-const ERROR_SECONDS: i64 = 6
 pub const BROWSERS: [store.OpenIn; 3] = [store.OpenIn.DefaultBrowser, store.OpenIn.Chrome, store.OpenIn.Safari]
 pub const BROWSER_NAMES: [str; 3] = ["Default browser", "Google Chrome", "Safari"]
 
@@ -73,7 +75,6 @@ pub struct Form {
     pub error: str = "",
     pub requests: Vec<Request> = [],
     confirm_number: u64 = 0,
-    error_number: u64 = 0,
 }
 
 priv fn filled(text: str) -> ui.TextField {
@@ -109,21 +110,20 @@ pub fn Form.id_of(f: Form, stop: Stop) -> ui.Id {
     let body = f.within.child("form").child("page").child("body")
     match stop {
         .Kind => f.within.child("form").child("page").child("header").child("kind").child(if f.kind is .Snippet { "Snippet" } else { "Quicklink" })
-        .Name => body.child("name").child("field")
-        .Peek => body.child("text").child("label").child("peek")
+        .Name => body.child("name").child("input").child("field")
+        .Peek => body.child("text").child("label").child("peek row").child("peek")
         .Text => body.child("text").child("field")
-        .Sensitive => body.child("sensitive").child("switch")
-        .Url => body.child("url").child("field")
-        .OpenIn => body.child("open in").child("choice").child(BROWSER_NAMES[f.browser()])
-        .Keyword => body.child("keyword").child("field")
+        .Sensitive => body.child("sensitive").child("switch").child("switch")
+        .Url => body.child("url").child("input").child("field")
+        .OpenIn => body.child("open in").child("input").child("choice").child(BROWSER_NAMES[f.browser()])
+        .Keyword => body.child("keyword").child("input").child("field")
     }
 }
 
 priv fn Form.after(f: Form, back: bool) -> Stop {
-    let middle: (Stop, Stop) = if f.kind is .Snippet { (.Text, .Sensitive) } else { (.Url, .OpenIn) }
-    let stops: [Stop; 4] = [.Name, middle.0, middle.1, .Keyword]
-    if f.stop is .Kind { return if back { .Keyword } else { .Name } }
-    if f.stop is .Peek { return if back { .Name } else { .Text } }
+    let stops: [Stop; 4] = if f.kind is .Snippet { [.Name, .Keyword, .Text, .Sensitive] } else { [.Keyword, .Name, .Url, .OpenIn] }
+    if f.stop is .Kind { return if back { stops[3] } else { stops[0] } }
+    if f.stop is .Peek { return if back { .Keyword } else { .Text } }
     for i in 0..stops.len() {
         if stops[i] == f.stop { return stops[(i + if back { 3 } else { 1 }) % 4] }
     }
@@ -140,27 +140,22 @@ priv fn looks_like_url(text: str) -> bool {
     low.starts_with("http://") || low.starts_with("https://") || low.starts_with("www.")
 }
 
-priv fn Form.fail_with(mut f: Form, move why: str, mut cmds: ui.Cmds<Msg>) {
-    f.error = move why
-    f.error_number += 1
-    cmds.after(std.time.seconds(ERROR_SECONDS), .Forget { number: f.error_number })
-}
-
-priv fn Form.missing(f: Form) -> str {
-    if rank.trim(f.name.value).is_empty() { return "Name is required" }
+priv fn Form.missing(f: Form) -> Option<(str, Stop)> {
+    if rank.trim(f.name.value).is_empty() { return .Some(("Name is required", .Name)) }
     match f.kind {
-        .Snippet => if rank.trim(f.text.text()).is_empty() { "Text is required for snippets" } else { "" }
-        .Quicklink => if rank.trim(f.url.value).is_empty() { "URL is required for quicklinks" } else { "" }
+        .Snippet => if rank.trim(f.text.text()).is_empty() { .Some(("Text is required for snippets", .Text)) } else { .None }
+        .Quicklink => if rank.trim(f.url.value).is_empty() { .Some(("URL is required for quicklinks", .Url)) } else { .None }
     }
 }
 
 priv fn Form.save(mut f: Form, mut cmds: ui.Cmds<Msg>) {
     if f.saving { return }
-    let missing = f.missing()
-    if !missing.is_empty() {
-        f.fail_with(move missing, mut cmds)
+    if f.missing() is .Some((why, stop)) {
+        f.go(stop, mut cmds)
+        f.error = why
         return
     }
+    f.error = ""
     f.saving = true
     let name = f.name.value.clone()
     let keyword = rank.trim(f.keyword.value).to_owned()
@@ -194,17 +189,28 @@ priv fn Form.prefill(mut f: Form, text: str) {
     }
 }
 
+// An edit, or going to another field, takes the note back.
+priv fn Form.edited(mut f: Form, action: ui.FieldAction) { if action is .Changed { f.error = "" } }
+
+priv fn Form.at(mut f: Form, stop: Stop) {
+    if stop != f.stop { f.error = "" }
+    f.stop = stop
+}
+
 pub fn update(mut f: Form, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Open => {
-            f.go(.Name, mut cmds)
+            let first: Stop = if f.kind is .Snippet { .Name } else if f.editing is .None { .Keyword } else { .Url }
+            f.go(first, mut cmds)
+            if f.editing.is_some() && f.stop is .Name { f.name.select_all() }
             if f.editing is .None { f.requests.push(.ReadPrefill) }
         }
-        .Name { change } => { let _ = f.name.apply_change(change) }
-        .Url { change } => { let _ = f.url.apply_change(change) }
-        .Keyword { change } => { let _ = f.keyword.apply_change(change) }
+        .Name { change } => f.edited(f.name.apply_change(change))
+        .Url { change } => f.edited(f.url.apply_change(change))
+        .Keyword { change } => f.edited(f.keyword.apply_change(change))
         .Text { change } => {
-            if change.edit is .Focus { f.stop = .Text }
+            if change.edit is .Focus { f.at(.Text) }
+            if change.edit is .Replace { .. } | .Undo | .Redo | .Cut { f.error = "" }
             match f.text.apply(move change) {
                 .None => ()
                 .Copy { text } => f.requests.push(.Copy { text })
@@ -231,25 +237,34 @@ pub fn update(mut f: Form, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             f.open_in = BROWSERS[choice]
             f.go(.OpenIn, mut cmds)
         }
-        .At { stop } => f.stop = stop
-        .Go { stop } => f.go(stop, mut cmds)
-        .Tab { back } => {
-            f.go(f.after(back), mut cmds)
-            if f.stop is .Name { f.name.select_all() }
-            if f.stop is .Url { f.url.select_all() }
-            if f.stop is .Keyword { f.keyword.select_all() }
+        .At { stop } => f.at(stop)
+        .Go { stop } => {
+            f.at(stop)
+            f.go(stop, mut cmds)
         }
+        .Tab { back } => {
+            let next = f.after(back)
+            f.at(next)
+            f.go(next, mut cmds)
+        }
+        .Return => if f.stop is .OpenIn {
+            f.open_in = BROWSERS[(f.browser() + 1) % BROWSERS.len()]
+            f.go(.OpenIn, mut cmds)
+        } else {
+            f.save(mut cmds)
+        }
+        .Break => if f.stop is .Text { f.text.insert("\n") }
+        .Cancel => f.requests.push(.Cancel)
         .Save => f.save(mut cmds)
         .Delete => f.delete(mut cmds)
         .Escape => if f.confirming { f.confirming = false } else { f.requests.push(.Cancel) }
         .Disarm { number } => if number == f.confirm_number { f.confirming = false }
-        .Forget { number } => if number == f.error_number { f.error = "" }
         .Prefill { text } => f.prefill(text)
         .Paste { text } => if f.stop is .Text { f.text.insert(move text) }
         .SaveFailed { why } => {
             f.saving = false
-            f.fail_with(move why, mut cmds)
+            f.error = move why
         }
-        .DeleteFailed { why } => f.fail_with(move why, mut cmds)
+        .DeleteFailed { why } => f.error = move why
     }
 }
