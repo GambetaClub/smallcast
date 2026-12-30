@@ -1,0 +1,163 @@
+namespace online
+
+pub enum QuoteMsg {
+    /// What the search field holds. Nothing is asked for it.
+    Query { text: str }
+    Fetch
+    Show { span: Span }
+    Step { back: bool }
+    Point { at: Option<u64> }
+    Copy
+    Open
+    Close
+}
+
+priv struct KnownClose { symbol: str, value: i64, decimals: u64, currency: str, at: i64 }
+
+pub struct Quotes {
+    priv symbol: str = "",
+    priv span: Span = .Day,
+    priv shown: Option<Quote> = .None,
+    priv loading: bool = false,
+    priv failed: str = "",
+    /// Which point of the chart the pointer is on.
+    priv point: Option<u64> = .None,
+    priv closes: Vec<KnownClose> = [],
+}
+
+const CLOSE_TTL_S: i64 = 3_600
+const CLOSES_MAX: u64 = 16
+
+pub fn Quotes.new() -> Quotes { Quotes {} }
+
+/// Whether there is a card to draw.
+pub fn Quotes.wants(q: Quotes) -> bool { !q.symbol.is_empty() }
+
+pub fn Quotes.update(mut q: Quotes, mut n: Net, move msg: QuoteMsg, now_s: i64) -> Vec<Effect> {
+    let out: Vec<Effect> = []
+    match move msg {
+        .Query { text } => {
+            let symbol = symbol_of(text) ?? ""
+            if symbol != q.symbol {
+                q.stop(mut n, mut out)
+                q.symbol = symbol
+                q.span = .Day
+                q.restore(n, now_s)
+            }
+        }
+        .Fetch => q.fetch(mut n, now_s, false, mut out)
+        .Show { span } => q.show(mut n, span, now_s, mut out)
+        .Step { back } => {
+            let at: u64 = 0
+            for i in 0..SPANS.len() { if SPANS[i] == q.span { at = i } }
+            q.show(mut n, SPANS[(at + if back { SPANS.len() - 1 } else { 1 }) % SPANS.len()], now_s, mut out)
+        }
+        .Point { at } => q.point = at
+        .Copy => if q.shown is .Some(quote) { out.push(.Copy(price_text(quote.price, quote.decimals, quote.currency))) }
+        .Open => if q.wants() { out.push(.Open(quote_page(q.symbol))) }
+        .Close => {
+            q.stop(mut n, mut out)
+            q.symbol = ""
+            q.span = .Day
+            q.shown = .None
+            q.failed = ""
+        }
+    }
+    out
+}
+
+priv fn Quotes.stop(mut q: Quotes, mut n: Net, mut out: Vec<Effect>) {
+    q.loading = false
+    for id in n.close(.Quote) { out.push(.Cancel(id)) }
+}
+
+/// Shows what was already fetched for the symbol and span, however old.
+priv fn Quotes.restore(mut q: Quotes, n: Net, now_s: i64) {
+    q.shown = .None
+    q.failed = ""
+    q.point = .None
+    if q.symbol.is_empty() { return }
+    for backup in [false, true] {
+        if n.old(quote_url(q.symbol, q.span, backup), now_s) is .Some(old) && q.take(old.body, now_s - old.age_s) { return }
+    }
+}
+
+priv fn Quotes.show(mut q: Quotes, mut n: Net, span: Span, now_s: i64, mut out: Vec<Effect>) {
+    if q.span == span || q.symbol.is_empty() { return }
+    let asked = q.shown.is_some() || q.loading
+    q.stop(mut n, mut out)
+    q.span = span
+    q.restore(n, now_s)
+    // A range is only fetched for someone who has asked for this quote already.
+    if asked { q.fetch(mut n, now_s, false, mut out) }
+}
+
+priv fn Quotes.fetch(mut q: Quotes, mut n: Net, now_s: i64, backup: bool, mut out: Vec<Effect>) {
+    if q.symbol.is_empty() { return }
+    q.failed = ""
+    let url = quote_url(q.symbol, q.span, backup)
+    match n.ask(.Quote, .Quote, url, now_s) {
+        .Fresh { old } => { let _ = q.take(old.body, now_s - old.age_s) }
+        .Send { request, .. } => {
+            q.loading = true
+            out.push(.Send(move request))
+        }
+        .Wait { .. } => q.loading = true
+        .Refused { .. } => if backup {
+            q.loading = false
+            q.failed = "Quote unavailable"
+        } else { q.fetch(mut n, now_s, true, mut out) }
+    }
+}
+
+priv fn Quotes.take(mut q: Quotes, body: str, fetched_s: i64) -> bool {
+    match move parse_quote(body, q.symbol, q.span, fetched_s) {
+        .Ready { quote } => {
+            let fresh = move quote
+            q.fill_previous(mut fresh)
+            q.shown = .Some(move fresh)
+            true
+        }
+        .Missing { why } => {
+            q.shown = .None
+            q.failed = why.clone()
+            true
+        }
+        .Broken => false
+    }
+}
+
+/// Ranges past a week come without the last close; a day or week chart of the same hour has it.
+priv fn Quotes.fill_previous(mut q: Quotes, mut quote: Quote) {
+    if quote.previous > 0 && (quote.span == .Day || quote.span == .Week) {
+        q.closes.retain { c => c.symbol != quote.symbol }
+        if q.closes.len() >= CLOSES_MAX { q.closes.clear() }
+        q.closes.push(KnownClose { symbol: quote.symbol.clone(), value: quote.previous, decimals: quote.decimals, currency: quote.currency.clone(), at: quote.fetched_s })
+    } else if quote.previous == 0 {
+        for c in q.closes {
+            if c.symbol == quote.symbol && c.decimals == quote.decimals && c.currency == quote.currency && quote.fetched_s - c.at < CLOSE_TTL_S {
+                quote.previous = c.value
+            }
+        }
+    }
+}
+
+/// An answer of kind `.Quote`.
+pub fn Quotes.answered(mut q: Quotes, mut n: Net, d: Done, now_s: i64) -> Vec<Effect> {
+    let out: Vec<Effect> = []
+    let backup = d.url == quote_url(q.symbol, q.span, true)
+    if !backup && d.url != quote_url(q.symbol, q.span, false) { return out }
+    q.loading = false
+    if d.ok() && q.take(d.body, now_s) {
+        n.keep(d, now_s)
+        return out
+    }
+    if d.status == 404 && says_not_found(d.body) {
+        q.shown = .None
+        q.failed = "Ticker not found"
+        return out
+    }
+    n.fail(d, now_s)
+    if backup { q.failed = "Quote unavailable" } else { q.fetch(mut n, now_s, true, mut out) }
+    out
+}

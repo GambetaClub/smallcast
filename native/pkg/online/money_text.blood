@@ -21,7 +21,7 @@ priv fn skip_digits(s: str, from: u64) -> u64 {
 }
 
 @derive(Copy)
-priv struct Span { end: u64, dec_at: u64, under: bool }
+priv struct Digits { end: u64, dec_at: u64, under: bool }
 
 /// Digits, with `_` between two of them when allowed.
 priv fn digit_run(s: str, at: u64, under: bool) -> (u64, u64, bool) {
@@ -44,7 +44,7 @@ priv fn digit_run(s: str, at: u64, under: bool) -> (u64, u64, bool) {
 priv fn three_digits(s: str, at: u64) -> bool { at + 3 <= s.len() && skip_digits(s, at) >= at + 3 }
 
 /// `1.234,56`.
-priv fn dot_grouped(s: str, start: u64, under: bool) -> Option<Span> {
+priv fn dot_grouped(s: str, start: u64, under: bool) -> Option<Digits> {
     if start >= s.len() || s.byte(start) == '0' { return .None }
     let i = skip_digits(s, start)
     if i == start || i - start > 3 { return .None }
@@ -57,11 +57,11 @@ priv fn dot_grouped(s: str, start: u64, under: bool) -> Option<Span> {
     let dec_at = i
     let (end, count, seen) = digit_run(s, i + 1, under)
     if count == 0 || (end < s.len() && (s.byte(end) == ',' || s.byte(end) == '.')) { return .None }
-    .Some(Span { end, dec_at, under: seen })
+    .Some(Digits { end, dec_at, under: seen })
 }
 
 /// `1,000`, `1,234.56`, `1.234,56`, `1,5` and `.5`.
-priv fn scan_decimal(s: str, start: u64, under: bool) -> Option<Span> {
+priv fn scan_decimal(s: str, start: u64, under: bool) -> Option<Digits> {
     if start >= s.len() { return .None }
     let first = s.byte(start)
     if !std.text.is_ascii_digit(first) && first != '.' { return .None }
@@ -75,21 +75,21 @@ priv fn scan_decimal(s: str, start: u64, under: bool) -> Option<Span> {
                 while i < s.len() && s.byte(i) == ',' && three_digits(s, i + 1) { i += 4 }
             } else {
                 let (end, _, more) = digit_run(s, i + 1, under)
-                return .Some(Span { end, dec_at: i, under: seen || more })
+                return .Some(Digits { end, dec_at: i, under: seen || more })
             }
         }
     }
     if i < s.len() && s.byte(i) == '.' {
         let (end, fraction, more) = digit_run(s, i + 1, under)
         if whole == 0 && fraction == 0 { return .None }
-        return .Some(Span { end, dec_at: i, under: seen || more })
+        return .Some(Digits { end, dec_at: i, under: seen || more })
     }
     if whole == 0 { return .None }
-    .Some(Span { end: i, dec_at: i, under: seen })
+    .Some(Digits { end: i, dec_at: i, under: seen })
 }
 
 /// The number of a span with its decimal point `shift` places to the right, so `1.001k` is exactly 1001.
-priv fn span_value(s: str, start: u64, span: Span, shift: u64) -> Option<f64> {
+priv fn span_value(s: str, start: u64, span: Digits, shift: u64) -> Option<f64> {
     let digits = std.bytes.Bytes.with_capacity(span.end - start + shift + 1)
     let after = false
     let left = shift

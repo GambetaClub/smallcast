@@ -165,7 +165,7 @@ priv fn counterpart(from: Unit, standard: str) -> Unit {
 pub fn understand(query: str, r: Rates, standard: str) -> Option<Sum> {
     let text = std.text.trim(query)
     if text.len() > 200 { return .None }
-    let lower = std.text.lower(text.clone())
+    let lower = std.text.lower(text)
     if lower.len() != text.len() { return .None }
     let start: u64 = if lower.starts_with("-") || lower.starts_with("+") { 1 } else { 0 }
     let value: f64 = 0.0
