@@ -1,6 +1,7 @@
 namespace monitor
 
-const PAGE_ROWS: u64 = 9
+// A list that scrolls fades at its end, which hides one row of the page.
+const PAGE_ROWS: u64 = 10
 const LIST_H: f32 = 368.0
 const CRISP_PAD: f32 = 14.0
 const REVEAL_TOP: f32 = 4.0
@@ -17,6 +18,8 @@ pub enum Msg {
     Open { screen: Screen }
     /// Escape or the back button.
     Escape
+    /// Backspace on an empty search field.
+    Back
     Hidden
     Shown
     Refresh
@@ -48,8 +51,13 @@ pub enum Request {
     OpenUrl { url: str }
     Expire { serial: u64, after_ms: u64 }
     EndScroll { serial: u64, after_ms: u64 }
+    /// Give the search field the keyboard: `cmds.focus(search_field())`.
+    FocusSearch
     Close
 }
+
+/// The search field of the process list, once `draw` has drawn it.
+pub fn search_field() -> ui.Id { ui.key("monitor").child("over").child("search").child("query") }
 
 /// An entry of the Actions menu.
 pub struct Action { pub title: str, pub keys: str, pub send: Msg }
@@ -75,7 +83,8 @@ pub struct Monitor {
     scroll_serial: u64 = 0
     armed: Option<Armed> = .None
     refreshing: bool = false
-    measured_again: bool = false
+    listed_once: bool = false
+    measuring: bool = false
 }
 
 pub fn Monitor.new() -> Monitor { Monitor { system: System.new(), query: ui.TextField {} } }
@@ -95,13 +104,16 @@ pub fn Monitor.listed(mut m: Monitor, visit: u64, move listing: Option<Listing>)
     let out: Vec<Request> = []
     if visit != m.visit || m.screen != .Processes { return out }
     let now = listing ?? Listing { mono_ns: 0, processes: [] }
-    let fresh = m.mono_ns > 0 && now.mono_ns >= m.mono_ns && now.mono_ns - m.mono_ns <= MAX_GAP_NS
-    let keep: Option<(u64, u64)> = if m.current() is .Some(at) { .Some((m.processes[at].pid, m.processes[at].started)) } else { .None }
-    if fresh {
-        measure(mut now, Listing { mono_ns: m.mono_ns, processes: std.mem.take(mut m.processes) })
-    } else if !m.measured_again && now.mono_ns > 0 {
-        // With nothing to compare with, every share reads 0, so one more read follows.
-        m.measured_again = true
+    let first = !m.listed_once
+    m.listed_once = true
+    let again = std.mem.replace(mut m.measuring, false)
+    // At the top after its own second read, the selection stays at the top: that read only fills in the shares.
+    let keep: Option<(u64, u64)> = if m.current() is .Some(at) && !(again && m.selected == 0) { .Some((m.processes[at].pid, m.processes[at].started)) } else { .None }
+    let old = m.mono_ns == 0 || now.mono_ns < m.mono_ns || now.mono_ns - m.mono_ns > MAX_GAP_NS
+    if m.mono_ns > 0 { measure(mut now, Listing { mono_ns: m.mono_ns, processes: std.mem.take(mut m.processes) }) }
+    // With nothing recent to compare with, one more read follows a second later.
+    if first && old && now.mono_ns > 0 {
+        m.measuring = true
         out.push(.ReadProcesses { visit, after_ms: INTERVAL_MS })
     }
     m.mono_ns = now.mono_ns
@@ -154,14 +166,15 @@ fn Monitor.step(mut m: Monitor, step: Step) {
     let n = m.rows.len()
     if n == 0 { return }
     let first = (m.scroll / look.ROW_H - 0.001).ceil().to_u64()
-    let off = m.selected < first || m.selected >= first + PAGE_ROWS
+    let page = if n.to_f32() * look.ROW_H > LIST_H { PAGE_ROWS - 1 } else { PAGE_ROWS }
+    let off = m.selected < first || m.selected >= first + page
     let base = if off { first } else { m.selected }
-    let last_shown = std.num.min(first + PAGE_ROWS, n) - 1
+    let last_shown = std.num.min(first + page, n) - 1
     let next = match step {
         .Down => if off { first } else { m.selected + 1 }
         .Up => if off { last_shown } else if m.selected > 0 { m.selected - 1 } else { 0 }
-        .PageDown => base + PAGE_ROWS
-        .PageUp => if base > PAGE_ROWS { base - PAGE_ROWS } else { 0 }
+        .PageDown => base + page
+        .PageUp => if base > page { base - page } else { 0 }
         .Top => 0
         .Bottom => n - 1
     }
@@ -197,10 +210,27 @@ fn Monitor.enter(mut m: Monitor, screen: Screen, mut out: Vec<Request>) {
         m.selected = 0
         m.scroll = 0.0
         m.by_memory = false
-        m.measured_again = false
+        m.listed_once = false
+        m.measuring = false
         m.refill(.None)
+        out.push(.FocusSearch)
     }
     m.read(mut out)
+}
+
+// A new search starts at the top, without the message of the old one.
+fn Monitor.requery(mut m: Monitor) {
+    m.armed = .None
+    m.serial += 1
+    m.toast = ""
+    m.selected = 0
+    m.scroll = 0.0
+    m.refill(.None)
+}
+
+fn Monitor.close(mut m: Monitor, mut out: Vec<Request>) {
+    m.enter(.None, mut out)
+    out.push(.Close)
 }
 
 fn Monitor.read(m: Monitor, mut out: Vec<Request>) {
@@ -250,7 +280,10 @@ pub fn Monitor.update(mut m: Monitor, move msg: Msg) -> Vec<Request> {
             m.visit += 1
             let _ = m.disarm()
         }
-        .Shown => m.read(mut out)
+        .Shown => {
+            m.visit += 1
+            m.read(mut out)
+        }
         .Escape => {
             if m.disarm() {
             } else if on_list && m.from_monitor {
@@ -258,12 +291,18 @@ pub fn Monitor.update(mut m: Monitor, move msg: Msg) -> Vec<Request> {
                 m.enter(.Monitor, mut out)
             } else if on_list && !m.query.value.is_empty() {
                 m.query = ui.TextField {}
-                m.selected = 0
-                m.scroll = 0.0
-                m.refill(.None)
+                m.requery()
             } else if m.screen != .None {
-                m.enter(.None, mut out)
-                out.push(.Close)
+                m.close(mut out)
+            }
+        }
+        // Not while a question is open.
+        .Back => if on_list && m.query.value.is_empty() && m.armed.is_none() {
+            if m.from_monitor {
+                m.from_monitor = false
+                m.enter(.Monitor, mut out)
+            } else {
+                m.close(mut out)
             }
         }
         .OpenProcesses => if m.screen == .Monitor {
@@ -288,10 +327,7 @@ pub fn Monitor.update(mut m: Monitor, move msg: Msg) -> Vec<Request> {
             let before = m.query.value.clone()
             let _ = m.query.apply_change(change)
             if on_list && m.query.value != before {
-                let _ = m.disarm()
-                m.selected = 0
-                m.scroll = 0.0
-                m.refill(.None)
+                m.requery()
             }
         }
         .Step { step } => if on_list {
@@ -304,6 +340,7 @@ pub fn Monitor.update(mut m: Monitor, move msg: Msg) -> Vec<Request> {
         .Select { row } => if on_list && row < m.rows.len() {
             if row != m.selected { let _ = m.disarm() }
             m.selected = row
+            out.push(.FocusSearch)
         }
         .Wheel { dy } => if on_list {
             let next = m.clamped(m.scroll + dy)

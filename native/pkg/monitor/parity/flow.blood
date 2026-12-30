@@ -1,0 +1,69 @@
+namespace monitor.parity
+
+// A sequence of keys on the process list, printed as Switchblade's side prints it.
+struct Flow { m: monitor.Monitor, listing: str, visit: u64 = 0, serial: u64 = 0, due: u64 = 0, now: u64 = 0 }
+
+fn Flow.run(mut f: Flow, move msg: monitor.Msg) {
+    for request in move f.m.update(move msg) { f.serve(move request) }
+}
+
+fn Flow.serve(mut f: Flow, move request: monitor.Request) {
+    match move request {
+        .ReadProcesses { visit, .. } => {
+            f.visit = visit
+            for next in move f.m.listed(visit, .Some(listing_of(f.listing))) { f.serve(move next) }
+        }
+        .Kill { pid, force, .. } => f.run(.Killed { pid, force, ok: true })
+        .Expire { serial, after_ms } => {
+            f.serial = serial
+            f.due = f.now + after_ms
+        }
+        _ => {}
+    }
+}
+
+// Already measured: the shares are those of the rows.
+fn listing_of(tsv: str) -> monitor.Listing {
+    let all: Vec<monitor.Process> = []
+    for row in std.text.split(tsv, "\\n") {
+        let f = std.text.split(row, "\\t")
+        if f.len() < 6 { continue }
+        let p = monitor.Process.new(number(f[0]), f[4].clone(), f[5].clone())
+        p.cpu_x10 = number(f[1])
+        p.mem_mb = number(f[2])
+        p.port = number(f[3])
+        all.push(move p)
+    }
+    monitor.Listing { mono_ns: 1_000_000_000, processes: all }
+}
+
+fn Flow.press(mut f: Flow, op: str) {
+    f.now += if op == "wait" { 6000 } else { 100 }
+    if f.due > 0 && f.now >= f.due {
+        f.due = 0
+        f.run(.Expired { serial: f.serial })
+    }
+    match op {
+        "down" => f.run(.Step(.Down)), "up" => f.run(.Step(.Up)), "pagedown" => f.run(.Step(.PageDown)), "pageup" => f.run(.Step(.PageUp)),
+        "top" => f.run(.Step(.Top)), "bottom" => f.run(.Step(.Bottom)), "enter" => f.run(.Quit(false)), "force" => f.run(.Quit(true)),
+        "tab" => f.run(.ToggleSort), "copy" => f.run(.CopyPid), "esc" => f.run(.Escape), "refresh" => f.run(.Refresh),
+        "erase" => if f.m.query.value.is_empty() { f.run(.Erase) }
+        "wait" => {}
+        "back" => if f.m.query.value.is_empty() { f.run(.Back) } else { f.run(.Edit(ui.FieldChange { operation: .Backspace, selection: f.m.query.selection })) }
+        _ => f.run(.Edit(ui.FieldChange { operation: .Type, selection: f.m.query.selection, text: op.clone() }))
+    }
+}
+
+fn flow(mut out: std.bytes.Bytes, parts: Vec<str>) {
+    let f = Flow { m: monitor.Monitor.new(), listing: parts[1].clone() }
+    for request in move f.m.update(.Open(.Processes)) { f.serve(move request) }
+    for op in std.text.split(parts[2], ",") {
+        f.press(op)
+        if f.m.screen != .Processes {
+            line(mut out, "$op: left")
+            break
+        }
+        let chosen = if f.m.selected < f.m.rows.len() { "${f.m.processes[f.m.rows[f.m.selected]].pid}" } else { "-" }
+        line(mut out, "$op: ${f.m.rows.len()} rows, at $chosen, scroll ${milli(f.m.scroll)}, '${f.m.query.value}', ${f.m.toast}")
+    }
+}

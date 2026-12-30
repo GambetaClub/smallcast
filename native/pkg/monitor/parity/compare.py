@@ -153,8 +153,13 @@ def main():
     for name, a, b in zip(["ticks wrap", "ticks wrap", "reset at the wrap", "reset at the wrap"],
                           switchblade.evaluate(on_purpose), ours(work, work / "ours", on_purpose)):
         print(f"known, {name}: theirs {a.split(chr(92))[0]!r}, ours {b.split(chr(92))[0]!r}")
-    print("PASS" if not wrong and not bad else "FAIL")
-    sys.exit(1 if wrong or bad else 0)
+    keys = subprocess.run([str(work / "ours"), "keys"], capture_output=True, text=True).stderr
+    failed = "KEYS failed=0" not in keys
+    print(f"keys, clicks and the order of the reads: {keys.count(chr(10)) - 1} checks, {'some failed' if failed else 'all as expected'}")
+    if failed:
+        print(keys)
+    print("PASS" if not wrong and not bad and not failed else "FAIL")
+    sys.exit(1 if wrong or bad or failed else 0)
 
 
 if __name__ == "__main__":

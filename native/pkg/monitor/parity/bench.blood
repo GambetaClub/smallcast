@@ -1,0 +1,111 @@
+namespace monitor.parity
+
+// Times one reading, one redraw and one keystroke in the process list, in batches.
+const BATCHES: u64 = 40
+
+fn word(mut out: Vec<u8>, v: u64) { for i in 0..8u64 { out.push(((v >> (i * 8)) & 255).to_u8()) } }
+fn half(mut out: Vec<u8>, v: u64) { for i in 0..4u64 { out.push(((v >> (i * 8)) & 255).to_u8()) } }
+
+// Eight cores and four interfaces, a second after the one before.
+fn snapshot(at: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for v in [1u64, at * 1_000_000_000, 16384, 900_000, 1000, 200_000, 100_000, 34_359_738_368, 1, 412_400_000_000, 994_662_584_320, 3, 84, 100, 52, 18_446_744_073_709_551_615, 8, 4] { word(mut out, v) }
+    for core in 0..8u64 {
+        for state in 0..4u64 { half(mut out, at * (10 + core + state * 7 + at % 5)) }
+    }
+    for face in 0..4u64 {
+        let name = "en$face"
+        for i in 0..16u64 { out.push(if i < name.len() { name.byte(i) } else { 0 }) }
+        word(mut out, at * 900_000 + face * at % 977)
+        word(mut out, at * 150_000)
+    }
+    out
+}
+
+fn report(name: str, mut samples: Vec<u64>, allocations: u64) needs { std.sys.Stdio } {
+    samples.sort()
+    std.sys.Stdio.eprintln("BENCH $name ${samples[samples.len() / 2]} ${samples[samples.len() * 95 / 100]} $allocations")
+}
+
+struct Frame { m: monitor.Monitor, colors: look.Colors }
+
+fn frame(f: Frame, mut v: ui.View<monitor.Msg>) { monitor.draw(f.m, mut v, f.colors) }
+
+pub fn bench() needs { std.sys.Stdio } {
+    let snapshots = [snapshot(i + 1) for i: u64 in 0..200]
+    let system = monitor.System.new()
+    let samples: Vec<u64> = Vec.with_capacity(BATCHES)
+    let allocations: u64 = 0
+    let at: u64 = 0
+    for batch in 0..BATCHES + 2 {
+        let heap = std.perf.heap_allocs()
+        let began = std.perf.now_ns()
+        for _ in 0..2000 {
+            if monitor.Reading.parse(snapshots[at % 200].view_of()) is .Some(r) { system.apply(move r) }
+            at += 1
+        }
+        if batch >= 2 {
+            samples.push((std.perf.now_ns() - began) / 2000)
+            allocations = (std.perf.heap_allocs() - heap) / 2000
+        }
+    }
+    report("reading", mut samples, allocations)
+
+    let f = Frame { m: demo(""), colors: look.colors(.Dark) }
+    let window = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<monitor.Msg>(4096, look.WIDTH, look.HEIGHT)
+    scene.prefer(.Instant)
+    let redraws: Vec<u64> = Vec.with_capacity(BATCHES)
+    let heap_each: u64 = 0
+    let turn: u64 = 0
+    let strokes: u64 = 0
+    let tris: u64 = 0
+    for batch in 0..BATCHES + 2 {
+        let heap = std.perf.heap_allocs()
+        let began = std.perf.now_ns()
+        for _ in 0..50 {
+            turn += 1
+            f.m.system.cpu.push(200 + turn * 37 % 120)
+            f.m.system.received.push(900_000 + turn * 7919 % 400_000)
+            f.m.system.sent.push(150_000 + turn * 104_729 % 70_000)
+            f.m.system.memory.push(600 + turn % 20)
+            f.m.system.cpu_x10 = 200 + turn * 37 % 120
+            scene.invalidate()
+            let _ = scene.step_with(f, mut window, ui.OutlineText {}, frame)
+        }
+        if batch >= 2 {
+            redraws.push((std.perf.now_ns() - began) / 50)
+            heap_each = (std.perf.heap_allocs() - heap) / 50
+        }
+        strokes = window.core.fb.strokes.len()
+        tris = window.core.fb.tris.len()
+    }
+    report("redraw", mut redraws, heap_each)
+    std.sys.Stdio.eprintln("FRAME strokes=$strokes tris=$tris quads=${window.core.fb.quads.len()}")
+
+    let all: Vec<monitor.Process> = []
+    for i in 0..600u64 {
+        let p = monitor.Process.new(i + 100, "worker-$i", "/usr/local/bin/worker-$i --serve")
+        p.cpu_x10 = i * 7919 % 900
+        p.mem_mb = i * 104_729 % 4000
+        p.port = if i % 9 == 0 { 3000 + i } else { 0 }
+        all.push(move p)
+    }
+    monitor.rank(mut all)
+    for (name, query) in [("search", "worker 1"), ("port", ":30")] {
+        let times: Vec<u64> = Vec.with_capacity(BATCHES)
+        let each: u64 = 0
+        let found: u64 = 0
+        for batch in 0..BATCHES + 2 {
+            let heap = std.perf.heap_allocs()
+            let began = std.perf.now_ns()
+            for _ in 0..20 { found += monitor.filter(all, query, false).len() }
+            if batch >= 2 {
+                times.push((std.perf.now_ns() - began) / 20)
+                each = (std.perf.heap_allocs() - heap) / 20
+            }
+        }
+        report(name, mut times, each)
+        std.sys.Stdio.eprintln("FOUND $name ${found / ((BATCHES + 2) * 20)}")
+    }
+}

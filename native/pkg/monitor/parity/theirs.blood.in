@@ -89,6 +89,43 @@ test "parity evaluate" {
                     pz_curve(mut out, sysmon_unit_rate(rx, peak))
                     pz_curve(mut out, sysmon_unit_rate(tx, peak))
                 }
+                "flow" => provide { AppTest } {
+                    let host = HostHandle { raw: 0 }
+                    let st = test_launcher(ViewMode.Processes, true)
+                    let vs = LauncherViewState.new()
+                    st.catalog.cmds = builtin_commands()
+                    st.visible = true
+                    st.live.procs = parse_processes_tsv(parts[1].replace("\\t", "\t").replace("\\n", "\n"), 0)
+                    st.live.proc_indices = process_view_indices(st.live.procs, "", false)
+                    let now: u64 = 1_000_000_000
+                    for op in std.text.split(parts[2], ",") {
+                        now += if op == "wait" { 6_000_000_000 } else { 100_000_000 }
+                        if st.overlay.toast_until_ns > 0 && now >= st.overlay.toast_until_ns { app_clear_toast(mut st) }
+                        // Their question also lapses with time, which their key handler alone does not see.
+                        if st.overlay.confirm_until_ns > 0 && now > st.overlay.confirm_until_ns { let _ = app_clear_system_confirm(mut st) }
+                        let key: u32 = match op {
+                            "down" => KEY_DOWN, "up" => KEY_UP, "pagedown" => KEY_PAGEDOWN, "pageup" => KEY_PAGEUP, "top" => KEY_HOME, "bottom" => KEY_END,
+                            "enter" | "force" => KEY_RETURN, "tab" => KEY_TAB, "esc" => KEY_ESCAPE, "erase" | "back" => KEY_BACKSPACE, _ => 0,
+                        }
+                        if op == "force" || (op == "erase" && st.query.len() == 0) {
+                            app_handle_key(mut st, mut vs, host, key, MOD_CMD, now)
+                        } else if op == "copy" {
+                            app_handle_key(mut st, mut vs, host, 'c', MOD_CMD | MOD_SHIFT, now)
+                        } else if op == "refresh" {
+                            app_handle_key(mut st, mut vs, host, 'r', MOD_CMD, now)
+                        } else if key != 0 && op != "erase" {
+                            app_handle_key(mut st, mut vs, host, key, 0, now)
+                        } else if key == 0 && op != "wait" {
+                            app_handle_text(mut st, mut vs, host, op.byte(0).to_i32(), now)
+                        }
+                        if !(st.mode is ViewMode.Processes) {
+                            pz_line(mut out, "$op: left")
+                            break
+                        }
+                        let chosen = if st.selected < st.live.proc_indices.len() { "${st.live.procs[st.live.proc_indices[st.selected]].pid}" } else { "-" }
+                        pz_line(mut out, "$op: ${st.live.proc_indices.len()} rows, at $chosen, scroll ${pz_milli(st.scroll_y)}, '${st.query}', ${st.overlay.toast}")
+                    }
+                }
                 "list" => {
                     let raw = parts[5].replace("\\t", "\t").replace("\\n", "\n")
                     let all = parse_processes_tsv(raw, pz_number(parts[6]).to_u32())

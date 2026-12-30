@@ -237,6 +237,24 @@ def their_tests():
     return out
 
 
+def flows(rng, count):
+    """Keys on the process list: moving, asking before a quit, sorting, searching and leaving."""
+    ops = ["down"] * 8 + ["up"] * 4 + ["pagedown"] * 2 + ["pageup", "top", "bottom", "tab", "tab", "copy", "erase", "wait", "refresh", "back", "back", "esc"]
+    ops += ["enter"] * 6 + ["force"] * 4 + list("node3 a:w")
+    out = []
+    for i in range(count):
+        _, rows = process_list(rng, rng.choice([1, 2, 6, 9, 10, 11, 14, 40, 300]))
+        # With nothing left to list, their test build fills the list with made-up processes.
+        rows = [row for row in rows if row[0] > 1] or [(7, 1, 1, 0, "node", "")]
+        pressed = []
+        for _ in range(rng.choice([10, 30, 80])):
+            op = rng.choice(ops)
+            pressed += [op] * (rng.choice([2, 3]) if op in ("enter", "force") and rng.random() < 0.4 else 1)
+        tsv = escaped("".join("\t".join(map(str, row)) + "\n" for row in rows))
+        out.append(f"flow\t{tsv}\t{','.join(pressed)}")
+    return out
+
+
 def everything(seed):
     rng = random.Random(seed)
-    return their_tests() + systems(rng, 250) + numbers(rng, 2000) + curves(rng, 1200) + lists(rng, 300)
+    return their_tests() + systems(rng, 250) + numbers(rng, 2000) + curves(rng, 1200) + lists(rng, 300) + flows(rng, 600)

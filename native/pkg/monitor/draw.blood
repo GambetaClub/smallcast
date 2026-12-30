@@ -20,7 +20,7 @@ const STROKES_PER_CANVAS: u64 = 256
 
 pub fn draw(m: Monitor, mut v: ui.View<Msg>, c: look.Colors) {
     if m.screen == .None { return }
-    bind_keys(m.screen, mut v)
+    bind_keys(m.screen, m.query.value.is_empty(), mut v)
     let on_list = m.screen == .Processes
     v.stack("monitor", ui.Box { h: .Fill }) { mut v =>
         look.screen(mut v, "frame", if on_list { "" } else { "System Monitor" }, c, Msg.Escape) { mut _v => }
@@ -39,7 +39,7 @@ pub fn draw(m: Monitor, mut v: ui.View<Msg>, c: look.Colors) {
     }
 }
 
-fn bind_keys(screen: Screen, mut v: ui.View<Msg>) {
+fn bind_keys(screen: Screen, empty: bool, mut v: ui.View<Msg>) {
     let cmd = ui.Mods { cmd: true }
     v.key(.Char('r'), cmd, Msg.Refresh)
     if screen == .Monitor {
@@ -66,7 +66,11 @@ fn bind_keys(screen: Screen, mut v: ui.View<Msg>) {
     v.key(.Down, cmd, Msg.Step(.Bottom))
     v.key(.Enter, none, Msg.Quit(false))
     v.key(.Enter, cmd, Msg.Quit(true))
-    v.key(.Backspace, cmd, Msg.Erase)
+    // While there is text, the field erases it.
+    if empty {
+        v.key(.Backspace, none, Msg.Back)
+        v.key(.Backspace, cmd, Msg.Erase)
+    }
     v.key(.Tab, none, Msg.ToggleSort)
     v.key(.Char('c'), ui.Mods { cmd: true, shift: true }, Msg.CopyPid)
 }
@@ -228,6 +232,12 @@ fn draw_search(m: Monitor, mut v: ui.View<Msg>, c: look.Colors) {
         // The ring of keyboard focus goes to a text, which draws none: the caret shows enough here.
         let no_ring = v.style(ui.Style { focus_for: v.scope_id().child("query") })
         v.text_field("query", "Filter processes or :port…", m.query, ui.FieldSpec { h: .Fixed(30.0), style: field }) { move change => Msg.Edit(move change) }
+        let empty = m.query.value.is_empty()
+        // A held key must not answer its own question, or quit one row after another.
+        v.on_input { move e => match e.kind {
+            .Key { key, repeat } => if repeat && (key is .Enter || (key is .Backspace && e.mods.cmd && empty)) { .Take } else { .Pass }
+            _ => .Pass
+        } }
         v.text_box("no ring", "", .Fixed(1.0), .Fixed(1.0), no_ring)
     }
 }
@@ -241,12 +251,17 @@ fn draw_list(m: Monitor, mut v: ui.View<Msg>, c: look.Colors) {
     let first = (m.scroll / look.ROW_H).to_u64()
     let end = std.num.min(((m.scroll + LIST_VIEW_H) / look.ROW_H).to_u64() + 1, n)
     let at = ui.ListAt { first, end, anchor: first, top: first.to_f32() * look.ROW_H - m.scroll, sticky: .None, count: n }
+    let scroll = m.scroll
     v.stack("rows box", ui.Box { h: .Fixed(LIST_VIEW_H) }) { mut v =>
         v.col("rows", ui.Box { h: .Fixed(LIST_VIEW_H), pad: ui.Insets.xy(look.INSET, 0.0) }) { mut v =>
             v.list("list", ui.Box { h: .Fixed(LIST_VIEW_H), style: v.style(ui.Style { clip_children: true }) }, at) { mut v =>
                 for i in first..end { draw_row(m, i, mut v, c) }
             }
-            v.on_input { move e => if e.kind is .Wheel { dy, .. } { .Send(Msg.Wheel(dy)) } else { .Pass } }
+            v.on_input { move e => match e.kind {
+                .Wheel { dy, .. } => .Send(Msg.Wheel(dy))
+                .Down { .. } => .Send(Msg.Select(((e.y + scroll) / look.ROW_H).to_u64()))
+                _ => .Pass
+            } }
         }
         if m.scrolling {
             v.col("bar", ui.Box { pad: ui.Insets { left: look.WIDTH - look.SCROLLBAR_INSET - look.SCROLLBAR_W, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
@@ -290,7 +305,6 @@ fn draw_row(m: Monitor, i: u64, mut v: ui.View<Msg>, c: look.Colors) {
         v.col("figures", ui.Box { w: .Fixed(META_W), h: .Fixed(TITLE_H), justify: .Center }) { mut v => v.text_box("text", meta(p), .Fill, .Hug, figures) }
     }
     v.describe(if chosen { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
-    v.on_click(Msg.Select(i))
 }
 
 fn draw_footer(m: Monitor, mut v: ui.View<Msg>, c: look.Colors) {

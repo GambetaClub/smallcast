@@ -18,12 +18,16 @@ pub struct Process {
     pub started: u64 = 0
     priv name_lower: str = ""
     priv command_lower: str = ""
+    // Read by every keystroke, so worked out once.
+    priv pid_text: str = ""
+    priv helper: bool = true
 }
 
 pub fn Process.new(pid: u64, move name: str, move command: str) -> Process {
     let name_lower = std.text.lower(name)
     let command_lower = std.text.lower(command)
-    Process { pid, name: move name, command: move command, name_lower: move name_lower, command_lower: move command_lower }
+    let helper = !main_of_app(command)
+    Process { pid, name: move name, command: move command, name_lower: move name_lower, command_lower: move command_lower, pid_text: "$pid", helper }
 }
 
 /// Every process of this user, as `sc_monitor_processes` lays them out.
@@ -132,7 +136,7 @@ pub fn port_query(query: str) -> Option<u64> {
 fn port_hit(p: Process, term: str) -> bool { p.port > 0 && term.len() > 1 && term.byte(0) == ':' && term == ":${p.port}" }
 
 fn matches(p: Process, term: str) -> bool {
-    p.name_lower.contains(term) || p.command_lower.contains(term) || "${p.pid}".starts_with(term) || port_hit(p, term)
+    p.name_lower.contains(term) || p.command_lower.contains(term) || p.pid_text.starts_with(term) || port_hit(p, term)
 }
 
 // Exact name, then every term at its start, then one of them, then its port, then anything else.
@@ -205,7 +209,7 @@ pub fn filter(all: Vec<Process>, query: str, by_memory: bool) -> Vec<u64> {
     if terms.is_empty() { return [] }
     let hits: Vec<Hit> = []
     for i in 0..all.len() {
-        if tier(all[i], terms, body) is .Some(t) { hits.push(Hit { at: i, tier: t, helper: !main_of_app(all[i].command) }) }
+        if tier(all[i], terms, body) is .Some(t) { hits.push(Hit { at: i, tier: t, helper: all[i].helper }) }
     }
     hits.sort_by(|a: Hit, b: Hit| -> std.Ordering { closer(all, a, b) })
     if hits.len() > VIEW_MAX { hits.truncate(VIEW_MAX) }
