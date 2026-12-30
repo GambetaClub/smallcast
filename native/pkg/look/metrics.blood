@@ -1,0 +1,105 @@
+namespace look
+
+pub const WIDTH: f32 = 750.0
+pub const HEIGHT: f32 = 460.0
+pub const RADIUS: f32 = 22.0
+pub const BORDER: f32 = 1.0
+/// Each of the two strokes of the window's edge.
+pub const RIM_W: f32 = 0.5
+pub const RULE_W: f32 = 0.75
+
+pub const INSET: f32 = 12.0
+pub const SPINE_X: f32 = 19.0
+pub const HEADER_INSET: f32 = 14.0
+
+pub const SEARCH_H: f32 = 56.0
+pub const SEARCH_X: f32 = SPINE_X
+pub const SEARCH_X_INSIDE: f32 = 51.0
+pub const SEARCH_CARET_W: f32 = 1.5
+pub const SEARCH_CARET_H: f32 = 23.0
+
+pub const ROW_H: f32 = 36.0
+pub const ROW_RADIUS: f32 = 12.0
+pub const ROW_PAD: f32 = 7.0
+pub const ROW_ICON: f32 = 22.0
+pub const ROW_ICON_RADIUS: f32 = 5.0
+pub const ROW_TEXT_X: f32 = SPINE_X + 32.0
+pub const ROW_CONTROL_H: f32 = 22.0
+pub const ROW_CONTROL_RADIUS: f32 = 5.0
+pub const ROOT_ROW_H: f32 = 40.0
+pub const ROOT_ICON: f32 = 30.0
+pub const ROOT_TEXT_X: f32 = INSET + 42.0
+
+pub const SECTION_H: f32 = 24.0
+pub const SECTION_GAP: f32 = 10.0
+pub const SECTION_TEXT_Y: f32 = 5.0
+
+pub const FOOTER_H: f32 = 44.0
+pub const FOOTER_PAD_Y: f32 = 12.0
+pub const FOOTER_GAP: f32 = 18.0
+pub const HINT_GAP: f32 = 6.0
+
+pub const KEY_H: f32 = 20.0
+pub const KEY_RADIUS: f32 = 5.5
+pub const KEY_GAP: f32 = 3.0
+pub const KEY_PAD_X: f32 = 5.0
+pub const KEY_SMALL_H: f32 = 18.0
+pub const KEY_SMALL_RADIUS: f32 = 5.0
+
+pub const PILL_H: f32 = 28.0
+pub const PILL_RADIUS: f32 = 8.0
+pub const PILL_PAD_X: f32 = 10.0
+pub const TAB_H: f32 = 24.0
+pub const TAB_GAP: f32 = 4.0
+pub const TAB_PAD_X: f32 = 7.0
+
+pub const BUTTON_H: f32 = 36.0
+pub const BUTTON_RADIUS: f32 = 9.0
+
+pub const FIELD_H: f32 = 34.0
+pub const FIELD_RADIUS: f32 = 7.0
+pub const FIELD_PAD_X: f32 = 10.0
+
+pub const SWITCH_W: f32 = 36.0
+pub const SWITCH_H: f32 = 22.0
+pub const SWITCH_INSET: f32 = 2.0
+
+pub const SCROLLBAR_W: f32 = 2.5
+pub const SCROLLBAR_INSET: f32 = 6.0
+pub const SCROLLBAR_MIN_H: f32 = 22.0
+
+pub const CARD_RADIUS: f32 = 10.0
+pub const SHEET_RADIUS: f32 = 20.0
+pub const POPOVER_W: f32 = 288.0
+pub const POPOVER_RADIUS: f32 = 12.0
+pub const POPOVER_INSET: f32 = 10.0
+pub const POPOVER_PAD: f32 = 6.0
+pub const POPOVER_ROW_H: f32 = 30.0
+pub const POPOVER_ROW_RADIUS: f32 = 7.0
+
+pub const SPLIT_X: f32 = 330.0
+pub const SPLIT_DETAIL_X: f32 = SPLIT_X + 16.0
+
+pub const EMPTY_TILE: f32 = 42.0
+pub const EMPTY_GAP: f32 = 14.0
+pub const EMPTY_LINE_H: f32 = 20.0
+
+pub const TYPE_SEARCH: f32 = 18.5
+pub const TYPE_HERO: f32 = 16.0
+pub const TYPE_HEADLINE: f32 = 14.5
+pub const TYPE_ROW: f32 = 14.0
+pub const TYPE_LABEL: f32 = 13.0
+pub const TYPE_BODY: f32 = 12.5
+pub const TYPE_UI: f32 = 12.0
+pub const TYPE_CHIP: f32 = 11.5
+pub const TYPE_MICRO: f32 = 11.0
+pub const TYPE_KEY_SMALL: f32 = 10.5
+
+pub const WEIGHT_SEARCH: u8 = ui.FACE_REGULAR
+pub const WEIGHT_ROW: u8 = ui.FACE_REGULAR
+pub const WEIGHT_SECTION: u8 = ui.FACE_MEDIUM
+pub const WEIGHT_KEY: u8 = ui.FACE_MEDIUM
+pub const WEIGHT_HINT: u8 = ui.FACE_MEDIUM
+pub const WEIGHT_PILL: u8 = ui.FACE_MEDIUM
+pub const WEIGHT_HEADLINE: u8 = ui.FACE_MEDIUM
+pub const WEIGHT_PRIMARY: u8 = ui.FACE_SEMIBOLD
