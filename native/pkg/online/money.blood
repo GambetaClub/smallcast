@@ -1,0 +1,95 @@
+namespace online
+
+pub enum MoneyMsg {
+    /// The rates kept from before.
+    Load { text: str }
+    /// The person asked for today's rates for this query.
+    Fetch { query: str }
+    Copy { query: str }
+    Close
+}
+
+/// Conversions in the search field. Typing works out what is known and never asks for more.
+pub struct Money {
+    priv rates: Rates = Rates {},
+    priv standard: str,
+    priv waiting: u64 = 0,
+    priv failed: bool = false,
+}
+
+pub fn Money.new(standard: str) -> Money { Money { standard: standard.clone() } }
+
+/// `.None` when the query is not about money.
+pub fn Money.row(m: Money, query: str, now_s: i64) -> Option<MoneyRow> {
+    let sum = understand(query, m.rates, m.standard) ?? return .None
+    work_out(sum, m.rates, now_s)
+}
+
+/// The words beside the row: what ↵ would do.
+pub fn Money.hint(m: Money) -> str {
+    if m.waiting > 0 { "Fetching rates…" } else if m.failed { "Rates unavailable · ↵ to retry" } else { "↵ to fetch rates" }
+}
+
+pub fn Money.update(mut m: Money, mut n: Net, move msg: MoneyMsg, now_s: i64) -> Vec<Effect> {
+    let out: Vec<Effect> = []
+    match move msg {
+        .Load { text } => m.rates = Rates.from_text(text)
+        .Fetch { query } => if understand(query, m.rates, m.standard) is .Some(s) {
+            m.failed = false
+            // A code the rates do not know yet can only come from new ones.
+            if !(s.from_coin && s.to_coin) && !(s.from == s.to) { m.ask(mut n, .Fiat, FIAT_URL, now_s, mut out) }
+            if s.from_coin || s.to_coin { m.ask(mut n, .Crypto, COIN_URL, now_s, mut out) }
+        }
+        .Copy { query } => if m.row(query, now_s) is .Some(row) && !row.copy.is_empty() { out.push(.Copy(row.copy.clone())) }
+        .Close => {
+            m.waiting = 0
+            for id in n.close(.Search) { out.push(.Cancel(id)) }
+        }
+    }
+    out
+}
+
+priv fn Money.ask(mut m: Money, mut n: Net, kind: Kind, url: str, now_s: i64, mut out: Vec<Effect>) {
+    match n.ask(.Search, kind, url, now_s) {
+        .Fresh { old } => { let _ = m.take(url, old.body, now_s - old.age_s) }
+        .Send { request, .. } => {
+            m.waiting += 1
+            out.push(.Send(move request))
+        }
+        .Wait { .. } => ()
+        .Refused { .. } => m.back_up(mut n, url, now_s, mut out)
+    }
+}
+
+priv fn Money.back_up(mut m: Money, mut n: Net, url: str, now_s: i64, mut out: Vec<Effect>) {
+    if url == FIAT_URL { m.ask(mut n, .Fiat, FIAT_BACKUP_URL, now_s, mut out) }
+    else if url == COIN_URL { m.ask(mut n, .Crypto, COIN_BACKUP_URL, now_s, mut out) }
+    else { m.failed = true }
+}
+
+priv fn Money.take(mut m: Money, url: str, body: str, at: i64) -> bool {
+    if url == FIAT_URL || url == FIAT_BACKUP_URL {
+        let parsed = if url == FIAT_URL { parse_fiat(body) } else { parse_fiat_backup(body) }
+        let .Some(f) = parsed else { return false }
+        m.rates.put_fiat(move f, at)
+    } else {
+        let parsed = if url == COIN_URL { parse_coins(body) } else { parse_coins_backup(body) }
+        let .Some(c) = parsed else { return false }
+        m.rates.put_coins(c, at)
+    }
+    true
+}
+
+/// An answer of kind `.Fiat` or `.Crypto`.
+pub fn Money.answered(mut m: Money, mut n: Net, d: Done, now_s: i64) -> Vec<Effect> {
+    let out: Vec<Effect> = []
+    if m.waiting > 0 { m.waiting -= 1 }
+    if d.ok() && m.take(d.url, d.body, now_s) {
+        n.keep(d, now_s)
+        out.push(.Save(m.rates.to_text()))
+    } else {
+        n.fail(d, now_s)
+        m.back_up(mut n, d.url, now_s, mut out)
+    }
+    out
+}
