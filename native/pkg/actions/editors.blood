@@ -1,19 +1,17 @@
 namespace actions
 
-pub enum Editor {
-    None
-    Alias { alias: AliasEditor }
-    Shortcut { recorder: Recorder }
-}
+/// What the popover shows in place of its rows: `Menu.alias` or `Menu.recorder`.
+@derive(Copy, Eq)
+pub enum Editor { None, Alias, Shortcut }
 
 /// The row an editor names: an app's path, or else an SF Symbol, and its title.
 pub struct Named { pub title: str, pub app: str = "", pub symbol: str = "" }
 
 pub struct AliasEditor {
-    pub named: Named,
+    pub named: Named = Named { title: "" },
     /// The saved aliases joined with ", ", or empty.
-    pub current: str,
-    pub field: ui.TextField,
+    pub current: str = "",
+    pub field: ui.TextField = ui.TextField {},
     pub note: str = "",
 }
 
@@ -30,33 +28,32 @@ pub fn Menu.edit_alias(mut m: Menu, move named: Named, current: str) {
     let field = ui.TextField {}
     field.set(current)
     field.select_all()
-    m.editor = .Alias(AliasEditor { named: move named, current: current.clone(), field: move field })
+    m.alias = AliasEditor { named: move named, current: current.clone(), field: move field }
+    m.editor = .Alias
     m.open = true
 }
 
 fn Menu.type_alias(mut m: Menu, move change: ui.FieldChange) {
-    if m.editor is .Alias { alias } {
-        let before = alias.field.value.clone()
-        let _ = alias.field.apply_change(change)
-        if alias.field.value != before { alias.note = "" }
-    }
+    if m.editor != .Alias { return }
+    let before = m.alias.field.value.clone()
+    let _ = m.alias.field.apply_change(change)
+    if m.alias.field.value != before { m.alias.note = "" }
 }
 
 /// Shown under the field, for a save that failed.
 pub fn Menu.alias_note(mut m: Menu, note: str) {
-    if m.editor is .Alias { alias } { alias.note = note.clone() }
+    if m.editor == .Alias { m.alias.note = note.clone() }
 }
 
 pub fn Menu.alias_result(mut m: Menu, move result: AliasResult) {
+    if m.editor != .Alias { return }
     match move result {
         .Save | .Unchanged => m.close()
-        .Clear => if m.editor is .Alias { alias } {
-            if alias.current.is_empty() {
-                alias.field.set("")
-                alias.note = "Type an alias first"
-            } else {
-                m.close()
-            }
+        .Clear => if m.alias.current.is_empty() {
+            m.alias.field.set("")
+            m.alias.note = "Type an alias first"
+        } else {
+            m.close()
         }
         .Taken { alias, owner } => m.alias_note("\"$alias\" already opens $owner")
         .TooLong { alias, max } => m.alias_note("\"$alias\" is too long (max $max bytes)")
@@ -70,12 +67,10 @@ fn Menu.alias_press(mut m: Menu, p: Press, saved: bool) -> Step {
         m.close()
         return .Closed
     }
-    if p.key is .Enter {
-        if m.editor is .Alias { alias } { return .SaveAlias(alias.field.value.clone()) }
-    }
+    if p.key is .Enter { return .SaveAlias(m.alias.field.value.clone()) }
     if p.key is .Backspace && k.cmd {
         if saved { return .RemoveAlias }
-        if m.editor is .Alias { alias } { alias.field.set("") }
+        m.alias.field.set("")
         return .Stay
     }
     if p.key is .Up || p.key is .Down || p.key is .PageUp || p.key is .PageDown || p.key is .Tab { return .Stay }
@@ -111,9 +106,9 @@ pub struct Offered {
 }
 
 pub struct Recorder {
-    pub named: Named,
+    pub named: Named = Named { title: "" },
     /// The label of the row's shortcut, or empty.
-    pub existing: str,
+    pub existing: str = "",
     pub held: str = "",
     pub note: str = "",
     pub offered: Option<Offered> = .None,
@@ -134,32 +129,30 @@ pub enum ShortcutResult {
 
 pub fn Menu.record(mut m: Menu, move named: Named, existing: str) {
     let from_rows = m.open && !m.actions.is_empty()
-    m.editor = .Shortcut(Recorder { named: move named, existing: existing.clone(), from_rows })
+    m.recorder = Recorder { named: move named, existing: existing.clone(), from_rows }
+    m.editor = .Shortcut
     m.open = true
 }
 
 pub fn Menu.shortcut_result(mut m: Menu, move result: ShortcutResult) {
-    if !(m.editor is .Shortcut { .. }) { return }
+    if m.editor != .Shortcut { return }
     match move result {
-        .Listening { held } => if m.editor is .Shortcut { recorder } {
-            recorder.offered = .None
-            if !held.is_empty() { recorder.note = "" }
-            recorder.held = held
+        .Listening { held } => {
+            m.recorder.offered = .None
+            if !held.is_empty() { m.recorder.note = "" }
+            m.recorder.held = held
         }
-        .Note { text } => if m.editor is .Shortcut { recorder } {
-            recorder.offered = .None
-            recorder.held = ""
-            recorder.note = text
+        .Note { text } => {
+            m.recorder.offered = .None
+            m.recorder.held = ""
+            m.recorder.note = text
         }
-        .Pending { label, note, replaces } => if m.editor is .Shortcut { recorder } {
-            recorder.offered = .Some(Offered { label, replaces })
-            recorder.held = ""
-            recorder.note = note
+        .Pending { label, note, replaces } => {
+            m.recorder.offered = .Some(Offered { label, replaces })
+            m.recorder.held = ""
+            m.recorder.note = note
         }
         .Saved | .Removed | .Closed => m.close()
-        .Cancelled => {
-            let back = m.editor is .Shortcut { recorder } && recorder.from_rows
-            if back { m.editor = .None } else { m.close() }
-        }
+        .Cancelled => if m.recorder.from_rows { m.editor = .None } else { m.close() }
     }
 }

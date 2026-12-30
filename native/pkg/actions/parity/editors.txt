@@ -1,0 +1,13 @@
+true true false [gt] [] [] [] []
+true true false [gt] ["gt" already opens Ghostty] [] [] []
+true true false [gt] ["x" is too long (max 16 bytes)] [] [] []
+true true false [] [Type an alias first] [] [] []
+false true false [] [Type an alias first] [] [] []
+true false true [] [Type an alias first] [⌘] [] []
+true false true [] [Type an alias first] [] [reserved] []
+true false true [] [Type an alias first] [] [again] [⌘P false]
+true false false [] [Type an alias first] [] [again] [⌘P false]
+false false true [] [Type an alias first] [] [] []
+true true
+true true
+true true

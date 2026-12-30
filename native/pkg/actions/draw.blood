@@ -81,9 +81,18 @@ priv fn field_style<Msg>(mut v: ui.View<Msg>, size: f32, empty: bool, c: look.Co
     })
 }
 
-/// The popover in the corner over the list, rising into place; a closing one is drawn until it has faded.
-/// Draw it last and every frame, so that the movement has somewhere to start from.
-pub fn draw(m: Menu, mut v: ui.View<Msg>, c: look.Colors) {
+/// The app focuses this when it opens the field's surface; `under` is the id of the scope it draws in.
+pub fn filter_id(under: ui.Id) -> ui.Id { popover_id(under).child("query").child("filter") }
+
+pub fn alias_id(under: ui.Id) -> ui.Id { popover_id(under).child("entry").child("well").child("alias") }
+
+pub fn open_with_id(under: ui.Id) -> ui.Id { under.child("open with").child("middle").child("card").child("filter").child("well").child("apps") }
+
+priv fn popover_id(under: ui.Id) -> ui.Id { under.child("actions").child("corner").child("popover") }
+
+/// Draw it last and in every frame, open or not: the movement needs a frame to start from.
+pub fn draw(m: Menu, mut v: ui.View<Msg>, shade: look.Shade) {
+    let c = look.colors(shade)
     let p = std.num.clamp(v.spring("actions popover", if m.open { 1.0 } else { 0.0 }, MOTION), 0.0, 1.0)
     if !m.open && p < 0.004 { return }
     let lift = ((1.0 - p) * RISE * 2.0).round() / 2.0
@@ -99,24 +108,26 @@ pub fn draw(m: Menu, mut v: ui.View<Msg>, c: look.Colors) {
                 shadow_blur: 14.0, shadow_dy: 6.0, shadow_alpha: 0.4, opacity: std.num.min(p * 1.5, 1.0),
             })
             v.col("popover", ui.Box { w: .Fixed(look.POPOVER_W), style: surface }) { mut v =>
-                v.on_input { move e =>
-                    match e.kind {
-                        .Wheel { dy, .. } => .Send(.Wheel(dy))
-                        .Down { .. } => .Take
-                        _ => .Pass
-                    }
-                }
                 match m.editor {
-                    .None => draw_rows(m, mut v, c)
-                    .Alias { alias } => draw_alias(alias, mut v, c)
-                    .Shortcut { recorder } => draw_recorder(recorder, mut v, c)
+                    .None => draw_rows(m, mut v, shade != .Dark, c)
+                    .Alias => draw_alias(m.alias, mut v, c)
+                    .Shortcut => draw_recorder(m.recorder, mut v, c)
+                }
+            }
+            // A press between the rows stays in the popover, and the wheel moves its list.
+            v.on_input { move e =>
+                match e.kind {
+                    .Wheel { dy, .. } => .Send(.Wheel(dy))
+                    .Down { .. } => .Take
+                    _ => .Pass
                 }
             }
         }
     }
 }
 
-priv fn draw_rows(m: Menu, mut v: ui.View<Msg>, c: look.Colors) {
+/// `ruled`: a line between groups. In Dark the space alone parts them, and the line over the query is inset.
+priv fn draw_rows(m: Menu, mut v: ui.View<Msg>, ruled: bool, c: look.Colors) {
     let n = m.count()
     let filtering = !m.query.value.is_empty()
     v.rect("top", ui.Box { h: .Fixed(look.POPOVER_PAD) })
@@ -131,13 +142,13 @@ priv fn draw_rows(m: Menu, mut v: ui.View<Msg>, c: look.Colors) {
         let divided = !filtering && at > m.scroll && m.actions[i].group != m.actions[m.index(at - 1)].group
         v.col_ix(at, ui.Box {}) { mut v =>
             if divided {
-                v.col("divider", ui.Box { h: .Fixed(DIVIDER_H), justify: .Center }) { mut v => rule(mut v, "rule", 0.0, c) }
+                v.col("divider", ui.Box { h: .Fixed(DIVIDER_H), justify: .Center }) { mut v => if ruled { rule(mut v, "rule", 0.0, c) } }
             }
             draw_row(m.actions[i], at, selected, mut v, c)
         }
     }
     v.rect("under rows", ui.Box { h: .Fixed(look.POPOVER_PAD) })
-    rule(mut v, "over query", 0.0, c)
+    rule(mut v, "over query", if ruled { 0.0 } else { SPINE }, c)
     v.row("query", ui.Box { h: .Fixed(INPUT_H), align: .Center, pad: ui.Insets.xy(SPINE, 0.0) }) { mut v =>
         let style = field_style(mut v, look.TYPE_BODY, m.query.value.is_empty(), c)
         v.text_field("filter", "Filter actions…", m.query, ui.FieldSpec { h: .Fixed(20.0), style }) { move change => .Query(move change) }
@@ -253,7 +264,6 @@ pub fn draw_open_with(o: OpenWith, mut v: ui.View<OpenWithMsg>, c: look.Colors) 
                 shadow_blur: 28.0, shadow_dy: 12.0, shadow_alpha: 0.45,
             })
             v.col("card", ui.Box { w: .Fixed(CARD_W), style: surface, pad: ui.Insets { left: 10.0, top: 13.0, right: 10.0, bottom: 10.0 } }) { mut v =>
-                v.on_input { move e => match e.kind { .Down { .. } => .Take, _ => .Pass } }
                 centred(mut v, "title", "Open In…", look.TYPE_HEADLINE, look.WEIGHT_HEADLINE, c.title)
                 centred(mut v, "file", o.file_name, look.TYPE_UI, ui.FACE_REGULAR, c.dim)
                 v.rect("over filter", ui.Box { h: .Fixed(5.0) })
@@ -291,6 +301,7 @@ pub fn draw_open_with(o: OpenWith, mut v: ui.View<OpenWithMsg>, c: look.Colors) 
                     }
                 }
             }
+            v.on_input { move e => match e.kind { .Down { .. } => .Take, _ => .Pass } }
         }
     }
 }

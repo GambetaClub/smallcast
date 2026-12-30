@@ -152,6 +152,49 @@ fn alias_press(current: str, name: str, bits: u64) -> str {
     }
 }
 
+fn shown(m: actions.Menu) -> str {
+    let offered = if m.recorder.offered is .Some(o) { "${o.label} ${o.replaces}" } else { "" }
+    "${m.open} ${m.editor == .Alias} ${m.editor == .Shortcut} [${m.alias.field.value}] [${m.alias.note}] [${m.recorder.held}] [${m.recorder.note}] [$offered]"
+}
+
+/// The editors keep what they are told: a line for each step.
+fn editors() -> str {
+    let out = ""
+    let m = actions.Menu.new()
+    m.edit_alias(actions.Named { title: "Ghostty" }, "gt")
+    out.push("${shown(m)}\n")
+    m.alias_result(.Taken { alias: "gt", owner: "Ghostty" })
+    out.push("${shown(m)}\n")
+    let _ = m.press(actions.Press { key: .Backspace, mods: actions.Mods { cmd: true } })
+    m.alias_result(.TooLong { alias: "x", max: 16 })
+    out.push("${shown(m)}\n")
+    m.edit_alias(actions.Named { title: "Safari" }, "")
+    m.alias_result(.Clear)
+    out.push("${shown(m)}\n")
+    m.alias_result(.Save)
+    out.push("${shown(m)}\n")
+    m.open_for(actions.clip_result(), .FirstList)
+    m.record(actions.Named { title: "Switch Window" }, "⌘⇧V")
+    m.shortcut_result(.Listening { held: "⌘" })
+    out.push("${shown(m)}\n")
+    m.shortcut_result(.Note { text: "reserved" })
+    out.push("${shown(m)}\n")
+    m.shortcut_result(.Pending { label: "⌘P", note: "again", replaces: false })
+    out.push("${shown(m)}\n")
+    m.shortcut_result(.Cancelled)
+    out.push("${shown(m)}\n")
+    m.close()
+    m.record(actions.Named { title: "Switch Window" }, "")
+    m.shortcut_result(.Cancelled)
+    out.push("${shown(m)}\n")
+    m.open_for(actions.clip_result(), .FirstList)
+    m.close()
+    for key in [actions.Key.Down, actions.Key.Enter, actions.Key.Escape] {
+        out.push("${m.press(actions.Press { key }) is .Pass} ${m.choose(0) is .Stay}\n")
+    }
+    out
+}
+
 fn number(s: str) -> u64 {
     let n: u64 = 0
     for i in 0..s.len() { n = n * 10 + (s.byte(i) - 48).to_u64() }
@@ -190,6 +233,18 @@ fn answer(line: str) -> str {
         }
         "P" => card_press(f[1], number(f[3]), f[4], number(f[5])),
         "A" => alias_press(f[1], f[2], number(f[3])),
+        "W" => {
+            let m = actions.Menu.new()
+            m.open_for(list(f[1], f[2]), place(f[1]))
+            m.selected = std.num.min(number(f[3]), m.count() - 1)
+            m.scroll = if m.selected >= actions.PAGE { m.selected + 1 - actions.PAGE } else { 0 }
+            for step in std.text.split(f[4], ",") {
+                let up = step.starts_with("-")
+                let by = number(step[if up { "-".len() } else { "".len() }..step.len()]).to_f32()
+                m.scroll_by(if up { by } else { -by })
+            }
+            "${m.selected} ${m.scroll}"
+        }
         "E" => actions.alias_example(if f.len() > 1 { f[1] } else { "" }),
         _ => "",
     }
@@ -263,6 +318,10 @@ fn bench() needs { std.sys.Stdio } {
 fn main() {
     provide { std.sys.Host } {
         let args = std.os.args()
+        if args[0] == "editors" {
+            try { std.sys.Stdio.write_out(editors())? } catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("cannot write") }
+            return
+        }
         if args[0] == "bench" {
             bench()
             return

@@ -11,5 +11,6 @@ python3 -I "$here/patch_theirs.py" "$work/theirs"
 sed "s#@CASES@#$work/cases.tsv#; s#@OUT@#$work/theirs.txt#" "$here/theirs.blood.in" > "$work/theirs/src/zz_parity_tests.blood"
 (cd "$work/theirs" && HOME="${HOME28:-$HOME}" "$BLOOD28" test -k "parity dump")
 (cd "$here/../../.." && "${BLOOD:-blood}" build --opt 2 actions.parity.main -o "$work/ours")
+"$work/ours" editors | diff "$here/editors.txt" -
 "$work/ours" "$work/cases.tsv" > "$work/ours.txt"
 python3 -I "$here/compare.py" "$work/cases.tsv" "$work/theirs.txt" "$work/ours.txt"

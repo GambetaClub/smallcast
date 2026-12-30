@@ -314,6 +314,21 @@ priv fn p_answer(line: str) -> str needs { AppServices, std.sys.Fs, std.sys.Cloc
         }
         "P" => p_card(f[1], p_number(f[3]), f[4], p_number(f[5])),
         "A" => p_alias(f[1], f[2], p_number(f[3])),
+        "W" => {
+            let st = p_state(f[1], f[2])
+            st.visible = true
+            ActionsMenuState.open_with(mut st.overlay.actions, p_list(f[1], f[2]))
+            let sel = std.num.min(p_number(f[3]), st.overlay.actions.filtered.len() - 1)
+            st.overlay.actions.selected = sel
+            st.overlay.actions.scroll = if sel >= ACT_POP_MAX_VISIBLE { sel + 1 - ACT_POP_MAX_VISIBLE } else { 0 }
+            let vs = LauncherViewState.new()
+            for step in std.text.split(f[4], ",") {
+                let up = step.starts_with("-")
+                let by = p_number(step[(if up { 1 } else { 0 })..step.len()].clone()).to_f32()
+                app_handle_scroll(mut st, mut vs, if up { -by } else { by }, 1000)
+            }
+            "${st.overlay.actions.selected} ${st.overlay.actions.scroll}"
+        }
         "E" => alias_example(if f.len() > 1 { f[1] } else { "" }),
         _ => p_press(f, false),
     }

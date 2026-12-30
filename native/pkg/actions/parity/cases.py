@@ -121,6 +121,11 @@ for current in ["", "gt", "gt, tt"]:
     for key in keys:
         for mods in range(16):
             out.append(f"A\t{current}\t{key}\t{mods}")
+for kind, flags in [("run", "pin,used,alias,hot"), ("quicklink", ""), ("sum", ""), ("clip", "link,body,stack3")]:
+    for sel in ["0", "3", "9"]:
+        for _ in range(150):
+            moves = ",".join(str(rnd.choice([-200, -61, -31, -30, -29, -7, -1, 1, 7, 29, 30, 31, 61, 200])) for _ in range(rnd.randint(1, 8)))
+            out.append(f"W\t{kind}\t{flags}\t{sel}\t{moves}")
 titles = APPS + ["", "a", "-", "é x", "9 lives", "one two three four five six", "  x  ", "Ü"]
 out += [f"E\t{t}" for t in titles]
 open(sys.argv[1], "w").write("\n".join(out) + "\n")

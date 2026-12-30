@@ -19,10 +19,11 @@ pub struct Menu {
     priv wheel: f32 = 0.0,
     /// What the popover shows in place of its rows.
     pub editor: Editor = .None,
+    pub alias: AliasEditor = AliasEditor {},
+    pub recorder: Recorder = Recorder {},
 }
 
-/// What a key, a click or the wheel came to. `Pass`: not taken here; the text field gets it, or one of the
-/// app's own shortcuts. The list behind gets nothing while the menu is open.
+/// `Pass` leaves a key to the text field or the app's own shortcuts, never to the list behind.
 pub enum Step {
     Stay
     Closed
@@ -117,11 +118,11 @@ pub fn Menu.choose(mut m: Menu, at: u64) -> Step {
     m.run(m.actions[m.index(at)].id)
 }
 
-/// Whole notches of a row move the list; the selection stays in view.
+/// `dy` downward in points. Each row's worth moves the list; the selection stays in view.
 pub fn Menu.scroll_by(mut m: Menu, dy: f32) {
     let n = m.count()
     if !m.open || n <= PAGE { return }
-    m.wheel -= dy
+    m.wheel += dy
     while m.wheel >= look.POPOVER_ROW_H {
         m.wheel -= look.POPOVER_ROW_H
         if m.scroll < n - PAGE { m.scroll += 1 }
@@ -176,15 +177,14 @@ priv fn page_step(p: Press) -> Option<(bool, u64)> {
     else { .None }
 }
 
-/// Every key pressed while the menu is open, before the query field sees it. `Pass` leaves it to the
-/// field or to the app's own shortcuts; a closed or closing menu passes everything.
+/// Call this for every key before the query field sees it; a closed or closing menu passes them all.
 pub fn Menu.press(mut m: Menu, p: Press) -> Step {
     if !m.open { return .Pass }
     match m.editor {
         .None => {}
-        .Alias { alias } => return m.alias_press(p, !alias.current.is_empty())
+        .Alias => return m.alias_press(p, !m.alias.current.is_empty())
         // The rules for shortcuts read the key codes themselves.
-        .Shortcut { .. } => return .Pass
+        .Shortcut => return .Pass
     }
     let k = p.mods
     if global(p, m.place) { return .Pass }
@@ -250,7 +250,7 @@ pub fn Menu.update(mut m: Menu, move msg: Msg) -> Step {
         }
         .Wheel { dy } => m.scroll_by(dy)
         .AliasText { change } => m.type_alias(move change)
-        .AliasSave => if m.editor is .Alias { alias } { return .SaveAlias(alias.field.value.clone()) }
+        .AliasSave => if m.editor == .Alias { return .SaveAlias(m.alias.field.value.clone()) }
         .AliasRemove => return .RemoveAlias
         .AliasCancel => {
             m.close()

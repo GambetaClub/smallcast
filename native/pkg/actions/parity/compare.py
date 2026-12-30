@@ -5,7 +5,7 @@ QUICKLINK_FILE = ("Edit quicklinks.tsv", "Edit quicklinks.json")
 
 def same(case, t, o):
     what = case.split("\t")
-    if what[0] in ("O", "E"):
+    if what[0] in ("O", "E", "W"):
         return t == o
     if what[0] == "P":
         if o == "run:none" or (t == "run:none" and o.startswith("open")):
@@ -33,8 +33,7 @@ def same(case, t, o):
         if o == "none" and t.startswith("run:") and what[1] in ("clip", "snippetlist", "quicklinklist") and len(what[5]) == 1 and int(what[6]) & 1 and int(what[6]) > 3 - (what[5] in "oy"):
             loose[what[1], what[5]] += 1
             return True
-        # Return, and Return with a modifier no action has, run the row itself, which the list does.
-        # So do ⌘1 to ⌘9.
+        # Return and ⌘1 to ⌘9 run the row itself, which the list does.
         primary = o == "none" and (what[5] == "Enter" or (what[5].isdigit() and what[6] == "1"))
         # ⇥ is how their list focuses a quicklink's search, without going through an action.
         focus = what[5] == "Tab" and o == "run:Focus Search"
@@ -60,7 +59,7 @@ for case, t, o in zip(cases, theirs, ours):
     count[kind] += 1
     if not same(case, t, o): different[kind].append((case, t, o))
 for kind, name in [("L", "lists"), ("F", "filtered"), ("K", "keys, menu open"), ("C", "keys, menu closed"),
-                   ("O", "Open In filter"), ("P", "Open In keys"), ("A", "alias editor keys"), ("E", "alias examples")]:
+                   ("O", "Open In filter"), ("P", "Open In keys"), ("A", "alias editor keys"), ("E", "alias examples"), ("W", "wheel")]:
     print(f"{name}: {count[kind]} cases, {len(different[kind])} differ")
     seen = collections.Counter()
     for case, t, o in different[kind]:
