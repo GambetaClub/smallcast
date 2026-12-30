@@ -12,7 +12,7 @@ proof=$native/app/check/hidden_proof.swift
 mkdir -p "$build/work/pictures" "$build/bin" "$build/pictures"
 rsync -a --delete --exclude build --exclude check --exclude parity "$native/app" "$native/pkg" "$build/work/"
 cp "$here"/capture/* "$native/app/check/keys.m" "$native/app/check/system.m" "$build/work/pictures/"
-sed 's#"app/check", #"pictures", #; s#"pkg/rank/tools", ##' "$native/workspace.blood" > "$build/work/workspace.blood"
+sed 's#"app/check", #"pictures", #; s#"pkg/rank/tools", ##; s#, "web", "web/parity"##' "$native/workspace.blood" > "$build/work/workspace.blood"
 cp "$native/package.lock" "$build/work/"
 (cd "$build/work" && blood --db "$build/store" build --release smallcast.pictures.main -o "$build/smallcast-pictures")
 

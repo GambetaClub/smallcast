@@ -1,0 +1,11 @@
+Package {
+    name: "smallcast.web.parity"
+    entry: "smallcast.web.parity.main"
+    deps: [
+        Dep { name: "launcher", source: .Path { path: "../../pkg/launcher" }, allow_ffi: true }
+        Dep { name: "live", source: .Path { path: "../../pkg/live" }, allow_ffi: true, caps: [.Clock, .Fs, .Process, .Scheduler] }
+        Dep { name: "rank", source: .Path { path: "../../pkg/rank" }, allow_ffi: true }
+        Dep { name: "store", source: .Path { path: "../../pkg/store" } }
+    ]
+    ffi: Ffi {}
+}
