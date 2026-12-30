@@ -1,6 +1,5 @@
 #!/bin/sh
-# Linux only: the outside judges are GNU du and stat. Nothing outside a temporary folder is moved.
-# With SWITCHBLADE (a clone at 63addd1) and BLOOD28 (Blood 0.0.28), their own functions are compared too.
+# Linux only (GNU du and stat). Set SWITCHBLADE (a clone at 63addd1) and BLOOD28 to compare their functions too.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 : "${BLOOD:=blood}" "${PYTHON:=python3}"

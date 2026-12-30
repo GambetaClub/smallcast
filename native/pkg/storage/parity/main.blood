@@ -125,7 +125,6 @@ priv fn run(mut s: storage.Storage, mut ears: Ears, move input: storage.Input, n
                 let list: Vec<storage.Record> = []
                 for r in records { list.push(storage.Record { path: r.path.clone(), folder: r.folder, device: r.device, inode: r.inode, born: r.born }) }
                 say("request trash ${list.len()}")
-                // The harness changes the disk between the review and the move here.
                 // The screen can be closed, opened and read while the move is still to be made.
                 let go = false
                 while ears.hear() is .Some(line) {

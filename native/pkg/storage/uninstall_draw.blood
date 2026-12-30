@@ -24,9 +24,10 @@ priv fn Uninstall.draw_body(u: Uninstall, mut v: ui.View<UninstallInput>, c: loo
         let title = fit(mut v, "Uninstall ${u.app_name}", 520.0, look.TYPE_HEADLINE, ui.FACE_SEMIBOLD)
         words(mut v, title, look.SEARCH_X_INSIDE, 18.0, 520.0, look.TYPE_HEADLINE, ui.FACE_SEMIBOLD, c.title, .Left)
         if u.items.len() == 0 {
-            words(mut v, u.empty_title(), 0.0, 180.0, look.WIDTH, look.TYPE_HERO, ui.FACE_MEDIUM, c.title, .Center)
-            let note = fit(mut v, u.note, width, look.TYPE_LABEL, ui.FACE_REGULAR)
-            words(mut v, note, look.INSET, 208.0, width, look.TYPE_LABEL, ui.FACE_REGULAR, c.dim, .Center)
+            at(mut v, "empty", 0.0, 0.0, look.WIDTH, 416.0) { mut v =>
+                let note = fit(mut v, u.note, look.WIDTH - 80.0, look.TYPE_LABEL, ui.FACE_REGULAR)
+                look.empty(mut v, "nothing", u.empty_title(), note, c)
+            }
         } else {
             words(mut v, u.summary(), look.WIDTH - look.SPINE_X - 160.0, 19.0, 160.0, look.TYPE_UI, ui.FACE_REGULAR, c.dim, .Right)
             if u.has_detail() {
@@ -37,8 +38,7 @@ priv fn Uninstall.draw_body(u: Uninstall, mut v: ui.View<UninstallInput>, c: loo
                 let item = u.row(i)
                 let chosen = i == u.selected
                 let bold = if i == 0 || u.is_deep_row(i) { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }
-                at(mut v, "item $slot", look.INSET, ROWS_Y + look.ROW_H * slot.to_f32(), width, look.ROW_H) { mut v =>
-                    if chosen { plate(mut v, 0.0, 0.0, width, look.ROW_H, look.ROW_RADIUS, c.active) }
+                surface(mut v, "item $slot", ROWS_Y + look.ROW_H * slot.to_f32(), width, look.ROW_H, look.row_style(c, chosen)) { mut v =>
                     if item.checked {
                         plate(mut v, 10.0, 10.0, 16.0, 16.0, look.ROW_ICON_RADIUS, c.accent_fill)
                         words(mut v, "✓", 10.0, 9.0, 16.0, 12.0, ui.FACE_BOLD, c.on_accent, .Center)
@@ -58,15 +58,16 @@ priv fn Uninstall.draw_body(u: Uninstall, mut v: ui.View<UninstallInput>, c: loo
                     } }
                 }
             }
-            if u.row_count() > shown {
-                scrollbar(mut v, c, ROWS_Y, look.ROW_H * shown.to_f32(), look.WIDTH - look.SCROLLBAR_INSET, u.top, shown, u.row_count())
+            let height = look.ROW_H * shown.to_f32()
+            at(mut v, "scrollbar", look.WIDTH - look.SCROLLBAR_INSET, ROWS_Y, look.SCROLLBAR_W, height) { mut v =>
+                look.scrollbar(mut v, "bar", height, look.ROW_H * u.row_count().to_f32(), look.ROW_H * u.top.to_f32(), 1.0, c)
             }
         }
         at(mut v, "back", 14.0, 14.0, 28.0, 28.0) { mut v => control(mut v, "Back", UninstallInput.Close) }
     }
     let hints: Vec<look.Hint> = []
     if u.phase == Phase.Ready && u.items.len() > 0 {
-        hints.push(look.Hint { keys: "space", what: "Toggle" })
+        hints.push(look.Hint { keys: "Space", what: "Toggle" })
         if u.can_commit() { hints.push(look.Hint { keys: "⌘↵", what: u.commit_label() }) }
     }
     if u.app_path.len() > 0 && (u.phase == Phase.Failed || (u.phase == Phase.Ready && u.items.len() == 0)) {

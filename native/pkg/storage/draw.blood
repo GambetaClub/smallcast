@@ -8,7 +8,6 @@ priv const REVIEW_Y: f32 = 75.0
 priv const REVIEW_LINE_H: f32 = 48.0
 priv const PILL_X: f32 = look.INSET
 priv const HOME_X: f32 = 634.0
-priv const SEGMENT_W: f32 = 51.0
 priv const REVIEW_PILL_X: f32 = 528.0
 
 /// Text at a place, in points from the corner of the group being built. `align` is where it stays in `w`.
@@ -46,6 +45,15 @@ fn control<Msg>(mut v: ui.View<Msg>, name: str, move msg: Msg) {
 fn at<Msg>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, h: f32, body: |mut ui.View<Msg>| -> ()) {
     v.col("at $key", ui.Box { pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
         v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v => body(mut v) }
+    }
+}
+
+/// The same, on the surface of a list row.
+@inline
+fn surface<Msg>(mut v: ui.View<Msg>, key: str, y: f32, w: f32, h: f32, style: ui.Style, body: |mut ui.View<Msg>| -> ()) {
+    let back = v.style(style)
+    v.col("at $key", ui.Box { pad: ui.Insets { left: PILL_X, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: back }) { mut v => body(mut v) }
     }
 }
 
@@ -97,42 +105,22 @@ priv fn Storage.draw_map(s: Storage, mut v: ui.View<Input>, c: look.Colors, ligh
         for i: u64 in 0..std.num.min(LIST_ROWS, p.visible.len() - std.num.min(s.top, p.visible.len())) {
             s.draw_row(mut v, c, light, s.top + i, i)
         }
-        if p.visible.len() > LIST_ROWS { scrollbar(mut v, c, LIST_Y, LINE_H * LIST_ROWS.to_f32(), PILL_X + LIST_W + 4.0, s.top, LIST_ROWS, p.visible.len()) }
+        at(mut v, "scrollbar", PILL_X + LIST_W + 4.0, LIST_Y, look.SCROLLBAR_W, LINE_H * LIST_ROWS.to_f32()) { mut v =>
+            look.scrollbar(mut v, "bar", LINE_H * LIST_ROWS.to_f32(), LINE_H * p.visible.len().to_f32(), LINE_H * s.top.to_f32(), 1.0, c)
+        }
     }
     s.draw_footer(mut v, c, now_s)
 }
 
-fn scrollbar<Msg>(mut v: ui.View<Msg>, c: look.Colors, y: f32, h: f32, x: f32, top: u64, shown: u64, count: u64) {
-    let thumb = std.num.max(look.SCROLLBAR_MIN_H, h * shown.to_f32() / count.to_f32())
-    let down = (h - thumb) * top.to_f32() / (count - shown).to_f32()
-    at(mut v, "scrollbar", x, y + down, look.SCROLLBAR_W, thumb) { mut v =>
-        plate(mut v, 0.0, 0.0, look.SCROLLBAR_W, thumb, look.SCROLLBAR_W * 0.5, c.scrollbar)
-    }
-}
-
 priv fn Storage.draw_header(s: Storage, mut v: ui.View<Input>, c: look.Colors) {
-    let disk = is_disk_path(s.page.path)
     let count = s.marks.all.len()
     if count > 0 {
-        at(mut v, "review", REVIEW_PILL_X, 14.0, 98.0, look.PILL_H) { mut v =>
-            plate(mut v, 0.0, 0.0, 98.0, look.PILL_H, look.PILL_RADIUS, c.fill_2)
-            words(mut v, "Review $count  ⌘L", 0.0, 4.0, 98.0, look.TYPE_CHIP, look.WEIGHT_PILL, c.ink, .Center)
-            control(mut v, "Review $count marked", Input.Review)
+        at(mut v, "review", REVIEW_PILL_X, 16.0, HOME_X - REVIEW_PILL_X - 8.0, look.ROW_CONTROL_H) { mut v =>
+            look.button(mut v, "review", "Review $count  ⌘L", .Normal, true, c, Input.Review)
         }
     }
-    at(mut v, "roots", HOME_X, 14.0, SEGMENT_W * 2.0 + 2.0, look.PILL_H) { mut v =>
-        plate(mut v, 0.0, 0.0, SEGMENT_W * 2.0 + 2.0, look.PILL_H, look.PILL_RADIUS, c.fill_2)
-        plate(mut v, if disk { SEGMENT_W } else { 2.0 }, 2.0, SEGMENT_W, look.PILL_H - 4.0, look.PILL_RADIUS - 2.0, c.fill_4)
-    }
-    at(mut v, "home", HOME_X, 14.0, SEGMENT_W, look.PILL_H) { mut v =>
-        words(mut v, "Home", 0.0, 5.0, SEGMENT_W, look.TYPE_CHIP, look.WEIGHT_PILL, if disk { c.faint } else { c.title }, .Center)
-        control(mut v, "Home", Input.Root { disk: false })
-        v.describe(if disk { ui.SELECTABLE } else { ui.SELECTABLE | ui.SELECTED }, "")
-    }
-    at(mut v, "disk", HOME_X + SEGMENT_W, 14.0, SEGMENT_W, look.PILL_H) { mut v =>
-        words(mut v, "Disk", 0.0, 5.0, SEGMENT_W, look.TYPE_CHIP, look.WEIGHT_PILL, if disk { c.title } else { c.faint }, .Center)
-        control(mut v, "Disk", Input.Root { disk: true })
-        v.describe(if disk { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+    at(mut v, "roots", HOME_X, 15.0, look.WIDTH - HOME_X - look.INSET, look.TAB_H) { mut v =>
+        look.choice(mut v, "roots", ["Home", "Disk"], if is_disk_path(s.page.path) { 1u64 } else { 0 }, c) { i => Input.Root { disk: i == 1 } }
     }
 }
 
@@ -150,9 +138,10 @@ priv fn Storage.draw_row(s: Storage, mut v: ui.View<Input>, c: look.Colors, ligh
     let folder = p.rows[row].item.folder
     let size = size_label(p.rows[row].item.bytes)
     let marked = s.marked(name)
-    at(mut v, "row $slot", PILL_X, LIST_Y + LINE_H * slot.to_f32(), LIST_W, LINE_H) { mut v =>
-        if chosen { plate(mut v, 0.0, 0.0, LIST_W, LINE_H, look.ROW_RADIUS, c.active) }
-        else if s.hovered() == .Some(index) { plate(mut v, 0.0, 0.0, LIST_W, LINE_H, look.ROW_RADIUS, c.hover) }
+    // A row also lights up while the pointer is on its piece of the ring.
+    let linked = !chosen && s.hovered() == .Some(index)
+    let style = if linked { ui.Style { bg: .Some(c.hover), ..look.row_style(c, false) } } else { look.row_style(c, chosen) }
+    surface(mut v, "row $slot", LIST_Y + LINE_H * slot.to_f32(), LIST_W, LINE_H, style) { mut v =>
         if marked { words(mut v, "✓", 9.0, 7.0, 14.0, 13.0, ui.FACE_SEMIBOLD, c.accent, .Left) }
         else { plate(mut v, 12.0, LINE_H * 0.5 - 4.0, 8.0, 8.0, 4.0, hue(p.rows[row].color, light)) }
         let ink = if chosen { c.title } else { c.ink }
@@ -293,8 +282,7 @@ priv fn Storage.draw_review(s: Storage, mut v: ui.View<Input>, c: look.Colors) {
             let index = s.top + slot
             let x = m.all[index].clone()
             let width = look.WIDTH - PILL_X * 2.0
-            at(mut v, "mark $slot", PILL_X, REVIEW_Y + REVIEW_LINE_H * slot.to_f32(), width, REVIEW_LINE_H) { mut v =>
-                if index == s.selected { plate(mut v, 0.0, 0.0, width, REVIEW_LINE_H, look.ROW_RADIUS, c.active) }
+            surface(mut v, "mark $slot", REVIEW_Y + REVIEW_LINE_H * slot.to_f32(), width, REVIEW_LINE_H, look.row_style(c, index == s.selected)) { mut v =>
                 words(mut v, "✓", 12.0, 14.0, 16.0, 15.0, ui.FACE_SEMIBOLD, c.accent, .Left)
                 let name = fit(mut v, x.item.name, width - 160.0, look.TYPE_ROW, ui.FACE_MEDIUM)
                 words(mut v, name, 42.0, 5.0, width - 160.0, look.TYPE_ROW, ui.FACE_MEDIUM, if index == s.selected { c.title } else { c.ink }, .Left)
@@ -305,8 +293,9 @@ priv fn Storage.draw_review(s: Storage, mut v: ui.View<Input>, c: look.Colors) {
                 if !m.moving { control(mut v, "Unmark ${x.path}", Input.Unmark { at: .Some(index) }) }
             }
         }
-        if m.all.len() > REVIEW_ROWS {
-            scrollbar(mut v, c, REVIEW_Y, REVIEW_LINE_H * REVIEW_ROWS.to_f32(), look.WIDTH - look.SCROLLBAR_INSET, s.top, REVIEW_ROWS, m.all.len())
+        let height = REVIEW_LINE_H * REVIEW_ROWS.to_f32()
+        at(mut v, "scrollbar", look.WIDTH - look.SCROLLBAR_INSET, REVIEW_Y, look.SCROLLBAR_W, height) { mut v =>
+            look.scrollbar(mut v, "bar", height, REVIEW_LINE_H * m.all.len().to_f32(), REVIEW_LINE_H * s.top.to_f32(), 1.0, c)
         }
     }
     let hints: Vec<look.Hint> = []
