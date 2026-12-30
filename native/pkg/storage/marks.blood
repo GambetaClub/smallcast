@@ -1,0 +1,59 @@
+namespace storage
+
+/// What was marked, as it was shown: a later scan may reorder or replace every row.
+pub struct Mark { pub path: str, pub item: Part }
+
+pub struct Marks {
+    pub all: Vec<Mark> = []
+    pub reviewing: bool = false
+    pub moving: bool = false
+    pub failed: bool = false
+}
+
+/// What the lane hands to the guard for one item.
+pub struct Record { pub path: str, pub folder: bool, pub device: u64, pub inode: u64, pub born: u64 }
+
+pub fn Marks.index(m: Marks, path: str) -> Option<u64> { m.all.find_index { x => x.path == path } }
+
+pub fn Marks.total(m: Marks) -> u64 {
+    let bytes: u64 = 0
+    for x in m.all { bytes += x.item.bytes }
+    bytes
+}
+
+pub fn Marks.label(m: Marks) -> str {
+    let n = m.all.len()
+    if n == 1 { "1 item" } else { "$n items" }
+}
+
+/// Returns what to tell the person, if anything.
+pub fn Marks.toggle(mut m: Marks, path: str, item: Part) -> str {
+    if m.moving { return "" }
+    if m.index(path) is .Some(i) {
+        let _ = (try m.all.remove(i)).ok()
+        return ""
+    }
+    for x in m.all {
+        if path.starts_with("${x.path}/") { return "Already in a marked folder" }
+    }
+    // A folder replaces the marks inside it, never its neighbours.
+    let prefix = "$path/"
+    let i = m.all.len()
+    while i > 0 {
+        i -= 1
+        if m.all[i].path.starts_with(prefix) { let _ = (try m.all.remove(i)).ok() }
+    }
+    if m.all.len() >= ROW_LIMIT { return "Review the first $ROW_LIMIT items" }
+    m.all.push(Mark { path: path.clone(), item: item.clone() })
+    ""
+}
+
+/// Empty if any mark lacks an identity: all are moved as shown, or none.
+pub fn Marks.records(m: Marks) -> Vec<Record> {
+    let out: Vec<Record> = []
+    for x in m.all {
+        if x.item.inode == 0 || x.item.device == 0 || !x.path.starts_with("/") { return [] }
+        out.push(Record { path: x.path.clone(), folder: x.item.folder, device: x.item.device, inode: x.item.inode, born: x.item.born })
+    }
+    out
+}
