@@ -57,14 +57,13 @@ smallcast used to be a [Tauri](https://tauri.app) app. This is what changed when
 
 | | Before (Tauri) | After (Blood) | |
 |---|---|---|---|
-| Processor time per key | 8 to 9 ms | 0.85 ms | about 10 times less |
 | Memory while hidden, after use | about 423 MB, 4 processes | 71 to 82 MB, 1 process | 5 to 6 times less |
 | App on disk | 16.4 MB | 8.3 MB, updater included | about half |
 | Typing a letter: the final list is on the screen | 59 ms | 27 ms | about twice as fast |
 | Typing a letter: something changes on the screen | 27 ms | 14 ms | about twice as fast |
 | Opening the panel | 25 ms | 28 ms | not faster |
 
-The goal was ten times faster, lighter and smaller. Only the processor time got there.
+The goal was ten times faster, lighter and smaller. It got to about half the size, twice the speed while typing and a fifth of the memory.
 
 <sub>Measured on 28 and 29 December 2026 on one Mac: Apple M5 (Mac17,2), 24 GB, macOS 26.6.2. The times on the screen are middle values of 136 letters and 16 openings for each app, taken back to back. [All results, and how they were measured](docs/speed.md).</sub>
 

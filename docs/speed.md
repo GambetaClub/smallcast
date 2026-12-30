@@ -19,7 +19,7 @@ This app shows the final list about twice as soon while typing. Opening is not f
 
 | | This app | Tauri version |
 |---|---|---|
-| Processor time per key, all threads | 0.85 ms middle value, 1.25 ms at the slowest 5% | 8.2, 9.4 and 9.1 ms average in three runs |
+| Processor time per key, all threads, on a short list | 0.85 ms middle value, 1.25 ms at the slowest 5% | 8.2, 9.4 and 9.1 ms average in three runs |
 | Work per key, middle value | 0.8 ms, drawing included | 1 to 2 ms, before drawing |
 | Work per key, average | not recorded | 2.7 to 2.8 ms, before drawing |
 | Work per key, slowest 5% start at | 1.3 ms, drawing included | 8 to 9 ms, before drawing |
@@ -43,5 +43,6 @@ This app shows the final list about twice as soon while typing. Opening is not f
 
 ## What this does not show
 
+- Processor time in real use. The 0.85 ms is from a short list without file search. On 30 December, with all apps and files of a real Mac, version 0.4.0 used 2.6 s for 136 letters, 16 arrow keys and 16 openings, about 16 ms for each. The Tauri version was not measured that way.
 - An exact ratio for the work per key. The lists and the mix of keys differ, and the Tauri numbers leave out its drawing, its Rust side and three of its four processes.
 - Other Macs. Everything ran on one, with a screen that refreshes 120 times a second.

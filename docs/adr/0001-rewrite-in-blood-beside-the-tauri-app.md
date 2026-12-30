@@ -10,7 +10,7 @@ The new app has its own data folder and its own bundle id. At the first start it
 
 ## Why
 
-The Tauri app runs a web page in its own processes. Hidden, it took about 423 MB in 4 processes. The new app takes 71 to 82 MB in one, after use. On disk it is 6.6 MB against 16.4 MB. It uses about a tenth of the processor time per key; while typing, the final list is on the screen about twice as soon ([speed](../speed.md)).
+The Tauri app runs a web page in its own processes. Hidden, it took about 423 MB in 4 processes. The new app takes 71 to 82 MB in one, after use. On disk it is 6.6 MB against 16.4 MB. While typing, the final list is on the screen about twice as soon ([speed](../speed.md)).
 
 ## Rejected
 
