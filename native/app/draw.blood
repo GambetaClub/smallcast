@@ -150,11 +150,9 @@ priv fn draw_search(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
     v.row("search", ui.Box { h: .Fixed(SEARCH_H), gap: 9.0, align: .Center, pad: ui.Insets { left: start, top: 0.0, right: look.SPINE_X - look.BORDER, bottom: 0.0 } }) { mut v =>
         if scoped { draw_scope(p, mut v, c) } else if !p.label.is_empty() {
             let back = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(c.fill_4), corners: .Circle, pad: ui.Insets.zero() })
-            v.stack("back", ui.Box { w: .Fixed(look.PILL_H), h: .Fixed(look.PILL_H), align: .Center, justify: .Center }) { mut v =>
-                v.button_box("chip", "", .Fill, .Fill, back, .CloseChip)
-                v.describe(0, "Back")
-                symbol(mut v, "chevron", "chevron.left", 14.0, c.dim_selected)
-            }
+            v.row("chip", ui.Box { w: .Fixed(look.PILL_H), h: .Fixed(look.PILL_H), align: .Center, justify: .Center, style: back }) { mut v => symbol(mut v, "chevron", "chevron.left", 14.0, c.dim_selected) }
+            v.on_click(.CloseChip)
+            v.describe(0, "Back")
         }
         let field = v.style(ui.Style {
             bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear())
@@ -172,14 +170,11 @@ priv fn draw_scope(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
     let back = v.style(ui.Style { bg: .Some(c.tint), hover_bg: .Some(c.tint_rim), border_w: look.RULE_W, border: .Some(c.tint_rim), radius: look.PILL_RADIUS, pad: ui.Insets.zero() })
     let name = ink(mut v, PILL_FONT, c.accent_soft)
     let w = v.measure_text(p.label, PILL_FONT).ceil() + 38.0
-    v.stack("scope", ui.Box { w: .Fixed(w), h: .Fixed(look.PILL_H) }) { mut v =>
-        v.button_box("chip", "", .Fill, .Fill, back, .CloseChip)
-        v.describe(0, p.label)
-        v.row("words", ui.Box { gap: 5.0, align: .Center, h: .Fill, pad: ui.Insets { left: 9.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-            symbol(mut v, "symbol", mode_symbol(p.label), 14.0, c.accent_soft)
-            v.text("label", p.label, name)
-        }
+    v.row("chip", ui.Box { w: .Fixed(w), h: .Fixed(look.PILL_H), gap: 5.0, align: .Center, pad: ui.Insets { left: 9.0, top: 0.0, right: 0.0, bottom: 0.0 }, style: back }) { mut v =>
+        symbol(mut v, "symbol", mode_symbol(p.label), 14.0, c.accent_soft)
+        v.text("label", p.label, name)
     }
+    v.on_click(.CloseChip)
 }
 
 priv fn draw_empty(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
