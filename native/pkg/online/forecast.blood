@@ -1,0 +1,428 @@
+namespace online
+
+@derive(Copy, Eq)
+pub enum Units { Metric, Imperial }
+
+pub struct Place {
+    pub name: str,
+    pub admin: str = "",
+    pub country: str = "",
+    pub code: str = "",
+    pub lat: f64,
+    pub lon: f64,
+}
+
+/// "Oregon, United States", "Japan" when the region repeats the name, or "".
+pub fn Place.detail(p: Place) -> str {
+    let inner = !p.admin.is_empty() && p.admin != p.name
+    let country = if p.country.is_empty() { p.code.clone() } else { p.country.clone() }
+    let land = !country.is_empty() && country != p.name && (!inner || country != p.admin)
+    if inner && land { "${p.admin}, $country" }
+    else if inner { p.admin.clone() }
+    else if land { country }
+    else { "" }
+}
+
+pub fn Place.label(p: Place) -> str {
+    let country = if p.country.is_empty() { p.code.clone() } else { p.country.clone() }
+    if !p.admin.is_empty() && p.admin != p.name { "${p.name}, ${p.admin}" }
+    else if !country.is_empty() && country != p.name { "${p.name}, $country" }
+    else { p.name.clone() }
+}
+
+/// Temperatures and wind are in tenths of the forecast's own units.
+pub struct Hour {
+    pub time: str,
+    pub temp: i64,
+    pub code: i64,
+    pub rain: i64,
+    pub day: Option<bool> = .None,
+    pub feels: Option<i64> = .None,
+    pub humidity: Option<i64> = .None,
+    pub wind: Option<i64> = .None,
+    pub direction: Option<i64> = .None,
+    pub sunrise: str = "",
+    pub sunset: str = "",
+    pub offset_s: i64 = 0,
+}
+
+pub struct Day {
+    pub date: str,
+    pub high: i64,
+    pub low: i64,
+    pub code: i64,
+    pub rain: i64,
+}
+
+pub struct Forecast {
+    pub place: str,
+    pub units: Units,
+    pub temp: i64,
+    pub feels: i64,
+    pub code: i64,
+    pub day: bool,
+    pub humidity: i64,
+    pub wind: i64,
+    pub direction: i64,
+    pub fetched_s: i64,
+    pub hours: Vec<Hour>,
+    pub days: Vec<Day>,
+    /// Who the numbers are from, to be credited.
+    pub source: str,
+}
+
+const HOURS_MAX: u64 = 12
+const DAYS_MAX: u64 = 7
+const LABEL_MAX: u64 = 80
+/// Anything further from zero is a broken answer, not weather.
+const TEMP_LIMIT: i64 = 2_000
+
+priv fn valid_place(lat: f64, lon: f64) -> bool {
+    lat.is_finite() && lon.is_finite() && lat >= -90.0 && lat <= 90.0 && lon >= -180.0 && lon <= 180.0 && (lat != 0.0 || lon != 0.0)
+}
+
+priv fn coordinate(v: f64) -> str {
+    let out = ""
+    std.text.push_f64(mut out, if v == 0.0 { 0.0 } else { v }, 4)
+    out
+}
+
+pub fn forecast_url(lat: f64, lon: f64, units: Units) -> str {
+    let temperature = if units == .Imperial { "fahrenheit" } else { "celsius" }
+    let speed = if units == .Imperial { "mph" } else { "kmh" }
+    let url = "https://api.open-meteo.com/v1/forecast?latitude=${coordinate(lat)}&longitude=${coordinate(lon)}"
+    url.push("&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m,wind_direction_10m")
+    url.push("&hourly=temperature_2m,weather_code,precipitation_probability,is_day,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_direction_10m")
+    url.push("&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset")
+    url.push("&temperature_unit=$temperature&wind_speed_unit=$speed&forecast_days=7&timezone=auto")
+    url
+}
+
+pub fn backup_url(lat: f64, lon: f64) -> str {
+    "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${coordinate(lat)}&lon=${coordinate(lon)}"
+}
+
+pub fn places_url(name: str) -> str {
+    "https://geocoding-api.open-meteo.com/v1/search?name=${encode(name)}&count=6&language=en&format=json"
+}
+
+pub const ADDRESS_URL: str = "https://ipwho.is/"
+pub const ADDRESS_BACKUP_URL: str = "https://get.geojs.io/v1/ip/geo.json"
+
+priv fn daytime(v: std.json.Value) -> Option<bool> {
+    match v {
+        .Bool { value } => .Some(value)
+        _ => {
+            let n = number_of(v) ?? return .None
+            .Some(n != 0.0)
+        }
+    }
+}
+
+priv fn scaled(items: Vec<std.json.Value>, i: u64, by: f64) -> Option<i64> {
+    let v = number_of(item(items, i)) ?? return .None
+    .Some(round_i64(v * by))
+}
+
+priv fn whole(items: Vec<std.json.Value>, i: u64) -> i64 { trunc_i64(number_of(item(items, i)) ?? 0.0) }
+
+/// `.None` unless the answer holds a believable current temperature.
+pub fn parse_forecast(raw: str, place: str, units: Units, now_s: i64) -> Option<Forecast> {
+    let root = parse_json(raw) ?? return .None
+    let now = object(root, "current") ?? return .None
+    let temp = number(now, "temperature_2m") ?? return .None
+    let tenths = round_i64(temp * 10.0)
+    if tenths.abs() > TEMP_LIMIT { return .None }
+    let day = match field(now, "is_day") {
+        .Some(v) => daytime(v) ?? false
+        .None => false
+    }
+    let out = Forecast {
+        place: clean(place, LABEL_MAX), units, temp: tenths,
+        feels: round_i64((number(now, "apparent_temperature") ?? 0.0) * 10.0),
+        code: trunc_i64(number(now, "weather_code") ?? 0.0), day,
+        humidity: trunc_i64(number(now, "relative_humidity_2m") ?? 0.0),
+        wind: round_i64((number(now, "wind_speed_10m") ?? 0.0) * 10.0),
+        direction: trunc_i64(number(now, "wind_direction_10m") ?? 0.0),
+        fetched_s: now_s, hours: [], days: [], source: "Open-Meteo",
+    }
+    let daily = object(root, "daily") ?? std.json.Value.Null
+    let dates = list(daily, "time")
+    let offset = trunc_i64(number(root, "utc_offset_seconds") ?? 0.0)
+    add_hours(mut out, root, string(now, "time"), dates, list(daily, "sunrise"), list(daily, "sunset"), offset)
+    let highs = list(daily, "temperature_2m_max")
+    let lows = list(daily, "temperature_2m_min")
+    let codes = list(daily, "weather_code")
+    let rain = list(daily, "precipitation_probability_max")
+    let count = std.num.min(DAYS_MAX, std.num.min(dates.len(), std.num.min(highs.len(), std.num.min(lows.len(), codes.len()))))
+    for i in 0..count {
+        out.days.push(Day {
+            date: clean(text_of(dates[i]), 16),
+            high: scaled(highs, i, 10.0) ?? 0, low: scaled(lows, i, 10.0) ?? 0,
+            code: whole(codes, i), rain: whole(rain, i),
+        })
+    }
+    .Some(out)
+}
+
+priv fn add_hours(mut out: Forecast, root: std.json.Value, current: str, dates: Vec<std.json.Value>, rises: Vec<std.json.Value>, sets: Vec<std.json.Value>, offset: i64) {
+    let hourly = object(root, "hourly") ?? return
+    let times = list(hourly, "time")
+    let temps = list(hourly, "temperature_2m")
+    let codes = list(hourly, "weather_code")
+    let rain = list(hourly, "precipitation_probability")
+    let day = list(hourly, "is_day")
+    let feels = list(hourly, "apparent_temperature")
+    let humidity = list(hourly, "relative_humidity_2m")
+    let wind = list(hourly, "wind_speed_10m")
+    let direction = list(hourly, "wind_direction_10m")
+    let start: u64 = 0
+    if current.len() >= 13 && current.is_char_boundary(13) {
+        let prefix = current[0..13].clone()
+        for i in 0..times.len() {
+            if text_of(times[i]).starts_with(prefix) {
+                start = i
+                break
+            }
+        }
+    }
+    let limit = std.num.min(times.len(), std.num.min(temps.len(), codes.len()))
+    let end = std.num.min(limit, start + HOURS_MAX)
+    for i in start..end {
+        let time = text_of(times[i])
+        let at: Option<u64> = .None
+        if time.len() >= 10 && time.is_char_boundary(10) {
+            for d in 0..dates.len() {
+                if text_of(dates[d]) == time[0..10] {
+                    at = .Some(d)
+                    break
+                }
+            }
+        }
+        let (sunrise, sunset) = match at {
+            .Some(d) => (clean(text_of(item(rises, d)), 20), clean(text_of(item(sets, d)), 20))
+            .None => ("", "")
+        }
+        out.hours.push(Hour {
+            time: clean(time, 20),
+            temp: scaled(temps, i, 10.0) ?? 0, code: whole(codes, i), rain: whole(rain, i),
+            day: daytime(item(day, i)),
+            feels: scaled(feels, i, 10.0), humidity: scaled(humidity, i, 1.0),
+            wind: scaled(wind, i, 10.0), direction: scaled(direction, i, 1.0),
+            sunrise, sunset, offset_s: offset,
+        })
+    }
+}
+
+pub enum Found {
+    Places { places: Vec<Place> }
+    /// The answer was not one of the service's.
+    Broken
+}
+
+priv fn place_from(v: std.json.Value) -> Option<Place> {
+    let lat = loose_number(v, "latitude") ?? return .None
+    let lon = loose_number(v, "longitude") ?? return .None
+    if !valid_place(lat, lon) { return .None }
+    let name = std.text.trim(clean(string(v, "name"), LABEL_MAX))
+    if name.is_empty() { return .None }
+    .Some(Place {
+        name,
+        admin: std.text.trim(clean(string(v, "admin1"), LABEL_MAX)),
+        country: std.text.trim(clean(string(v, "country"), LABEL_MAX)),
+        code: std.text.trim(clean(string(v, "country_code"), 8)),
+        lat, lon,
+    })
+}
+
+pub fn parse_places(raw: str) -> Found {
+    let root = parse_json(raw) ?? return .Broken
+    if !root.is_object() { return .Broken }
+    let places: Vec<Place> = []
+    for v in list(root, "results") {
+        if places.len() >= 6 { break }
+        if place_from(v) is .Some(p) { places.push(p) }
+    }
+    .Places(places)
+}
+
+/// The city an address is in, as ipwho.is (which says whether it succeeded) or GeoJS tells it.
+pub fn parse_address(raw: str, wants_success: bool) -> Option<Place> {
+    let root = parse_json(raw) ?? return .None
+    if wants_success {
+        let ok = field(root, "success") ?? return .None
+        if !(ok.as_bool() ?? false) { return .None }
+    }
+    let lat = loose_number(root, "latitude") ?? return .None
+    let lon = loose_number(root, "longitude") ?? return .None
+    if !valid_place(lat, lon) { return .None }
+    let city = std.text.trim(clean(string(root, "city"), LABEL_MAX))
+    let state = std.text.trim(clean(string(root, "region"), LABEL_MAX))
+    .Some(Place { name: if city.is_empty() { "Local" } else { city }, admin: state, lat, lon })
+}
+
+priv fn symbol_code(symbol: str) -> i64 {
+    if symbol.is_empty() { return 0 }
+    if symbol.contains("thunder") { return 95 }
+    if symbol.contains("heavysnow") { return 75 }
+    if symbol.contains("snow") { return 73 }
+    if symbol.contains("sleet") { return 66 }
+    if symbol.contains("heavyrain") { return 65 }
+    if symbol.contains("rainshowers") { return 80 }
+    if symbol.contains("lightrain") { return 51 }
+    if symbol.contains("rain") { return 63 }
+    if symbol.contains("fog") { return 45 }
+    if symbol.starts_with("cloudy") { return 3 }
+    if symbol.starts_with("partlycloudy") { return 2 }
+    if symbol.starts_with("fair") { return 1 }
+    if symbol.starts_with("clearsky") { return 0 }
+    2
+}
+
+priv fn rain_chance(mm: f64) -> i64 {
+    if !mm.is_finite() || mm <= 0.01 { return 0 }
+    std.num.min(round_i64(20.0 + mm * 35.0), 95)
+}
+
+priv fn symbol_and_rain(data: std.json.Value) -> (str, f64) {
+    let block = object(data, "next_1_hours") ?? object(data, "next_6_hours") ?? object(data, "next_12_hours") ?? return ("", 0.0)
+    let details = object(block, "details") ?? std.json.Value.Null
+    let summary = object(block, "summary") ?? std.json.Value.Null
+    (string(summary, "symbol_code"), number(details, "precipitation_amount") ?? 0.0)
+}
+
+priv struct Sample {
+    at: i64,
+    celsius: f64,
+    humidity: Option<f64>,
+    wind_ms: f64,
+    direction: f64,
+    symbol: str,
+    mm: f64,
+}
+
+priv fn sample(v: std.json.Value) -> Option<Sample> {
+    let at = parse_utc(string(v, "time")) ?? return .None
+    let data = object(v, "data") ?? return .None
+    let instant = object(data, "instant") ?? return .None
+    let details = object(instant, "details") ?? return .None
+    let celsius = number(details, "air_temperature") ?? return .None
+    if celsius < -150.0 || celsius > 90.0 { return .None }
+    let (symbol, mm) = symbol_and_rain(data)
+    .Some(Sample {
+        at, celsius, humidity: number(details, "relative_humidity"), wind_ms: number(details, "wind_speed") ?? 0.0,
+        direction: number(details, "wind_from_direction") ?? 0.0, symbol, mm,
+    })
+}
+
+priv fn feels_like(celsius: f64, humidity: f64, wind_ms: f64) -> f64 {
+    let denominator = 237.7 + celsius
+    if std.f64.abs(denominator) < 0.0001 { return celsius }
+    let vapour = (humidity / 100.0) * 6.105 * std.f64.exp((17.27 * celsius) / denominator)
+    celsius + 0.33 * vapour - 0.70 * wind_ms - 4.00
+}
+
+priv fn tenths_of(celsius: f64, units: Units) -> i64 {
+    round_i64((if units == .Imperial { celsius * 9.0 / 5.0 + 32.0 } else { celsius }) * 10.0)
+}
+
+priv fn speed_tenths(ms: f64, units: Units) -> i64 {
+    round_i64((if units == .Imperial { ms * 2.23693629 } else { ms * 3.6 }) * 10.0)
+}
+
+priv fn daylight(symbol: str) -> Option<bool> {
+    if symbol.ends_with("_day") { .Some(true) } else if symbol.ends_with("_night") { .Some(false) } else { .None }
+}
+
+priv struct DayAgg { date: str, high: f64, low: f64, samples: u64, distance: u64, code: i64, rain: i64 }
+
+priv fn Sample.local(s: Sample, offset_s: i64) -> (str, u64) {
+    let local = s.at + offset_s
+    (ymd(local), (floor_mod(local, 86_400) / 3_600).to_u64())
+}
+
+/// MET Norway gives UTC only, so the caller says how far the place is from it.
+pub fn parse_backup(raw: str, place: str, units: Units, now_s: i64, offset_s: i64) -> Option<Forecast> {
+    let root = parse_json(raw) ?? return .None
+    let properties = object(root, "properties") ?? return .None
+    let samples: Vec<Sample> = []
+    for v in list(properties, "timeseries") {
+        if samples.len() >= 400 { break }
+        if sample(v) is .Some(s) { samples.push(s) }
+    }
+    if samples.is_empty() { return .None }
+    let at: u64 = 0
+    for i in 0..samples.len() {
+        if samples[i].at > now_s + 1_800 { break }
+        at = i
+    }
+    let now_hour = (floor_mod(now_s + offset_s, 86_400) / 3_600).to_u64()
+    let c = samples[at]
+    let out = Forecast {
+        place: clean(place, LABEL_MAX), units,
+        temp: tenths_of(c.celsius, units),
+        feels: tenths_of(feels_like(c.celsius, c.humidity ?? 50.0, c.wind_ms), units),
+        code: symbol_code(c.symbol),
+        day: daylight(c.symbol) ?? (now_hour >= 6 && now_hour < 20),
+        humidity: round_i64(c.humidity ?? 50.0),
+        wind: speed_tenths(c.wind_ms, units),
+        direction: round_i64(c.direction),
+        fetched_s: now_s, hours: [], days: [], source: "MET Norway",
+    }
+    for i in at..std.num.min(samples.len(), at + HOURS_MAX) {
+        let s = samples[i]
+        let (date, hour) = s.local(offset_s)
+        let moisture = s.humidity ?? 0.0
+        out.hours.push(Hour {
+            time: "${date}T${two(hour)}:00",
+            temp: tenths_of(s.celsius, units), code: symbol_code(s.symbol), rain: rain_chance(s.mm),
+            day: daylight(s.symbol),
+            feels: .Some(tenths_of(feels_like(s.celsius, moisture, s.wind_ms), units)),
+            humidity: .Some(round_i64(moisture)),
+            wind: .Some(speed_tenths(s.wind_ms, units)),
+            direction: .Some(trunc_i64(s.direction)),
+            offset_s,
+        })
+    }
+    out.days = backup_days(samples, at, units, offset_s)
+    .Some(out)
+}
+
+priv fn backup_days(samples: Vec<Sample>, from: u64, units: Units, offset_s: i64) -> Vec<Day> {
+    let days: Vec<DayAgg> = []
+    for i in from..samples.len() {
+        let s = samples[i]
+        let (date, hour) = s.local(offset_s)
+        let code = symbol_code(s.symbol)
+        let rain = rain_chance(s.mm)
+        let slot: u64 = days.len()
+        for k in 0..days.len() {
+            if days[k].date == date {
+                slot = k
+                break
+            }
+        }
+        if slot == days.len() {
+            if days.len() >= DAYS_MAX { break }
+            days.push(DayAgg { date, high: s.celsius, low: s.celsius, samples: 0, distance: 99, code, rain })
+        }
+        days[slot].samples += 1
+        days[slot].high = std.num.max(days[slot].high, s.celsius)
+        days[slot].low = std.num.min(days[slot].low, s.celsius)
+        days[slot].rain = std.num.max(days[slot].rain, rain)
+        let distance = if hour >= 13 { hour - 13 } else { 13 - hour }
+        if distance < days[slot].distance {
+            days[slot].distance = distance
+            days[slot].code = code
+        }
+    }
+    // Late in the day too little is left of it, so tonight and tomorrow widen today's range.
+    if !days.is_empty() && days[0].samples < 4 {
+        for i in from..std.num.min(samples.len(), from + 18) {
+            days[0].high = std.num.max(days[0].high, samples[i].celsius)
+            days[0].low = std.num.min(days[0].low, samples[i].celsius)
+        }
+    }
+    [Day { date: days[i].date.clone(), high: tenths_of(days[i].high, units), low: tenths_of(days[i].low, units), code: days[i].code, rain: days[i].rain }
+        for i in 0..days.len()]
+}

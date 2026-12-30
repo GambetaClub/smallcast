@@ -1,0 +1,103 @@
+namespace online
+
+/// Every answer from the network goes through these: a wrong type is the same as a missing field.
+priv fn parse_json(raw: str) -> Option<std.json.Value> {
+    let v = std.json.decode<std.json.Value>(raw) ?? return .None
+    .Some(move v)
+}
+
+priv fn field(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    let found = v.get(key) ?? return .None
+    .Some(move found)
+}
+
+priv fn object(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    let found = field(v, key) ?? return .None
+    if found.is_object() { .Some(found) } else { .None }
+}
+
+priv fn elements(v: std.json.Value) -> Vec<std.json.Value> {
+    match v {
+        .List { items } => [items[i].clone() for i in 0..items.len()]
+        _ => []
+    }
+}
+
+priv fn list(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    match field(v, key) {
+        .Some(found) => elements(found)
+        .None => []
+    }
+}
+
+priv fn item(items: Vec<std.json.Value>, i: u64) -> std.json.Value {
+    if i < items.len() { items[i].clone() } else { .Null }
+}
+
+priv fn text_of(v: std.json.Value) -> str { v.as_str() ?? "" }
+
+priv fn string(v: std.json.Value, key: str) -> str {
+    match field(v, key) {
+        .Some(found) => text_of(found)
+        .None => ""
+    }
+}
+
+priv fn number_of(v: std.json.Value) -> Option<f64> {
+    match v {
+        .Number { value } => {
+            let n = std.num.parse_f64(value.text) ?? return .None
+            if n.is_finite() { .Some(n) } else { .None }
+        }
+        _ => .None
+    }
+}
+
+priv fn number(v: std.json.Value, key: str) -> Option<f64> {
+    let found = field(v, key) ?? return .None
+    number_of(found)
+}
+
+/// A number, or a string that holds one.
+priv fn loose_number(v: std.json.Value, key: str) -> Option<f64> {
+    let found = field(v, key) ?? return .None
+    if number_of(found) is .Some(n) { return .Some(n) }
+    let n = std.num.parse_f64(std.text.trim(text_of(found))) ?? return .None
+    if n.is_finite() { .Some(n) } else { .None }
+}
+
+/// Rounds half away from zero and stays far inside `i64`.
+priv fn round_i64(v: f64) -> i64 {
+    if !v.is_finite() { return 0 }
+    std.f64.round(std.num.clamp(v, -1_000_000_000_000.0, 1_000_000_000_000.0)).to_i64()
+}
+
+priv fn trunc_i64(v: f64) -> i64 {
+    if !v.is_finite() { return 0 }
+    std.num.clamp(v, -2_147_483_648.0, 2_147_483_647.0).to_i64()
+}
+
+/// One line of at most `max` bytes: control bytes become spaces.
+priv fn clean(s: str, max: u64) -> str {
+    let n = if s.len() > max { s.floor_char_boundary(max) } else { s.len() }
+    let out = std.bytes.Bytes.with_capacity(n)
+    for i in 0..n {
+        let b = s.byte(i)
+        out.push_byte(if b < ' ' || b == 0x7f { ' ' } else { b })
+    }
+    std.text.from_utf8_slice(out.view_of()) ?? ""
+}
+
+priv fn encode(s: str) -> str {
+    let out = ""
+    std.url.encode_component(mut out, s)
+    out
+}
+
+/// How long ago something was fetched, as old data is labelled.
+pub fn age_text(age_s: i64) -> str {
+    if age_s < 60 { "just now" }
+    else if age_s < 3_600 { "${age_s / 60}m ago" }
+    else if age_s < 86_400 { "${age_s / 3_600}h ago" }
+    else { "${age_s / 86_400}d ago" }
+}

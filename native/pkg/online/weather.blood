@@ -1,0 +1,478 @@
+namespace online
+
+/// Regions that read Fahrenheit.
+priv const FAHRENHEIT: [str; 11] = ["US", "PR", "GU", "VI", "AS", "MP", "UM", "BS", "BZ", "KY", "PW"]
+
+priv fn region_units(land: str) -> Units {
+    let code = std.text.upper(std.text.trim(land))
+    for i in 0..FAHRENHEIT.len() { if FAHRENHEIT[i] == code { return .Imperial } }
+    .Metric
+}
+
+priv fn tenths(v: i64) -> i64 { if v >= 0 { (v + 5) / 10 } else { (v - 5) / 10 } }
+
+priv fn divide(n: i64, d: i64) -> i64 { if n >= 0 { (n + d / 2) / d } else { (n - d / 2) / d } }
+
+priv fn convert_temp(v: i64, from: Units, to: Units) -> i64 {
+    if from == to { v } else if to == .Metric { divide((v - 320) * 5, 9) } else { divide(v * 9, 5) + 320 }
+}
+
+priv fn convert_wind(v: i64, from: Units, to: Units) -> i64 {
+    if from == to { v } else if to == .Metric { divide(v * 1_609_344, 1_000_000) } else { divide(v * 1_000_000, 1_609_344) }
+}
+
+/// What the sky looks like, for an icon and its colour.
+@derive(Copy, Eq)
+pub enum Sky { Clear, Partly, Cloudy, Fog, Drizzle, Sleet, Rain, Snow, Showers, Storm, Unknown }
+
+pub fn sky(code: i64) -> Sky {
+    match code {
+        0 | 1 => .Clear
+        2 => .Partly
+        3 => .Cloudy
+        45 | 48 => .Fog
+        51 | 53 | 55 => .Drizzle
+        56 | 57 | 66 | 67 => .Sleet
+        61 | 63 | 65 => .Rain
+        71 | 73 | 75 | 77 | 85 | 86 => .Snow
+        80 | 81 | 82 => .Showers
+        95 | 96 | 99 => .Storm
+        _ => .Unknown
+    }
+}
+
+pub fn condition(code: i64, day: bool) -> str {
+    match code {
+        0 => if day { "Sunny" } else { "Clear" }
+        1 => if day { "Mostly Sunny" } else { "Mostly Clear" }
+        _ => match sky(code) {
+            .Partly => "Partly Cloudy"
+            .Cloudy => "Overcast"
+            .Fog => "Fog"
+            .Drizzle => "Drizzle"
+            .Sleet => "Freezing Rain"
+            .Rain => "Rain"
+            .Snow => "Snow"
+            .Showers => "Showers"
+            .Storm => "Thunderstorm"
+            _ => "Conditions"
+        }
+    }
+}
+
+priv const CARDINALS: [str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+
+pub fn cardinal(degrees: i64) -> str {
+    let normal = floor_mod(degrees, 360).to_u64()
+    CARDINALS[((normal * 10 + 225) / 450) % 8]
+}
+
+priv fn clock_hour(iso: str) -> Option<u64> {
+    let h = digits(iso, 11, 2) ?? return .None
+    if h > 23 { .None } else { .Some(h) }
+}
+
+priv fn hour_label(iso: str, i: u64) -> str {
+    if i == 0 { return "Now" }
+    let h = clock_hour(iso) ?? return "--"
+    if h == 0 { "12a" } else if h < 12 { "${h}a" } else if h == 12 { "12p" } else { "${h - 12}p" }
+}
+
+priv fn day_label(iso: str, i: u64) -> str {
+    if i == 0 { return "Today" }
+    if iso.len() < 10 || iso.byte(4) != '-' || iso.byte(7) != '-' { return iso.clone() }
+    let y = digits(iso, 0, 4) ?? return iso.clone()
+    let m = digits(iso, 5, 2) ?? return iso.clone()
+    let d = digits(iso, 8, 2) ?? return iso.clone()
+    if m < 1 || m > 12 || d < 1 || d > 31 { return iso.clone() }
+    weekday(days_from_civil(y.to_i64(), m, d))
+}
+
+/// The "Feels like … Wind" lines and the line under the temperature, for the chosen hour.
+pub struct Reading {
+    pub temp: i64,
+    pub code: i64,
+    pub day: bool,
+    pub rain: i64,
+    pub feels: Option<i64>,
+    pub humidity: Option<i64>,
+    pub wind: Option<i64>,
+    pub direction: i64,
+}
+
+/// Hour 0 is the current observation; a later one is the forecast for that hour.
+pub fn reading(f: Forecast, i: u64) -> Reading {
+    if i == 0 || i >= f.hours.len() {
+        let rain = if f.hours.is_empty() { 0 } else { f.hours[0].rain }
+        return Reading { temp: f.temp, code: f.code, day: f.day, rain, feels: .Some(f.feels), humidity: .Some(f.humidity), wind: .Some(f.wind), direction: f.direction }
+    }
+    let h = f.hours[i]
+    let hour = clock_hour(h.time) ?? 12
+    Reading {
+        temp: h.temp, code: h.code, day: h.day ?? (hour >= 6 && hour < 20), rain: h.rain,
+        feels: h.feels, humidity: h.humidity, wind: h.wind, direction: h.direction ?? f.direction,
+    }
+}
+
+/// What was last chosen, as kept in the feature's settings file.
+pub struct WeatherPrefs {
+    pub city: str = "",
+    pub units: Option<Units> = .None,
+    pub lat: f64 = 0.0,
+    pub lon: f64 = 0.0,
+    pub label: str = "",
+    /// The person asked for the place of the Mac's internet address.
+    pub by_address: bool = false,
+}
+
+pub fn WeatherPrefs.from_text(raw: str) -> WeatherPrefs {
+    let p = WeatherPrefs {}
+    let lines = raw.split("\n")
+    p.city = if lines.is_empty() { "" } else { std.text.trim(clean(lines[0], 160)) }
+    for line in lines {
+        let c = line.split("\t")
+        if c.len() >= 2 && c[0] == "units" {
+            if std.text.trim(c[1]) == "F" { p.units = .Some(.Imperial) }
+            if std.text.trim(c[1]) == "C" { p.units = .Some(.Metric) }
+        } else if c.len() >= 3 && c[0] == "coords" && !p.city.is_empty() {
+            let lat = std.num.parse_f64(std.text.trim(c[1])) ?? continue
+            let lon = std.num.parse_f64(std.text.trim(c[2])) ?? continue
+            if valid_place(lat, lon) {
+                p.lat = lat
+                p.lon = lon
+                p.label = if c.len() >= 4 { std.text.trim(clean(c[3], 80)) } else { "" }
+            }
+        } else if c.len() >= 1 && c[0] == "address" && p.city.is_empty() {
+            p.by_address = true
+        }
+    }
+    p
+}
+
+pub fn WeatherPrefs.to_text(p: WeatherPrefs) -> str {
+    let out = "${p.city}\n"
+    if p.units is .Some(u) { out.push(if u == .Imperial { "units\tF\n" } else { "units\tC\n" }) }
+    if !p.city.is_empty() && valid_place(p.lat, p.lon) {
+        out.push("coords\t${coordinate(p.lat)}\t${coordinate(p.lon)}\t${clean(p.label, 80)}\n")
+    }
+    if p.by_address { out.push("address\n") }
+    out
+}
+
+pub enum WeatherMsg {
+    Open { prefs: str, land: str }
+    Typed { change: ui.FieldChange }
+    Submit
+    Up
+    Down
+    Pick { at: u64 }
+    Dismiss
+    ToggleUnits
+    Refresh
+    /// Ask who knows where the Mac's internet address is, now and at later openings.
+    UseAddress
+    Hour { at: u64 }
+    Earlier
+    Later
+    Copy
+    Close
+}
+
+priv struct Target { lat: f64, lon: f64, label: str }
+
+pub struct Weather {
+    priv prefs: WeatherPrefs = WeatherPrefs {},
+    priv units: Units = .Metric,
+    priv input: ui.TextField = ui.TextField {},
+    priv found: Vec<Place> = [],
+    priv selected: u64 = 0,
+    priv target: Option<Target> = .None,
+    priv forecast: Option<Forecast> = .None,
+    priv hour: u64 = 0,
+    priv loading: bool = false,
+    priv failed: str = "",
+    /// How far the shown place is from UTC, learned from the last Open-Meteo answer.
+    priv offset_s: Option<i64> = .None,
+    priv open: bool = false,
+}
+
+pub fn Weather.new() -> Weather { Weather {} }
+
+pub fn Weather.update(mut w: Weather, mut n: Net, move msg: WeatherMsg, now_s: i64) -> Vec<Effect> {
+    let out: Vec<Effect> = []
+    match move msg {
+        .Open { prefs, land } => {
+            w.open = true
+            w.prefs = WeatherPrefs.from_text(prefs)
+            w.units = w.prefs.units ?? region_units(land)
+            w.input.set("")
+            w.found.clear()
+            w.hour = 0
+            w.failed = ""
+            w.resume(mut n, now_s, mut out)
+        }
+        .Typed { change } => {
+            let before = w.input.value.clone()
+            let _ = w.input.apply_change(change)
+            if w.input.value != before {
+                w.found = known_places(w.input.value)
+                w.selected = 0
+                w.failed = ""
+            }
+        }
+        .Submit => w.submit(mut n, now_s, mut out)
+        .Up => if !w.found.is_empty() { w.selected = (w.selected + w.found.len() - 1) % w.found.len() }
+        .Down => if !w.found.is_empty() { w.selected = (w.selected + 1) % w.found.len() }
+        .Pick { at } => w.pick(mut n, at, now_s, mut out)
+        .Dismiss => {
+            w.found.clear()
+            w.input.set("")
+        }
+        .ToggleUnits => {
+            w.units = if w.units == .Metric { .Imperial } else { .Metric }
+            w.prefs.units = .Some(w.units)
+            out.push(.Save(w.prefs.to_text()))
+        }
+        .Refresh => if w.target.is_some() { w.fetch(mut n, now_s, mut out) } else { w.resume(mut n, now_s, mut out) }
+        .UseAddress => {
+            w.prefs = WeatherPrefs { units: w.prefs.units, by_address: true }
+            out.push(.Save(w.prefs.to_text()))
+            w.input.set("")
+            w.found.clear()
+            w.target = .None
+            w.forecast = .None
+            w.offset_s = .None
+            w.resume(mut n, now_s, mut out)
+        }
+        .Hour { at } => if w.forecast is .Some(f) && at < std.num.min(f.hours.len(), 8) { w.hour = at }
+        .Earlier => if w.hour > 0 { w.hour -= 1 }
+        .Later => if w.forecast is .Some(f) && w.hour + 1 < std.num.min(f.hours.len(), 8) { w.hour += 1 }
+        .Copy => if w.summary() is .Some(text) { out.push(.Copy(move text)) }
+        .Close => {
+            w.open = false
+            w.loading = false
+            w.input.set("")
+            w.found.clear()
+            for id in n.close(.Weather) { out.push(.Cancel(id)) }
+        }
+    }
+    out
+}
+
+/// Ask for the saved place, and for nothing when none was ever chosen.
+priv fn Weather.resume(mut w: Weather, mut n: Net, now_s: i64, mut out: Vec<Effect>) {
+    if !w.prefs.city.is_empty() {
+        if valid_place(w.prefs.lat, w.prefs.lon) {
+            let label = if w.prefs.label.is_empty() { w.prefs.city.clone() } else { w.prefs.label.clone() }
+            w.aim(mut n, w.prefs.lat, w.prefs.lon, move label, now_s, mut out)
+        } else if known_place(w.prefs.city) is .Some(p) {
+            w.aim(mut n, p.lat, p.lon, p.label(), now_s, mut out)
+        } else {
+            w.search(mut n, w.prefs.city.clone(), now_s, mut out)
+        }
+    } else if w.prefs.by_address {
+        w.locate(mut n, ADDRESS_URL, now_s, mut out)
+    }
+}
+
+priv fn Weather.submit(mut w: Weather, mut n: Net, now_s: i64, mut out: Vec<Effect>) {
+    if !w.found.is_empty() {
+        w.pick(mut n, w.selected, now_s, mut out)
+        return
+    }
+    let city = std.text.trim(clean(w.input.value, 160))
+    if std.text.char_count(city) >= 2 { w.search(mut n, move city, now_s, mut out) }
+}
+
+priv fn Weather.pick(mut w: Weather, mut n: Net, at: u64, now_s: i64, mut out: Vec<Effect>) {
+    if at >= w.found.len() { return }
+    let p = w.found[at].clone()
+    w.prefs = WeatherPrefs { city: p.label(), units: w.prefs.units, lat: p.lat, lon: p.lon, label: p.label() }
+    out.push(.Save(w.prefs.to_text()))
+    w.input.set("")
+    w.found.clear()
+    w.forecast = .None
+    w.offset_s = .None
+    w.aim(mut n, p.lat, p.lon, p.label(), now_s, mut out)
+}
+
+priv fn Weather.search(mut w: Weather, mut n: Net, move city: str, now_s: i64, mut out: Vec<Effect>) {
+    let url = places_url(city)
+    w.failed = ""
+    match n.ask(.Weather, .Places, url, now_s) {
+        .Fresh { old } => { let _ = w.places(old.body) }
+        .Send { request, .. } => {
+            w.loading = true
+            out.push(.Send(move request))
+        }
+        .Wait { .. } => w.loading = true
+        .Refused { .. } => w.failed = "Unable to look up $city"
+    }
+}
+
+priv fn Weather.places(mut w: Weather, body: str) -> bool {
+    match parse_places(body) {
+        .Places { places } => {
+            if places.is_empty() { w.failed = "Location not found: ${clean(w.input.value, 64)}" }
+            w.found = move places
+            w.selected = 0
+            true
+        }
+        .Broken => false
+    }
+}
+
+priv fn Weather.locate(mut w: Weather, mut n: Net, url: str, now_s: i64, mut out: Vec<Effect>) {
+    w.failed = ""
+    match n.ask(.Weather, .PlaceByAddress, url, now_s) {
+        .Fresh { old } => if parse_address(old.body, url == ADDRESS_URL) is .Some(p) { w.aim(mut n, p.lat, p.lon, p.label(), now_s, mut out) }
+        .Send { request, .. } => {
+            w.loading = true
+            out.push(.Send(move request))
+        }
+        .Wait { .. } => w.loading = true
+        .Refused { .. } => if url == ADDRESS_URL { w.locate(mut n, ADDRESS_BACKUP_URL, now_s, mut out) } else { w.failed = "Unable to determine location" }
+    }
+}
+
+priv fn Weather.aim(mut w: Weather, mut n: Net, lat: f64, lon: f64, move label: str, now_s: i64, mut out: Vec<Effect>) {
+    let same = if w.target is .Some(t) { t.lat == lat && t.lon == lon } else { false }
+    if !same {
+        w.forecast = .None
+        w.offset_s = .None
+        w.hour = 0
+    }
+    w.target = .Some(Target { lat, lon, label })
+    w.fetch(mut n, now_s, mut out)
+}
+
+/// Forecasts are asked for and kept in the units in force then; switching converts on screen.
+priv fn Weather.fetch(mut w: Weather, mut n: Net, now_s: i64, mut out: Vec<Effect>) {
+    let .Some(t) = w.target else { return }
+    let url = forecast_url(t.lat, t.lon, w.units)
+    w.failed = ""
+    match n.ask(.Weather, .Forecast, url, now_s) {
+        .Fresh { old } => {
+            let _ = w.show_forecast(old.body, url, now_s - old.age_s)
+            w.loading = false
+        }
+        .Send { request, old } => {
+            w.loading = true
+            if old is .Some(o) { let _ = w.show_forecast(o.body, url, now_s - o.age_s) }
+            out.push(.Send(move request))
+        }
+        .Wait { .. } => w.loading = true
+        .Refused { old, .. } => {
+            if old is .Some(o) { let _ = w.show_forecast(o.body, url, now_s - o.age_s) }
+            w.fetch_backup(mut n, now_s, mut out)
+        }
+    }
+}
+
+priv fn Weather.fetch_backup(mut w: Weather, mut n: Net, now_s: i64, mut out: Vec<Effect>) {
+    let .Some(t) = w.target else { return }
+    let url = backup_url(t.lat, t.lon)
+    match n.ask(.Weather, .ForecastBackup, url, now_s) {
+        .Fresh { old } => {
+            let _ = w.show_backup(old.body, now_s - old.age_s)
+            w.loading = false
+        }
+        .Send { request, old } => {
+            w.loading = true
+            if w.forecast.is_none() && old is .Some(o) { let _ = w.show_backup(o.body, now_s - o.age_s) }
+            out.push(.Send(move request))
+        }
+        .Wait { .. } => w.loading = true
+        .Refused { .. } => w.give_up()
+    }
+}
+
+priv fn Weather.give_up(mut w: Weather) {
+    w.loading = false
+    w.failed = "Unable to reach weather service"
+}
+
+priv fn Weather.label(w: Weather) -> str {
+    match w.target {
+        .Some(t) => t.label.clone()
+        .None => ""
+    }
+}
+
+priv fn Weather.show_forecast(mut w: Weather, body: str, url: str, fetched_s: i64) -> bool {
+    let asked: Units = if url.contains("temperature_unit=fahrenheit") { .Imperial } else { .Metric }
+    let .Some(f) = parse_forecast(body, w.label(), asked, fetched_s) else { return false }
+    if f.hours.len() > 0 { w.offset_s = .Some(f.hours[0].offset_s) }
+    w.put(move f)
+    true
+}
+
+priv fn Weather.show_backup(mut w: Weather, body: str, fetched_s: i64) -> bool {
+    let lon = match w.target {
+        .Some(t) => t.lon
+        .None => 0.0
+    }
+    // Without an Open-Meteo answer the clock of the sun is the best there is.
+    let offset = w.offset_s ?? std.num.clamp(round_i64(lon / 15.0), -12, 14) * 3_600
+    let .Some(f) = parse_backup(body, w.label(), w.units, fetched_s, offset) else { return false }
+    w.put(move f)
+    true
+}
+
+priv fn Weather.put(mut w: Weather, move f: Forecast) {
+    if w.hour >= f.hours.len() { w.hour = 0 }
+    w.forecast = .Some(move f)
+}
+
+/// An answer whose `screens` hold `.Weather`.
+pub fn Weather.answered(mut w: Weather, mut n: Net, d: Done, now_s: i64) -> Vec<Effect> {
+    let out: Vec<Effect> = []
+    if !w.open { return out }
+    w.loading = false
+    match d.kind {
+        .Forecast => if d.ok() && w.show_forecast(d.body, d.url, now_s) {
+            n.keep(d, now_s)
+        } else {
+            n.fail(d, now_s)
+            w.fetch_backup(mut n, now_s, mut out)
+        }
+        .ForecastBackup => if d.ok() && w.show_backup(d.body, now_s) {
+            n.keep(d, now_s)
+        } else {
+            n.fail(d, now_s)
+            w.give_up()
+        }
+        .Places => if d.ok() && w.places(d.body) {
+            n.keep(d, now_s)
+        } else {
+            n.fail(d, now_s)
+            w.failed = "Unable to look up ${clean(w.input.value, 64)}"
+        }
+        .PlaceByAddress => {
+            let place = if d.ok() { parse_address(d.body, d.url == ADDRESS_URL) } else { Option<Place>.None }
+            match place {
+                .Some(p) => {
+                    n.keep(d, now_s)
+                    w.aim(mut n, p.lat, p.lon, p.label(), now_s, mut out)
+                }
+                .None => {
+                    n.fail(d, now_s)
+                    if d.url == ADDRESS_URL { w.locate(mut n, ADDRESS_BACKUP_URL, now_s, mut out) } else { w.failed = "Unable to determine location" }
+                }
+            }
+        }
+        _ => ()
+    }
+    out
+}
+
+/// The line "Copy Summary" puts on the pasteboard.
+pub fn Weather.summary(w: Weather) -> Option<str> {
+    let .Some(f) = w.forecast else { return .None }
+    let degree = if w.units == .Imperial { "°F" } else { "°C" }
+    let speed = if w.units == .Imperial { "mph" } else { "km/h" }
+    let temp = tenths(convert_temp(f.temp, f.units, w.units))
+    let feels = tenths(convert_temp(f.feels, f.units, w.units))
+    let wind = tenths(convert_wind(f.wind, f.units, w.units))
+    .Some("${f.place}: $temp$degree ${condition(f.code, f.day)} (Feels like $feels$degree, Humidity ${f.humidity}%, Wind $wind $speed ${cardinal(f.direction)})")
+}
