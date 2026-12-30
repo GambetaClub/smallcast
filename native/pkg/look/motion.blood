@@ -1,0 +1,36 @@
+namespace look
+
+// Selection, hover and the switch do not glide: they land on the frame that changes them.
+
+/// Another list takes the window: from this opacity and this far off, along the way taken.
+pub const PAGE_SPRING: ui.motion.Spring = ui.motion.Spring { duration: 0.085, bounce: 0.0 }
+pub const PAGE_FROM_ALPHA: f32 = 0.78
+pub const PAGE_SHIFT: f32 = 4.0
+
+pub const POPOVER_OPEN_SPRING: ui.motion.Spring = ui.motion.Spring { duration: 0.043, bounce: 0.0 }
+pub const POPOVER_CLOSE_SPRING: ui.motion.Spring = ui.motion.Spring { duration: 0.035, bounce: 0.0 }
+pub const POPOVER_RISE: f32 = 2.0
+/// The footer's hints, the popover's surface and its rows fade at these rates of its opening.
+pub const POPOVER_HINT_FADE: f32 = 3.0
+pub const POPOVER_SHELL_FADE: f32 = 1.65
+pub const POPOVER_ROWS_FADE: f32 = 1.35
+
+pub const HEIGHT_SPRING: ui.motion.Spring = ui.motion.Spring { duration: 0.14, bounce: 0.0 }
+pub const DRAG_LIFT_SPRING: ui.motion.Spring = ui.motion.Spring { duration: 0.16, bounce: 0.0 }
+
+/// The window shows: it fades in and rises, eased out. It hides at once.
+pub const SHOW_MS: u64 = 55
+pub const SHOW_FROM_ALPHA: f32 = 0.85
+pub const SHOW_RISE: f32 = 2.5
+
+pub const SCROLLBAR_HOLD_MS: u64 = 650
+pub const SCROLLBAR_GONE_MS: u64 = 1000
+
+pub fn scrollbar_alpha(since_scroll_ms: u64, held: bool) -> f32 {
+    if held || since_scroll_ms <= SCROLLBAR_HOLD_MS { return 1.0 }
+    if since_scroll_ms >= SCROLLBAR_GONE_MS { return 0.0 }
+    1.0 - (since_scroll_ms - SCROLLBAR_HOLD_MS).to_f32() / (SCROLLBAR_GONE_MS - SCROLLBAR_HOLD_MS).to_f32()
+}
+
+/// With Reduce Motion everything above lands at once. The scrollbar still fades.
+pub fn motion_pref(reduced: bool) -> ui.MotionPref { if reduced { .Instant } else { .Full } }

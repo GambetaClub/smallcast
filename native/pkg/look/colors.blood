@@ -33,6 +33,8 @@ pub struct Colors {
     pub sheet: ui.Color,
     pub rim_outer: ui.Color,
     pub rim_inner: ui.Color,
+    /// How dark the shadow of what floats over the window is.
+    pub shadow: f32,
     /// The selected row.
     pub active: ui.Color,
     pub active_rim: ui.Color,
@@ -109,7 +111,7 @@ pub fn colors(shade: Shade) -> Colors {
     match shade {
         .Light => Colors {
             back: rgb(0xeaeaea), sheet: ui.Color.from_rgb(0xeaeaea, 0.952),
-            rim_outer: ui.Color.from_rgb(0x202020, 0.167), rim_inner: ui.Color.from_rgb(0xf3f7fc, 0.374),
+            rim_outer: ui.Color.from_rgb(0x202020, 0.167), rim_inner: ui.Color.from_rgb(0xf3f7fc, 0.374), shadow: 0.28,
             active: rgb(0xdddddd), active_rim: rgb(0xd7d7d7), hover: rgb(0xe8e8e8),
             title: rgb(0x14191f), ink: rgb(0x1a2026), dim: rgb(0x4d535a), dim_selected: rgb(0x41474e),
             faint: rgb(0x727880), faint_selected: rgb(0x656b73),
@@ -125,7 +127,7 @@ pub fn colors(shade: Shade) -> Colors {
         }
         .Dark => Colors {
             back: rgb(0x0e0e0e), sheet: ui.Color.from_rgb(0x0e0e0e, 0.904),
-            rim_outer: ui.Color.from_rgb(0x090b0f, 0.40), rim_inner: ui.Color.from_rgb(0xf2f2f2, 0.012),
+            rim_outer: ui.Color.from_rgb(0x090b0f, 0.40), rim_inner: ui.Color.from_rgb(0xf2f2f2, 0.012), shadow: 0.46,
             active: rgb(0x242526), active_rim: rgb(0x242526), hover: rgb(0x181919),
             title: rgb(0xe4e8ec), ink: rgb(0xdee3e9), dim: rgb(0xb4bbc3), dim_selected: rgb(0xc2c9d2),
             faint: rgb(0x838a91), faint_selected: rgb(0x9197a0),
@@ -157,7 +159,7 @@ priv fn blood() -> Colors {
     let danger = rgb(0xff9b45)
     Colors {
         back, sheet: ui.Color.from_rgb(0x0c0a0a, 0.904),
-        rim_outer: ui.Color.from_rgb(0x090b0f, 0.40), rim_inner: ui.Color.from_rgb(0xffd9d6, 0.012),
+        rim_outer: ui.Color.from_rgb(0x090b0f, 0.40), rim_inner: ui.Color.from_rgb(0xffd9d6, 0.012), shadow: 0.46,
         active: rgb(0x3a0c11), active_rim: edge,
         shine: .Some(Shine { surface: ui.Gradient { from: rgb(0x5a121b), to: rgb(0x2a070b), vertical: true }, edge }),
         hover: mix(back, glow, 0.04),

@@ -1,7 +1,5 @@
 namespace look
 
-const TOPBAR_H: f32 = 32.0
-
 /// The window's surface and outer edge. A column of `rim_box` inside it draws the inner edge.
 pub fn frame_box<Msg>(mut v: ui.View<Msg>, c: Colors) -> ui.Box {
     let style = v.style(ui.Style {
@@ -25,55 +23,82 @@ pub fn screen<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, title: str, c: Colo
     let outer = frame_box(mut v, c)
     let inner = rim_box(mut v, c)
     v.col(key, outer) { mut v => v.col("rim", inner) { mut v =>
-        let name = text_style(mut v, 13.0, ui.FACE_MEDIUM, c.ink)
-        v.row("topbar", ui.Box { h: .Fixed(TOPBAR_H), gap: 10.0, align: .Center, pad: ui.Insets { left: 14.0, top: 10.0, right: 14.0, bottom: 0.0 } }) { mut v =>
+        v.row("topbar", ui.Box { h: .Fixed(SEARCH_H), gap: 9.0, align: .Center, pad: ui.Insets.xy(HEADER_INSET, 0.0) }) { mut v =>
+            back_disc(mut v, c, close.clone())
+            let name = text_style(mut v, TYPE_HEADLINE, WEIGHT_HEADLINE, c.title)
             v.text_box("title", title, .Fill, .Hug, name)
-            let back = v.style(ui.Style {
-                font: ui.Font.sized(11.0, ui.FACE_REGULAR), color: .Some(c.tint(c.dim, 0.6)), hover_color: .Some(c.dim), bg: .Some(ui.Color.clear()),
-                pad: ui.Insets.zero(),
+            let quiet = v.style(ui.Style {
+                font: ui.Font.sized(TYPE_CHIP, ui.FACE_REGULAR), color: .Some(c.faint), hover_color: .Some(c.title), bg: .Some(ui.Color.clear()),
+                pad: ui.Insets.xy(SPINE_X - HEADER_INSET, 0.0),
             })
-            v.button_styled("back", "esc to close", back, close.clone())
+            v.button_styled("back", "esc to close", quiet, close.clone())
         }
-        v.scroll("body", ui.Box { h: .Fill, pad: ui.Insets { left: 18.0, top: 12.0, right: 18.0, bottom: 18.0 } }) { mut v => body(mut v) }
+        v.scroll("body", ui.Box { h: .Fill, pad: ui.Insets { left: SPINE_X, top: 0.0, right: SPINE_X, bottom: SPINE_X } }) { mut v => body(mut v) }
     } }
 }
 
+// A second way to close for the pointer, so it has no name of its own.
+fn back_disc<Msg>(mut v: ui.View<Msg>, c: Colors, move close: Msg) {
+    let disc = v.style(ui.Style { corners: .Circle, hover_bg: .Some(c.fill_4) })
+    let stroke = ui.canvas.StrokeStyle { width: 1.6, ink: c.dim }
+    v.col("disc", ui.Box { w: .Fixed(PILL_H), h: .Fixed(PILL_H), align: .Center, justify: .Center, style: disc }) { mut v =>
+        v.canvas("chevron", ui.Size { w: 8.0, h: 12.0 }) { mut box, _ =>
+            box.line(ui.canvas.Pt { x: 6.5, y: 1.5 }, ui.canvas.Pt { x: 1.5, y: 6.0 }, stroke)
+            box.line(ui.canvas.Pt { x: 1.5, y: 6.0 }, ui.canvas.Pt { x: 6.5, y: 10.5 }, stroke)
+        }
+    }
+    v.on_click(move close)
+}
+
 pub fn rule<Msg>(mut v: ui.View<Msg>, key: str, c: Colors) {
-    let style = v.style(ui.Style { bg: .Some(c.line) })
-    v.rect(key, ui.Box { h: .Fixed(1.0), style })
+    let style = v.style(ui.Style { bg: .Some(c.hairline) })
+    v.rect(key, ui.Box { h: .Fixed(RULE_W), style })
 }
 
 pub fn heading<Msg>(mut v: ui.View<Msg>, key: str, text: str, c: Colors) {
-    let style = text_style(mut v, 12.0, ui.FACE_MEDIUM, c.dim)
-    v.text(key, std.text.upper(text), style)
+    let style = text_style(mut v, TYPE_CHIP, WEIGHT_SECTION, c.faint)
+    v.col(key, ui.Box { h: .Fixed(SECTION_H), pad: ui.Insets { left: 0.0, top: SECTION_TEXT_Y, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.text("text", text, style)
+    }
 }
 
 @inline
 pub fn card<Msg>(mut v: ui.View<Msg>, key: str, c: Colors, body: |mut ui.View<Msg>| -> ()) {
-    let style = v.style(ui.Style { bg: .Some(c.fill_1), radius: 8.0, border_w: 1.0, border: .Some(c.line) })
-    v.col(key, ui.Box { style, pad: ui.Insets.xy(15.0, 5.0) }) { mut v => body(mut v) }
+    let style = v.style(ui.Style { bg: .Some(c.fill_1), radius: CARD_RADIUS, squircle: true, border_w: RULE_W, border: .Some(c.hairline) })
+    v.col(key, ui.Box { style, pad: ui.Insets.xy(INSET - ROW_PAD, 5.0) }) { mut v => body(mut v) }
 }
 
 pub fn note<Msg>(mut v: ui.View<Msg>, key: str, text: str, c: Colors) {
-    let style = text_style(mut v, 12.0, ui.FACE_REGULAR, c.dim)
+    let style = text_style(mut v, TYPE_MICRO, ui.FACE_REGULAR, c.faint)
     v.text(key, text, style)
 }
 
+/// Why something was refused.
 pub fn error<Msg>(mut v: ui.View<Msg>, key: str, text: str, c: Colors) {
-    let style = v.style(ui.Style {
-        bg: .Some(c.tint(c.danger, 0.10)), radius: 6.0, border_w: 1.0, border: .Some(c.tint(c.danger, 0.35)),
-    })
-    let ink = text_style(mut v, 13.0, ui.FACE_REGULAR, c.danger)
-    v.col(key, ui.Box { style, pad: ui.Insets.xy(13.0, 9.0) }) { mut v => v.text("text", text, ink) }
+    let ink = text_style(mut v, TYPE_MICRO, ui.FACE_MEDIUM, c.warn)
+    v.col(key, ui.Box { pad: ui.Insets.xy(FIELD_PAD_X, 0.0) }) { mut v => v.text("text", text, ink) }
+}
+
+/// What a list shows in place of its rows.
+pub fn empty<Msg>(mut v: ui.View<Msg>, key: str, headline: str, message: str, c: Colors) {
+    let head = v.style(ui.Style { font: ui.Font.aligned(TYPE_ROW, WEIGHT_HEADLINE, .Center), color: .Some(c.ink) })
+    let body = v.style(ui.Style { font: ui.Font.aligned(TYPE_LABEL, ui.FACE_REGULAR, .Center), color: .Some(c.faint_selected) })
+    v.col(key, ui.Box { h: .Fill, gap: 5.0, justify: .Center, pad: ui.Insets.xy(40.0, 0.0) }) { mut v =>
+        if !headline.is_empty() { v.text_box("headline", headline, .Fill, .Fixed(EMPTY_LINE_H), head) }
+        if !message.is_empty() { v.text_box("message", message, .Fill, .Fixed(EMPTY_LINE_H), body) }
+    }
 }
 
 /// What went wrong, at the top of the window over whatever is shown.
 pub fn banner<Msg>(mut v: ui.View<Msg>, key: str, why: str, c: Colors, move close: Msg) {
-    let back = v.style(ui.Style { bg: .Some(c.danger_back), radius: 10.0, border_w: 1.0, border: .Some(c.tint(c.danger, 0.45)), shadow_blur: 32.0, shadow_dy: 12.0, shadow_alpha: 0.15 })
-    let ink = text_style(mut v, 12.0, ui.FACE_REGULAR, c.danger_ink)
-    let cross = v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(c.danger_ink), bg: .Some(ui.Color.clear()), opacity: 0.65, hover_opacity: .Some(1.0), pad: ui.Insets.xy(4.0, 2.0) })
-    v.col(key, ui.Box { pad: ui.Insets.all(6.0) }) { mut v =>
-        v.row("banner", ui.Box { gap: 12.0, align: .Center, style: back, pad: ui.Insets.xy(15.0, 10.0) }) { mut v =>
+    let back = v.style(ui.Style {
+        bg: .Some(c.danger_back), radius: POPOVER_RADIUS, squircle: true, border_w: RULE_W, border: .Some(c.popover_rim),
+        shadow_blur: 16.0, shadow_dy: 6.0, shadow_alpha: c.shadow,
+    })
+    let ink = text_style(mut v, TYPE_UI, ui.FACE_MEDIUM, c.danger_ink)
+    let cross = v.style(ui.Style { font: ui.Font.sized(TYPE_LABEL, ui.FACE_REGULAR), color: .Some(c.faint), hover_color: .Some(c.title), bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(4.0, 2.0) })
+    v.col(key, ui.Box { pad: ui.Insets.all(POPOVER_INSET) }) { mut v =>
+        v.row("banner", ui.Box { gap: 12.0, align: .Center, style: back, pad: ui.Insets.xy(POPOVER_PAD + 8.0, 9.0) }) { mut v =>
             v.text_box("why", why, .Fill, .Hug, ink)
             v.button_box("close", "✕", .Hug, .Hug, cross, move close)
         }
@@ -81,34 +106,71 @@ pub fn banner<Msg>(mut v: ui.View<Msg>, key: str, why: str, c: Colors, move clos
 }
 
 pub fn key_cap<Msg>(mut v: ui.View<Msg>, key: str, text: str, ink: ui.Color, back: ui.Color) {
-    let style = ui.Style { font: ui.Font.sized(11.0, ui.FACE_REGULAR), color: .Some(ink), bg: .Some(back), radius: 4.0, pad: ui.Insets.xy(6.0, 1.0) }
-    plate(mut v, key, text, style, 0)
+    cap(mut v, key, text, ui.Style { color: .Some(ink), bg: .Some(back), radius: KEY_RADIUS }, KEY_H, TYPE_CHIP)
+}
+
+/// The smaller cap for a shortcut inside a row or a menu.
+pub fn small_key_cap<Msg>(mut v: ui.View<Msg>, key: str, text: str, selected: bool, c: Colors) {
+    let style = ui.Style {
+        color: .Some(if selected { c.ink } else { c.dim_selected }), bg: .Some(if selected { c.fill_3 } else { c.fill_2 }),
+        radius: KEY_SMALL_RADIUS, border_w: RULE_W, border: .Some(c.chip_rim),
+    }
+    cap(mut v, key, text, style, KEY_SMALL_H, TYPE_KEY_SMALL)
+}
+
+// One key is as wide as it is high; a word gets room around it.
+fn cap<Msg>(mut v: ui.View<Msg>, key: str, text: str, style: ui.Style, h: f32, size: f32) {
+    let one = text.len() <= 4 && (text.len() == 1 || text.byte(0) >= 128)
+    let back = v.style(style)
+    let ink = v.style(ui.Style { font: ui.Font.aligned(size, WEIGHT_KEY, .Center), color: style.color })
+    let pad = ui.Insets.xy(if one { 0.0 } else { KEY_PAD_X }, 0.0)
+    v.col(key, ui.Box { w: if one { .Fixed(h) } else { .Hug }, h: .Fixed(h), justify: .Center, pad, style: back }) { mut v =>
+        v.text_box("text", text, if one { .Fill } else { .Hug }, .Hug, ink)
+    }
 }
 
 // A text node paints no background or corners, so a box around it does.
-fn plate<Msg>(mut v: ui.View<Msg>, key: str, text: str, style: ui.Style, states: u8) {
+fn plate<Msg>(mut v: ui.View<Msg>, key: str, text: str, h: f32, style: ui.Style, states: u8) {
     let back = v.style(style)
     let ink = v.style(ui.Style { font: style.font, color: style.color })
-    v.col(key, ui.Box { w: .Hug, style: back }) { mut v =>
+    v.col(key, ui.Box { w: .Hug, h: .Fixed(h), justify: .Center, style: back }) { mut v =>
         v.text_box("text", text, .Hug, .Hug, ink)
-        if states != 0 { v.describe(states, "") }
+        v.describe(states, "")
+    }
+}
+
+// The keys of `keys`, one cap for each modifier and one for what follows them.
+fn caps<Msg>(mut v: ui.View<Msg>, keys: str, c: Colors) {
+    let style = ui.Style { color: .Some(c.dim_selected), bg: .Some(c.fill_2), radius: KEY_RADIUS, border_w: RULE_W, border: .Some(c.fill_3) }
+    v.row("keys", ui.Box { w: .Hug, gap: KEY_GAP }) { mut v =>
+        let at: u64 = 0
+        let n: u64 = 0
+        while at < keys.len() {
+            let rest: view str = keys[at..keys.len()]
+            let modifier = rest.len() > 3 && (rest.starts_with("⌘") || rest.starts_with("⌥") || rest.starts_with("⇧") || rest.starts_with("⌃"))
+            let end = if modifier { at + 3 } else { keys.len() }
+            v.row_ix(n, ui.Box { w: .Hug }) { mut v => cap(mut v, "cap", keys[at..end], style, KEY_H, TYPE_CHIP) }
+            at = end
+            while at < keys.len() && keys.byte(at) == ' ' { at += 1 }
+            n += 1
+        }
     }
 }
 
 pub struct Hint { pub keys: str, pub what: str }
 
+/// `status` is on the left and the hints on the right. The hint of Return reads brighter.
 pub fn footer<Msg>(mut v: ui.View<Msg>, c: Colors, hints: [Hint], status: str) {
-    let ink = text_style(mut v, 11.0, ui.FACE_REGULAR, c.dim)
-    rule(mut v, "over footer", c)
-    v.row("footer", ui.Box { h: .Fixed(FOOTER_H - 1.0), gap: 16.0, align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
+    let quiet = text_style(mut v, TYPE_UI, WEIGHT_HINT, c.faint_selected)
+    let strong = text_style(mut v, TYPE_UI, WEIGHT_HINT, c.ink)
+    v.row("footer", ui.Box { h: .Fixed(FOOTER_H), gap: FOOTER_GAP, align: .Center, pad: ui.Insets.xy(SPINE_X, 0.0) }) { mut v =>
+        v.col("left", ui.Box { w: .Fill }) { mut v => if !status.is_empty() { v.text("status", status, quiet) } }
         for i in 0..hints.len() {
-            v.row_ix(i, ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
-                key_cap(mut v, "keys", hints[i].keys, c.dim, c.fill_3)
-                v.text_box("what", hints[i].what, .Hug, .Hug, ink)
+            v.row_ix(i, ui.Box { w: .Hug, gap: HINT_GAP, align: .Center }) { mut v =>
+                v.text_box("what", hints[i].what, .Hug, .Hug, if hints[i].keys == "↵" { strong } else { quiet })
+                caps(mut v, hints[i].keys, c)
             }
         }
-        v.spacer("space", .Fill, .Fixed(1.0))
-        if !status.is_empty() { v.text_box("status", status, .Hug, .Hug, ink) }
     }
 }
 
