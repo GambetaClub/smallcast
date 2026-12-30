@@ -1,0 +1,845 @@
+namespace texttools;
+
+priv struct ColorAnswer {
+    r: u8,
+    g: u8,
+    b: u8,
+    a: u8,
+    hex: str,
+    rgb_str: str,
+    hsl_str: str,
+    oklch_str: str,
+    title: str,
+    subtitle: str,
+    copy_text: str,
+    is_contrast: bool,
+    r2: u8,
+    g2: u8,
+    b2: u8,
+}
+
+priv const COLOR_DEG_PER_RAD: f64 = 57.29577951308232
+
+@derive(Copy)
+priv struct ColorRgba {
+    r: u8,
+    g: u8,
+    b: u8,
+    a: u8,
+}
+
+@derive(Copy)
+priv struct ColorPair {
+    first: ColorRgba,
+    second: ColorRgba,
+}
+
+@derive(Copy, Eq)
+priv enum ColorUnit {
+    None,
+    Pct,
+    Deg,
+    Grad,
+    Rad,
+    Turn,
+}
+
+@derive(Copy)
+priv struct ColorNum {
+    value: f64,
+    mant: u64,
+    scale: u64,
+    neg: bool,
+    unit: ColorUnit,
+    end: u64,
+}
+
+@derive(Copy)
+priv struct ColorArg {
+    value: f64,
+    mant: u64,
+    scale: u64,
+    neg: bool,
+    unit: ColorUnit,
+}
+
+priv struct ColorArgs {
+    items: Vec<ColorArg>,
+    has_alpha: bool,
+}
+
+priv fn color_parse_hex(text: str) -> Option<ColorRgba> {
+    let n = text.len()
+    if (n != 4 && n != 5 && n != 7 && n != 9) || text.byte(0) != '#' { return .None }
+    let nibbles: Vec<u8> = []
+    for i: u64 in 1..n {
+        nibbles.push(std.enc.hex_nibble(text.byte(i)) ?? return .None)
+    }
+    let short = n < 7
+    let count = if short { n - 1 } else { (n - 1) / 2 }
+    let chans: Vec<u8> = [if short { nibbles[k] * 17 } else { nibbles[2 * k] * 16 + nibbles[2 * k + 1] } for k: u64 in 0..count]
+    let a = if count == 4 { chans[3] } else { 255 }
+    .Some(ColorRgba { r: chans[0], g: chans[1], b: chans[2], a })
+}
+
+priv fn color_parse_num(s: str, at: u64) -> Option<ColorNum> {
+    let i = at
+    let neg = false
+    if i < s.len() && (s.byte(i) == '-' || s.byte(i) == '+') {
+        neg = s.byte(i) == '-'
+        i = i + 1
+    }
+    let whole: f64 = 0.0
+    let mant: u64 = 0
+    let digits: u64 = 0
+    while i < s.len() && std.text.is_ascii_digit(s.byte(i)) {
+        let d = (s.byte(i) - '0').to_u64()
+        whole = whole * 10.0 + d.to_f64()
+        if digits < 12 { mant = mant * 10 + d }
+        digits = digits + 1
+        i = i + 1
+    }
+    let frac_ok = true
+    let dec_scale: u64 = 0
+    if i < s.len() && s.byte(i) == '.' {
+        i = i + 1
+        let scale: f64 = 1.0
+        let frac_digits: u64 = 0
+        while i < s.len() && std.text.is_ascii_digit(s.byte(i)) {
+            let d = (s.byte(i) - '0').to_u64()
+            scale = scale / 10.0
+            whole = whole + d.to_f64() * scale
+            if digits + frac_digits < 12 { mant = mant * 10 + d }
+            frac_digits = frac_digits + 1
+            i = i + 1
+        }
+        frac_ok = frac_digits > 0
+        dec_scale = frac_digits
+        digits = digits + frac_digits
+    }
+    if !frac_ok || digits == 0 || digits > 12 { return .None }
+    while dec_scale > 0 && mant % 10 == 0 {
+        mant = mant / 10
+        dec_scale = dec_scale - 1
+    }
+    let unit = if i < s.len() && s.byte(i) == '%' {
+        i = i + 1
+        ColorUnit.Pct
+    } else if i < s.len() && std.text.is_ascii_alpha(s.byte(i)) {
+        let u_start = i
+        while i < s.len() && std.text.is_ascii_alpha(s.byte(i)) { i = i + 1 }
+        match s[u_start..i] {
+            "deg" => ColorUnit.Deg,
+            "grad" => ColorUnit.Grad,
+            "rad" => ColorUnit.Rad,
+            "turn" => ColorUnit.Turn,
+            _ => return .None,
+        }
+    } else {
+        ColorUnit.None
+    }
+    let value = if neg { -whole } else { whole }
+    Option<ColorNum>.Some(ColorNum { value, mant, scale: dec_scale, neg, unit, end: i })
+}
+
+priv fn color_parse_args(inner: str) -> Option<ColorArgs> {
+    let items: Vec<ColorArg> = []
+    let i = skip_blank(inner, 0)
+    let ok = true
+    let done = false
+    let commas: u64 = 0
+    let spaces: u64 = 0
+    let slash_at: u64 = 0
+    while ok && !done {
+        let num = match color_parse_num(inner, i) {
+            .Some(n) => n,
+            .None => { ok = false; break () },
+        }
+        items.push(ColorArg { value: num.value, mant: num.mant, scale: num.scale, neg: num.neg, unit: num.unit })
+        let next = skip_blank(inner, num.end)
+        if next >= inner.len() {
+            done = true
+        } else if inner.byte(next) == ',' {
+            commas = commas + 1
+            i = skip_blank(inner, next + 1)
+        } else if inner.byte(next) == '/' {
+            if slash_at > 0 { ok = false } else { slash_at = items.len() }
+            i = skip_blank(inner, next + 1)
+        } else if next > num.end {
+            spaces = spaces + 1
+            i = next
+        } else {
+            ok = false
+        }
+        if items.len() > 4 { ok = false }
+    }
+    let n = items.len()
+    if !ok || n < 3 { return .None }
+    let shape_ok = if commas > 0 {
+        spaces == 0 && slash_at == 0 && commas == n - 1
+    } else if n == 4 {
+        slash_at == 3
+    } else {
+        slash_at == 0
+    }
+    if !shape_ok { return .None }
+    Option<ColorArgs>.Some(ColorArgs { items, has_alpha: n == 4 })
+}
+
+priv fn color_is_num_or_pct(u: ColorUnit) -> bool {
+    u == ColorUnit.None || u == ColorUnit.Pct
+}
+
+priv fn color_hue_deg(arg: ColorArg) -> Option<f64> {
+    match arg.unit {
+        ColorUnit.None | ColorUnit.Deg => .Some(arg.value),
+        ColorUnit.Grad => .Some(arg.value * 0.9),
+        ColorUnit.Rad => .Some(arg.value * COLOR_DEG_PER_RAD),
+        ColorUnit.Turn => .Some(arg.value * 360.0),
+        ColorUnit.Pct => .None,
+    }
+}
+
+priv fn color_alpha_arg(arg: ColorArg) -> Option<u8> {
+    if !color_is_num_or_pct(arg.unit) { return .None }
+    let v = if arg.unit is ColorUnit.Pct { arg.value / 100.0 } else { arg.value }
+    if v < 0.0 || v > 1.0 { return .None }
+    Option<u8>.Some(color_round_u8(v * 255.0))
+}
+
+priv fn color_args_alpha(args: ColorArgs) -> Option<u8> {
+    if args.has_alpha { color_alpha_arg(args.items[3]) } else { Option<u8>.Some(255) }
+}
+
+priv fn color_channel_arg(arg: ColorArg) -> Option<u8> {
+    if !color_is_num_or_pct(arg.unit) { return .None }
+    let is_pct = arg.unit is ColorUnit.Pct
+    let max = if is_pct { 100.0 } else { 255.0 }
+    if arg.value < 0.0 || arg.value > max { return .None }
+    let v = if is_pct { arg.value * 255.0 / 100.0 } else { arg.value }
+    Option<u8>.Some(color_round_u8(v))
+}
+
+priv fn color_parse_rgb(inner: str) -> Option<ColorRgba> {
+    let args = color_parse_args(inner) ?? return .None
+    let r = color_channel_arg(args.items[0]) ?? return .None
+    let g = color_channel_arg(args.items[1]) ?? return .None
+    let b = color_channel_arg(args.items[2]) ?? return .None
+    let a = color_args_alpha(args) ?? return .None
+    Option<ColorRgba>.Some(ColorRgba { r, g, b, a })
+}
+
+priv fn color_unit_pct(arg: ColorArg) -> Option<f64> {
+    if !color_is_num_or_pct(arg.unit) { return .None }
+    if arg.value < 0.0 || arg.value > 100.0 { return .None }
+    Option<f64>.Some(arg.value)
+}
+
+priv fn color_parse_hsl(inner: str) -> Option<ColorRgba> {
+    let args = color_parse_args(inner) ?? return .None
+    let hue = args.items[0]
+    let hue_deg = color_hue_deg(hue) ?? return .None
+    let s_arg = args.items[1]
+    let l_arg = args.items[2]
+    let s = color_unit_pct(s_arg) ?? return .None
+    let l = color_unit_pct(l_arg) ?? return .None
+    let a = color_args_alpha(args) ?? return .None
+    if hue.unit is ColorUnit.None || hue.unit is ColorUnit.Deg {
+        if color_from_hsl_exact(hue, s_arg, l_arg, a) is .Some(c) { return .Some(c) }
+    }
+    Option<ColorRgba>.Some(color_from_hsl(color_wrap_hue(hue_deg), s, l, a))
+}
+
+priv fn color_parse_oklch(inner: str) -> Option<ColorRgba> {
+    let args = color_parse_args(inner) ?? return .None
+    let la = args.items[0]
+    let ca = args.items[1]
+    let ha = args.items[2]
+    if !color_is_num_or_pct(la.unit) || !color_is_num_or_pct(ca.unit) { return .None }
+    let h = color_hue_deg(ha) ?? return .None
+    let l = if la.unit is ColorUnit.Pct { la.value / 100.0 } else { la.value }
+    let c = if ca.unit is ColorUnit.Pct { ca.value * 0.004 } else { ca.value }
+    if !(l >= 0.0 && l <= 1.0 && c >= 0.0 && c <= 1.0) { return .None }
+    let a = color_args_alpha(args) ?? return .None
+    Option<ColorRgba>.Some(color_from_oklch(l, c, color_wrap_hue(h), a))
+}
+
+priv fn color_call_body(text: str, name: str) -> Option<str> {
+    let open = name.len() + 1
+    if text.len() <= open || !text.starts_with(name) || text.byte(name.len()) != '(' {
+        return .None
+    }
+    if text.byte(text.len() - 1) != ')' { return .None }
+    Option<str>.Some(text[open..text.len() - 1].clone())
+}
+
+priv fn color_call_body_either(text: str, first: str, second: str) -> Option<str> {
+    match color_call_body(text, first) {
+        .Some(body) => Option<str>.Some(body),
+        .None => color_call_body(text, second),
+    }
+}
+
+priv fn color_opaque(r: u8, g: u8, b: u8) -> Option<ColorRgba> {
+    Option<ColorRgba>.Some(ColorRgba { r, g, b, a: 255 })
+}
+
+priv fn color_parse_named(text: str) -> Option<ColorRgba> {
+    match text {
+        "red" => color_opaque(255, 0, 0),
+        "coral" => color_opaque(255, 127, 80),
+        "tomato" => color_opaque(255, 99, 71),
+        "crimson" => color_opaque(220, 20, 60),
+        "orange" => color_opaque(255, 165, 0),
+        "gold" => color_opaque(255, 215, 0),
+        "yellow" => color_opaque(255, 255, 0),
+        "lime" => color_opaque(0, 255, 0),
+        "green" => color_opaque(0, 128, 0),
+        "teal" => color_opaque(0, 128, 128),
+        "cyan" | "aqua" => color_opaque(0, 255, 255),
+        "skyblue" => color_opaque(135, 206, 235),
+        "dodgerblue" => color_opaque(30, 144, 255),
+        "blue" => color_opaque(0, 0, 255),
+        "indigo" => color_opaque(75, 0, 130),
+        "rebeccapurple" => color_opaque(102, 51, 153),
+        "purple" => color_opaque(128, 0, 128),
+        "violet" => color_opaque(238, 130, 238),
+        "magenta" | "fuchsia" => color_opaque(255, 0, 255),
+        "pink" => color_opaque(255, 192, 203),
+        "hotpink" => color_opaque(255, 105, 180),
+        "salmon" => color_opaque(250, 128, 114),
+        "brown" => color_opaque(165, 42, 42),
+        "tan" => color_opaque(210, 180, 140),
+        "beige" => color_opaque(245, 245, 220),
+        "ivory" => color_opaque(255, 255, 240),
+        "white" => color_opaque(255, 255, 255),
+        "silver" => color_opaque(192, 192, 192),
+        "gray" | "grey" => color_opaque(128, 128, 128),
+        "slategray" | "slategrey" => color_opaque(112, 128, 144),
+        "darkgray" | "darkgrey" => color_opaque(169, 169, 169),
+        "charcoal" => color_opaque(54, 69, 79),
+        "black" => color_opaque(0, 0, 0),
+        "navy" => color_opaque(0, 0, 128),
+        "olive" => color_opaque(128, 128, 0),
+        "maroon" => color_opaque(128, 0, 0),
+        "turquoise" => color_opaque(64, 224, 208),
+        "lavender" => color_opaque(230, 230, 250),
+        _ => Option<ColorRgba>.None,
+    }
+}
+
+priv fn color_parse(text: str) -> Option<ColorRgba> {
+    if text.len() == 0 { return .None }
+    if text.byte(0) == '#' { return color_parse_hex(text) }
+    let rgb = color_call_body_either(text, "rgb", "rgba")
+    if rgb is .Some(body) { return color_parse_rgb(body) }
+    let hsl = color_call_body_either(text, "hsl", "hsla")
+    if hsl is .Some(body) { return color_parse_hsl(body) }
+    let oklch = color_call_body(text, "oklch")
+    if oklch is .Some(body) { return color_parse_oklch(body) }
+    color_parse_named(text)
+}
+
+priv fn color_top_space(text: str) -> Option<u64> {
+    let depth: u64 = 0
+    for i: u64 in 0..text.len() {
+        let c = text.byte(i)
+        if c == '(' {
+            depth = depth + 1
+        } else if c == ')' {
+            if depth > 0 { depth = depth - 1 }
+        } else if c == ' ' && depth == 0 {
+            break Option<u64>.Some(i)
+        }
+    } else {
+        Option<u64>.None
+    }
+}
+
+priv fn color_parse_pair(text: str) -> Option<ColorPair> {
+    let at = color_top_space(text) ?? return .None
+    let left = std.text.trim(text[0..at])
+    let rest = std.text.trim(text[at..text.len()])
+    let right = if rest.starts_with("on ") || rest.starts_with("vs ") {
+        std.text.trim(rest[3..rest.len()])
+    } else {
+        rest
+    }
+    let first = color_parse(left) ?? return .None
+    let second = color_parse(right) ?? return .None
+    Option<ColorPair>.Some(ColorPair { first, second })
+}
+
+@derive(Copy)
+priv struct ColorLab {
+    l: f64,
+    a: f64,
+    b: f64,
+}
+
+priv const COLOR_PI: f64 = 3.141592653589793
+priv const COLOR_SQRT3: f64 = 1.7320508075688772
+priv const COLOR_TAN_PI_12: f64 = 0.2679491924311227
+priv const COLOR_CBRT_MAGIC: u64 = 0x2a9f_7893_782d_a1ce
+
+priv fn color_round_u8(x: f64) -> u8 {
+    (std.num.clamp(x, 0.0, 255.0) + 0.5).to_i64().to_u8()
+}
+
+priv fn cbrt_f64(x: f64) -> f64 {
+    if x == 0.0 || x != x { return x }
+    let neg: bool = x < 0.0
+    let a: f64 = x.abs()
+    let y: f64 = std.f64.from_bits(a.to_bits() / 3 + COLOR_CBRT_MAGIC)
+    y = (2.0 * y + a / (y * y)) / 3.0
+    let steps: u64 = 0
+    let done: bool = false
+    while !done && steps < 200 {
+        let next: f64 = (2.0 * y + a / (y * y)) / 3.0
+        if next >= y { done = true } else { y = next }
+        steps = steps + 1
+    }
+    if neg { -y } else { y }
+}
+
+priv fn color_fifth_root(x: f64) -> f64 {
+    if x <= 0.0 { return 0.0 }
+    let y: f64 = if x > 1.0 { x } else { 1.0 }
+    let steps: u64 = 0
+    let done: bool = false
+    while !done && steps < 400 {
+        let y2: f64 = y * y
+        let next: f64 = (4.0 * y + x / (y2 * y2)) / 5.0
+        if next >= y { done = true } else { y = next }
+        steps = steps + 1
+    }
+    y
+}
+
+priv fn color_pow_2_4(x: f64) -> f64 {
+    let f: f64 = color_fifth_root(x)
+    x * x * f * f
+}
+
+priv fn color_pow_5_12(x: f64) -> f64 {
+    let t: f64 = cbrt_f64(x).sqrt().sqrt()
+    let t2: f64 = t * t
+    t2 * t2 * t
+}
+
+priv fn color_atan(x: f64) -> f64 {
+    let neg: bool = x < 0.0
+    let t: f64 = x.abs()
+    let invert: bool = t > 1.0
+    if invert { t = 1.0 / t }
+    let shift: bool = t > COLOR_TAN_PI_12
+    if shift { t = (t * COLOR_SQRT3 - 1.0) / (COLOR_SQRT3 + t) }
+    let t2: f64 = t * t
+    let power: f64 = t
+    let sum: f64 = 0.0
+    let n: u64 = 0
+    while n < 30 {
+        let term: f64 = power / (2 * n + 1).to_f64()
+        if n % 2 == 0 { sum = sum + term } else { sum = sum - term }
+        power = power * t2
+        n = n + 1
+    }
+    if shift { sum = sum + COLOR_PI / 6.0 }
+    if invert { sum = COLOR_PI / 2.0 - sum }
+    if neg { -sum } else { sum }
+}
+
+priv fn atan2_f64(y: f64, x: f64) -> f64 {
+    if x > 0.0 { return color_atan(y / x) }
+    if x < 0.0 {
+        if y >= 0.0 { return color_atan(y / x) + COLOR_PI }
+        return color_atan(y / x) - COLOR_PI
+    }
+    if y > 0.0 { COLOR_PI / 2.0 } else if y < 0.0 { -COLOR_PI / 2.0 } else { 0.0 }
+}
+
+priv fn color_srgb_to_linear(c: f64) -> f64 {
+    if c <= 0.04045 { c / 12.92 } else { color_pow_2_4((c + 0.055) / 1.055) }
+}
+
+priv fn color_linear_to_srgb(c: f64) -> f64 {
+    let v = std.num.clamp(c, 0.0, 1.0)
+    if v <= 0.0031308 { 12.92 * v } else { 1.055 * color_pow_5_12(v) - 0.055 }
+}
+
+priv fn color_channel_linear(c: u8) -> f64 {
+    color_srgb_to_linear(c.to_f64() / 255.0)
+}
+
+priv fn color_linear_u8(c: f64) -> u8 {
+    color_round_u8(color_linear_to_srgb(c) * 255.0)
+}
+
+priv fn color_oklab(r: u8, g: u8, b: u8) -> ColorLab {
+    let lr: f64 = color_channel_linear(r)
+    let lg: f64 = color_channel_linear(g)
+    let lb: f64 = color_channel_linear(b)
+    let l: f64 = 0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb
+    let m: f64 = 0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb
+    let s: f64 = 0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb
+    let l_: f64 = cbrt_f64(l)
+    let m_: f64 = cbrt_f64(m)
+    let s_: f64 = cbrt_f64(s)
+    ColorLab {
+        l: 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_,
+        a: 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_,
+        b: 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_,
+    }
+}
+
+priv fn color_oklch_linear(l: f64, c: f64, cos_h: f64, sin_h: f64) -> (f64, f64, f64) {
+    let lab_a: f64 = c * cos_h
+    let lab_b: f64 = c * sin_h
+    let l_: f64 = l + 0.3963377774 * lab_a + 0.2158037573 * lab_b
+    let m_: f64 = l - 0.1055613458 * lab_a - 0.0638541728 * lab_b
+    let s_: f64 = l - 0.0894841775 * lab_a - 1.2914855480 * lab_b
+    let lc: f64 = l_ * l_ * l_
+    let mc: f64 = m_ * m_ * m_
+    let sc: f64 = s_ * s_ * s_
+    let lr: f64 = 4.0767416621 * lc - 3.3077115913 * mc + 0.2309699292 * sc
+    let lg: f64 = -1.2684380046 * lc + 2.6097574011 * mc - 0.3413193965 * sc
+    let lb: f64 = -0.0041960863 * lc - 0.7034186147 * mc + 1.7076147010 * sc
+    (lr, lg, lb)
+}
+
+priv fn color_in_srgb_gamut(lr: f64, lg: f64, lb: f64) -> bool {
+    lr >= -0.0005 && lr <= 1.0005 && lg >= -0.0005 && lg <= 1.0005 && lb >= -0.0005 && lb <= 1.0005
+}
+
+priv fn color_from_oklch(l: f64, c: f64, h: f64, a: u8) -> ColorRgba {
+    if l <= 0.0 { return ColorRgba { r: 0, g: 0, b: 0, a } }
+    if l >= 1.0 { return ColorRgba { r: 255, g: 255, b: 255, a } }
+    let rad: f64 = h * COLOR_PI / 180.0
+    let cos_h: f64 = std.f64.cos(rad)
+    let sin_h: f64 = std.f64.sin(rad)
+    let (lr, lg, lb) = color_oklch_linear(l, c, cos_h, sin_h)
+    if !color_in_srgb_gamut(lr, lg, lb) && l > 0.0 && l < 1.0 && c > 0.0 {
+        let lo: f64 = 0.0
+        let hi: f64 = c
+        for _: u64 in 0..14 {
+            let mid: f64 = (lo + hi) * 0.5
+            let (mr, mg, mb) = color_oklch_linear(l, mid, cos_h, sin_h)
+            if color_in_srgb_gamut(mr, mg, mb) { lo = mid } else { hi = mid }
+        }
+        let (cr, cg, cb) = color_oklch_linear(l, lo, cos_h, sin_h)
+        lr = cr; lg = cg; lb = cb
+    }
+    ColorRgba { r: color_linear_u8(lr), g: color_linear_u8(lg), b: color_linear_u8(lb), a }
+}
+
+priv fn color_pow10_u64(exp: u64) -> u64 {
+    let p: u64 = 1
+    for _ in 0..exp { p = p * 10 }
+    p
+}
+
+priv fn color_from_hsl_exact(hue: ColorArg, s: ColorArg, l: ColorArg, a: u8) -> Option<ColorRgba> {
+    if hue.scale + s.scale + l.scale > 12 { return .None }
+    let ph = color_pow10_u64(hue.scale)
+    let ps = color_pow10_u64(s.scale)
+    let pl = color_pow10_u64(l.scale)
+    if s.mant > 100 * ps || l.mant > 100 * pl { return .None }
+    let period = 360 * ph
+    let rem = hue.mant % period
+    let hw = if hue.neg && rem > 0 { period - rem } else { rem }
+    let s60 = 60 * ph
+    let s120 = 120 * ph
+    let sector = hw / s60
+    let hm = hw % s120
+    let t = if hm <= s60 { hm } else { s120 - hm }
+    let min_l = if l.mant * 2 <= 100 * pl { l.mant } else { 100 * pl - l.mant }
+    let half_c = min_l * s.mant * s60
+    let c = 2 * half_c
+    let x = 2 * min_l * s.mant * t
+    let (r1, g1, b1): (u64, u64, u64) = match sector {
+        0 => (c, x, 0)
+        1 => (x, c, 0)
+        2 => (0, c, x)
+        3 => (0, x, c)
+        4 => (x, 0, c)
+        _ => (c, 0, x)
+    }
+    let m = l.mant * 6000 * ph * ps - half_c
+    let p = ph * ps * pl
+    let den = 40_000 * p
+    let half = 20_000 * p
+    .Some(ColorRgba {
+        r: (((r1 + m) * 17 + half) / den).to_u8(),
+        g: (((g1 + m) * 17 + half) / den).to_u8(),
+        b: (((b1 + m) * 17 + half) / den).to_u8(),
+        a,
+    })
+}
+
+priv fn color_from_hsl(h: f64, s: f64, l: f64, a: u8) -> ColorRgba {
+    let min_l: f64 = if l <= 50.0 { l } else { 100.0 - l }
+    let hm: f64 = h % 120.0
+    let t: f64 = if hm <= 60.0 { hm } else { 120.0 - hm }
+    let c: f64 = 2.0 * min_l * s * 60.0
+    let x: f64 = 2.0 * min_l * s * t
+    let sector: i64 = (h / 60.0).to_i64()
+    let r1: f64 = 0.0
+    let g1: f64 = 0.0
+    let b1: f64 = 0.0
+    if sector == 0 {
+        r1 = c
+        g1 = x
+    } else if sector == 1 {
+        r1 = x
+        g1 = c
+    } else if sector == 2 {
+        g1 = c
+        b1 = x
+    } else if sector == 3 {
+        g1 = x
+        b1 = c
+    } else if sector == 4 {
+        r1 = x
+        b1 = c
+    } else {
+        r1 = c
+        b1 = x
+    }
+    let m: f64 = l * 6000.0 - c * 0.5
+    ColorRgba {
+        r: color_round_u8((r1 + m) * 255.0 / 600_000.0),
+        g: color_round_u8((g1 + m) * 255.0 / 600_000.0),
+        b: color_round_u8((b1 + m) * 255.0 / 600_000.0),
+        a,
+    }
+}
+
+priv fn color_wrap_hue(h: f64) -> f64 {
+    let w: f64 = h % 360.0
+    if w < 0.0 { w = w + 360.0 }
+    if w >= 360.0 { 0.0 } else { w }
+}
+
+priv fn color_push_hex_bytes(mut buf: std.bytes.Bytes, v: u8) {
+    buf.push_hex(v.to_u64(), 2, std.enc.Case.Upper)
+}
+
+priv fn color_alpha_text(a: u8) -> str {
+    let s2 = trimmed_number(a.to_f64() / 255.0, 2)
+    if color_parse_num(s2, 0) is .Some(n) && color_round_u8(n.value * 255.0) == a {
+        return s2
+    }
+    trimmed_number(a.to_f64() / 255.0, 3)
+}
+
+priv fn color_hex_text(r: u8, g: u8, b: u8, a: u8) -> str {
+    let buf = std.bytes.Bytes.with_capacity(9)
+    buf.push_byte('#')
+    color_push_hex_bytes(mut buf, r)
+    color_push_hex_bytes(mut buf, g)
+    color_push_hex_bytes(mut buf, b)
+    if a < 255 { color_push_hex_bytes(mut buf, a) }
+    into_str(buf)
+}
+
+priv fn color_rgb_text(r: u8, g: u8, b: u8, a: u8) -> str {
+    let out: str = if a < 255 { "rgba(" } else { "rgb(" }
+    std.text.push_u64(mut out, r.to_u64())
+    out.push(", ")
+    std.text.push_u64(mut out, g.to_u64())
+    out.push(", ")
+    std.text.push_u64(mut out, b.to_u64())
+    if a < 255 {
+        out.push(", ")
+        out.push(color_alpha_text(a))
+    }
+    out.push(")")
+    out
+}
+
+priv fn color_hsl_text(r: u8, g: u8, b: u8, a: u8) -> str {
+    let rf: f64 = r.to_f64() / 255.0
+    let gf: f64 = g.to_f64() / 255.0
+    let bf: f64 = b.to_f64() / 255.0
+    let hi: f64 = if rf > gf { rf } else { gf }
+    hi = if bf > hi { bf } else { hi }
+    let lo: f64 = if rf < gf { rf } else { gf }
+    lo = if bf < lo { bf } else { lo }
+    let d: f64 = hi - lo
+    let l: f64 = (hi + lo) / 2.0
+    let s: f64 = if d == 0.0 { 0.0 } else { d / (1.0 - (2.0 * l - 1.0).abs()) }
+    let h: f64 = 0.0
+    if d > 0.0 {
+        if hi == rf {
+            h = 60.0 * (((gf - bf) / d) % 6.0)
+        } else if hi == gf {
+            h = 60.0 * ((bf - rf) / d + 2.0)
+        } else {
+            h = 60.0 * ((rf - gf) / d + 4.0)
+        }
+    }
+    if h < 0.0 { h = h + 360.0 }
+    let hr: i64 = (h + 0.5).to_i64()
+    if hr >= 360 { hr = 0 }
+    let out: str = if a < 255 { "hsla(" } else { "hsl(" }
+    std.text.push_i64(mut out, hr)
+    out.push(", ")
+    std.text.push_i64(mut out, (s * 100.0 + 0.5).to_i64())
+    out.push("%, ")
+    std.text.push_i64(mut out, (l * 100.0 + 0.5).to_i64())
+    out.push("%")
+    if a < 255 {
+        out.push(", ")
+        out.push(color_alpha_text(a))
+    }
+    out.push(")")
+    out
+}
+
+priv fn color_oklch_text(r: u8, g: u8, b: u8, a: u8) -> str {
+    let lab: ColorLab = color_oklab(r, g, b)
+    let c: f64 = (lab.a * lab.a + lab.b * lab.b).sqrt()
+    let achromatic: bool = c < 0.00005
+    let h: f64 = if achromatic { 0.0 } else { atan2_f64(lab.b, lab.a) * 180.0 / COLOR_PI }
+    if h < 0.0 { h = h + 360.0 }
+    let out: str = "oklch("
+    out.push(trimmed_number(lab.l * 100.0, 2))
+    out.push("% ")
+    out.push(if achromatic { "0" } else { trimmed_number(c, 4) })
+    out.push(" ")
+    let hue: str = trimmed_number(h, 2)
+    out.push(if hue == "360" { "0" } else { hue })
+    if a < 255 {
+        out.push(" / ")
+        out.push(color_alpha_text(a))
+    }
+    out.push(")")
+    out
+}
+
+priv fn color_from_rgba(r: u8, g: u8, b: u8, a: u8) -> ColorAnswer {
+    let hex: str = color_hex_text(r, g, b, a)
+    let rgb_str: str = color_rgb_text(r, g, b, a)
+    let hsl_str: str = color_hsl_text(r, g, b, a)
+    let oklch_str: str = color_oklch_text(r, g, b, a)
+    let subtitle: str = "${rgb_str}  ·  ${hsl_str}  ·  ${oklch_str}"
+    let title: str = hex.clone()
+    let copy_text: str = hex.clone()
+    ColorAnswer {
+        r,
+        g,
+        b,
+        a,
+        hex,
+        rgb_str,
+        hsl_str,
+        oklch_str,
+        title,
+        subtitle,
+        copy_text,
+        is_contrast: false,
+        r2: r,
+        g2: g,
+        b2: b,
+    }
+}
+
+priv fn color_luminance(c: ColorRgba) -> f64 {
+    0.2126 * color_channel_linear(c.r) + 0.7152 * color_channel_linear(c.g) + 0.0722 * color_channel_linear(c.b)
+}
+
+priv fn color_composite_over(fg: ColorRgba, bg: ColorRgba) -> ColorRgba {
+    if fg.a == 255 { return fg }
+    let a: f64 = fg.a.to_f64() / 255.0
+    let inv: f64 = 1.0 - a
+    ColorRgba {
+        r: color_round_u8(fg.r.to_f64() * a + bg.r.to_f64() * inv),
+        g: color_round_u8(fg.g.to_f64() * a + bg.g.to_f64() * inv),
+        b: color_round_u8(fg.b.to_f64() * a + bg.b.to_f64() * inv),
+        a: 255,
+    }
+}
+
+priv fn color_contrast_ratio(fg: ColorRgba, bg: ColorRgba) -> f64 {
+    let bg_solid: ColorRgba = if bg.a < 255 {
+        color_composite_over(bg, ColorRgba { r: 255, g: 255, b: 255, a: 255 })
+    } else {
+        bg
+    }
+    let fg_comp: ColorRgba = color_composite_over(fg, bg_solid)
+    let l1: f64 = color_luminance(fg_comp)
+    let l2: f64 = color_luminance(bg_solid)
+    let hi: f64 = if l1 > l2 { l1 } else { l2 }
+    let lo: f64 = if l1 > l2 { l2 } else { l1 }
+    (hi + 0.05) / (lo + 0.05)
+}
+
+priv fn color_contrast(fg: ColorRgba, bg: ColorRgba) -> ColorAnswer {
+    let one_hex: str = color_hex_text(fg.r, fg.g, fg.b, fg.a)
+    let two_hex: str = color_hex_text(bg.r, bg.g, bg.b, bg.a)
+    let bg_solid: ColorRgba = if bg.a < 255 {
+        color_composite_over(bg, ColorRgba { r: 255, g: 255, b: 255, a: 255 })
+    } else {
+        bg
+    }
+    let fg_comp: ColorRgba = color_composite_over(fg, bg_solid)
+    let ratio: f64 = color_contrast_ratio(fg, bg)
+    let shown: f64 = (ratio * 100.0).to_i64().to_f64() / 100.0
+    let ratio_text: str = trimmed_number(shown, 2)
+    let grade: str = if ratio >= 7.0 { "AAA" } else if ratio >= 4.5 { "AA" } else if ratio >= 3.0 { "AA Large" } else { "Fail" }
+    let title: str = "${ratio_text}:1  ·  ${grade}"
+    let subtitle: str = "${one_hex} on ${two_hex}"
+    let copy_text: str = "${ratio_text}:1 (${grade})"
+    ColorAnswer {
+        r: fg_comp.r,
+        g: fg_comp.g,
+        b: fg_comp.b,
+        a: 255,
+        hex: one_hex,
+        rgb_str: color_rgb_text(fg.r, fg.g, fg.b, fg.a),
+        hsl_str: color_hsl_text(fg.r, fg.g, fg.b, fg.a),
+        oklch_str: color_oklch_text(fg.r, fg.g, fg.b, fg.a),
+        title,
+        subtitle,
+        copy_text,
+        is_contrast: true,
+        r2: bg_solid.r,
+        g2: bg_solid.g,
+        b2: bg_solid.b,
+    }
+}
+
+priv fn skip_blank(s: str, from: u64) -> u64 {
+    std.text.skip_bytes(s, from, std.text.is_ascii_space)
+}
+
+priv const COLOR_NAMES: [str; 43] = ["red", "coral", "tomato", "crimson", "orange", "gold", "yellow", "lime", "green", "teal", "cyan", "aqua", "skyblue", "dodgerblue", "blue", "indigo", "rebeccapurple", "purple", "violet", "magenta", "fuchsia", "pink", "hotpink", "salmon", "brown", "tan", "beige", "ivory", "white", "silver", "gray", "grey", "slategray", "slategrey", "darkgray", "darkgrey", "charcoal", "black", "navy", "olive", "maroon", "turquoise", "lavender"]
+
+priv fn color_word(s: str) -> bool {
+    let end: u64 = 0
+    while end < s.len() && std.text.is_ascii_alpha(s.byte(end)) { end += 1 }
+    if end < 3 || end > 13 { return false }
+    let word: view str = s[0..end]
+    if end < s.len() && s.byte(end) == '(' {
+        return equals_fold(word, "rgb") || equals_fold(word, "rgba") || equals_fold(word, "hsl") || equals_fold(word, "hsla") || equals_fold(word, "oklch")
+    }
+    if end < s.len() && !std.text.is_ascii_space(s.byte(end)) { return false }
+    for i: u64 in 0..COLOR_NAMES.len() {
+        if equals_fold(word, COLOR_NAMES[i]) { return true }
+    }
+    false
+}
+
+priv fn color_answer(s: str) -> Option<ColorAnswer> {
+    if s.len() < 3 { return .None }
+    let first = s.byte(0)
+    if first != '#' {
+        if !std.text.is_ascii_alpha(first) { return .None }
+        if !color_word(s) && is_ascii_only(s) { return .None }
+    }
+    let text = std.text.lower(s)
+    if text.len() < 3 || text.len() > 160 { return .None }
+    if color_parse(text) is .Some(c) { return .Some(color_from_rgba(c.r, c.g, c.b, c.a)) }
+    if color_parse_pair(text) is .Some(pair) { return .Some(color_contrast(pair.first, pair.second)) }
+    .None
+}

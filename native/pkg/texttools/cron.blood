@@ -1,0 +1,138 @@
+namespace texttools;
+
+@derive(Copy)
+priv struct Span { from: u64, to: u64 }
+
+priv fn cron_spans(s: str) -> Option<[Span; 5]> {
+    let none = Span { from: 0, to: 0 }
+    let spans: [Span; 5] = [none, none, none, none, none]
+    let i: u64 = 0
+    let n: u64 = 0
+    while i < s.len() {
+        if std.text.is_ascii_space(s.byte(i)) {
+            i += 1
+            continue
+        }
+        if n == 5 { return .None }
+        let from = i
+        while i < s.len() && !std.text.is_ascii_space(s.byte(i)) {
+            let b = s.byte(i)
+            if !std.text.is_ascii_digit(b) && b != '*' && b != ',' && b != '-' && b != '/' { return .None }
+            i += 1
+        }
+        spans[n] = Span { from, to: i }
+        n += 1
+    }
+    if n != 5 { return .None }
+    .Some(spans)
+}
+
+priv fn cron_field_ok(f: str, lo: u64, hi: u64) -> bool {
+    if f == "*" { return f.len() > 0 }
+    if f.starts_with("*/") {
+        return match digits_u64(f, 2, f.len()) {
+            .Some(step) => step >= 1 && step <= hi
+            .None => false
+        }
+    }
+    let start: u64 = 0
+    loop {
+        let end = index_of(f, ',', start)
+        if end == start { return false }
+        let dash = index_of(f, '-', start)
+        if dash < end {
+            let a = digits_u64(f, start, dash) ?? return false
+            let b = digits_u64(f, dash + 1, end) ?? return false
+            if a < lo || a > hi || b < lo || b > hi || a > b { return false }
+        } else {
+            let v = digits_u64(f, start, end) ?? return false
+            if v < lo || v > hi { return false }
+        }
+        if end == f.len() { return true }
+        start = end + 1
+    }
+}
+
+priv fn weekday_title(d: u64) -> str {
+    match d {
+        0 | 7 => "Sunday", 1 => "Monday", 2 => "Tuesday", 3 => "Wednesday",
+        4 => "Thursday", 5 => "Friday", 6 => "Saturday", _ => "day",
+    }
+}
+
+priv fn padded_field(f: str) -> str {
+    match parse_digits(f) {
+        .Some(v) => pad2(v)
+        .None => f.clone()
+    }
+}
+
+priv fn clock12(h24: u64, min: u64) -> str {
+    let h = h24 % 24
+    let h12 = if h % 12 == 0 { 12u64 } else { h % 12 }
+    let ap = if h < 12 { "AM" } else { "PM" }
+    "$h12:${pad2(min)} $ap"
+}
+
+priv fn cron_clock(hour: str, minute: str) -> str {
+    match (parse_digits(hour), parse_digits(minute)) {
+        (.Some(h), .Some(m)) => clock12(h, m)
+        _ => "${padded_field(hour)}:${padded_field(minute)}"
+    }
+}
+
+priv struct Cron { minute: str, hour: str, dom: str, month: str, dow: str }
+
+priv fn cron_parse(s: str) -> Option<Cron> {
+    if s.len() < 9 { return .None }
+    let first = s.byte(0)
+    if first != '*' && !std.text.is_ascii_digit(first) { return .None }
+    let at = cron_spans(s) ?? return .None
+    let minute: view str = s[at[0].from..at[0].to]
+    let hour: view str = s[at[1].from..at[1].to]
+    let dom: view str = s[at[2].from..at[2].to]
+    let month: view str = s[at[3].from..at[3].to]
+    let dow: view str = s[at[4].from..at[4].to]
+    if !cron_field_ok(minute, 0, 59) || !cron_field_ok(hour, 0, 23) || !cron_field_ok(dom, 1, 31)
+        || !cron_field_ok(month, 1, 12) || !cron_field_ok(dow, 0, 7) {
+        return .None
+    }
+    if !(minute.starts_with("*") || hour.starts_with("*") || dom.starts_with("*") || month.starts_with("*") || dow.starts_with("*")) {
+        return .None
+    }
+    .Some(Cron { minute: minute.to_owned(), hour: hour.to_owned(), dom: dom.to_owned(), month: month.to_owned(), dow: dow.to_owned() })
+}
+
+priv fn cron_title(c: Cron) -> str {
+    let any_dom = c.dom == "*"
+    let any_month = c.month == "*"
+    let any_dow = c.dow == "*"
+    let any_day = any_dom && any_month && any_dow
+    if c.minute == "*" && c.hour == "*" && any_day { return "Every minute" }
+    if c.minute.starts_with("*/") && c.hour == "*" && any_day {
+        return if c.minute == "*/1" { "Every minute" } else { "Every ${c.minute[2..c.minute.len()]} minutes" }
+    }
+    if c.minute == "0" && c.hour.starts_with("*/") && any_day {
+        return if c.hour == "*/1" { "Every hour" } else { "Every ${c.hour[2..c.hour.len()]} hours" }
+    }
+    if c.hour == "*" && any_day {
+        return if c.minute == "0" { "Every hour on the hour" } else { "Every hour at :${padded_field(c.minute)}" }
+    }
+    let clock = cron_clock(c.hour, c.minute)
+    if any_day {
+        "Every day at $clock"
+    } else if any_dom && any_month && c.dow == "1-5" {
+        "Every weekday at $clock"
+    } else if any_dom && any_month && (c.dow == "0,6" || c.dow == "6,0") {
+        "Every weekend at $clock"
+    } else if any_dom && any_month {
+        match parse_digits(c.dow) {
+            .Some(d) => "Every ${weekday_title(d)} at $clock"
+            .None => "At $clock on days ${c.dow}"
+        }
+    } else if any_month && any_dow {
+        "Day ${c.dom} of every month at $clock"
+    } else {
+        "At $clock (dom ${c.dom}, mon ${c.month}, dow ${c.dow})"
+    }
+}

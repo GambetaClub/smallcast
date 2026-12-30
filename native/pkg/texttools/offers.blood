@@ -1,0 +1,266 @@
+namespace texttools;
+
+@derive(Copy, Eq)
+pub enum Tier { Contextual, Named, Category, Partial }
+
+@derive(Copy)
+pub struct Offer {
+    pub change: Change
+    pub tier: Tier
+    pub exact: bool
+    pub score: i64
+    pub order: i64
+    pub highlight: u64
+}
+
+pub struct Inline { pub change: Change, pub argument: str }
+
+pub struct Typed { pub change: Change, pub result: str }
+
+priv fn two_words(a: str, b: str) -> Option<Change> {
+    if a == "bold" && b == "script" { .Some(Change.BoldScript) }
+    else if a == "bold" && (b == "italic" || b == "italics") { .Some(Change.BoldItalic) }
+    else if a == "double" && b == "struck" { .Some(Change.DoubleStruck) }
+    else if a == "small" && b == "caps" { .Some(Change.SmallCaps) }
+    else if a == "title" && b == "case" { .Some(Change.TitleCase) }
+    else if a == "camel" && b == "case" { .Some(Change.CamelCase) }
+    else if a == "snake" && b == "case" { .Some(Change.SnakeCase) }
+    else if a == "kebab" && b == "case" { .Some(Change.KebabCase) }
+    else if a == "single" && b == "line" { .Some(Change.SingleLine) }
+    else if a == "pretty" && b == "json" { .Some(Change.PrettyJson) }
+    else if (a == "strip" && (b == "tracking" || b == "url")) || (a == "clean" && b == "url") { .Some(Change.StripTrackingUrl) }
+    else if a == "url" && b == "encode" { .Some(Change.UrlEncode) }
+    else if a == "url" && b == "decode" { .Some(Change.UrlDecode) }
+    else if a == "wrap" && (b == "backtick" || b == "backticks") { .Some(Change.WrapBackticks) }
+    else { .None }
+}
+
+priv fn one_word(w: str) -> Option<Change> {
+    match w {
+        "mono" | "monospace" => .Some(Change.Monospace)
+        "script" | "cursive" => .Some(Change.Script)
+        "bold-script" | "boldscript" | "bscript" => .Some(Change.BoldScript)
+        "bold" => .Some(Change.Bold)
+        "italic" | "italics" => .Some(Change.Italic)
+        "bold-italic" | "bolditalic" | "bitalic" => .Some(Change.BoldItalic)
+        "fraktur" | "gothic" | "blackletter" => .Some(Change.Fraktur)
+        "double-struck" | "doublestruck" | "blackboard" => .Some(Change.DoubleStruck)
+        "smallcaps" | "small-caps" | "scaps" => .Some(Change.SmallCaps)
+        "fullwidth" => .Some(Change.Fullwidth)
+        "strike" | "strikethrough" => .Some(Change.Strikethrough)
+        "upper" | "uppercase" => .Some(Change.Uppercase)
+        "lower" | "lowercase" => .Some(Change.Lowercase)
+        "title" | "titlecase" | "title-case" => .Some(Change.TitleCase)
+        "camel" | "camelcase" | "camel-case" => .Some(Change.CamelCase)
+        "snake" | "snakecase" | "snake_case" | "snake-case" => .Some(Change.SnakeCase)
+        "slug" | "slugify" | "kebab" | "kebab-case" | "kebabcase" => .Some(Change.KebabCase)
+        "singleline" | "single-line" | "oneline" => .Some(Change.SingleLine)
+        "trim" => .Some(Change.TrimClean)
+        "prettyjson" | "pretty-json" | "json" => .Some(Change.PrettyJson)
+        "strip" | "strip-url" | "cleanurl" | "untrack" => .Some(Change.StripTrackingUrl)
+        "backtick" | "backticks" => .Some(Change.WrapBackticks)
+        "urlencode" | "url-encode" => .Some(Change.UrlEncode)
+        "urldecode" | "url-decode" | "unurl" => .Some(Change.UrlDecode)
+        "reverse" | "rev" => .Some(Change.Reverse)
+        _ => .None
+    }
+}
+
+priv fn needs_folding(s: str) -> bool {
+    for i: u64 in 0..s.len() {
+        let b = s.byte(i)
+        if b >= 0x80 || std.text.is_ascii_upper(b) { return true }
+    }
+    false
+}
+
+priv fn folded(s: str) -> str {
+    let out = std.text.Builder.with_capacity(s.len())
+    let i: u64 = 0
+    while i < s.len() {
+        let d = std.text.decode_char(s, i)
+        let _ = out.push_scalar(std.text.fold_char(d.c))
+        i += if d.len > 0 { d.len } else { 1u64 }
+    }
+    out.finish()
+}
+
+pub fn inline_change(query: str) -> Option<Inline> {
+    let s: view str = std.text.trim_view(query)
+    let (start, first_end) = std.text.next_word(s, 0)
+    if start != 0 || first_end == 0 || first_end >= s.len() || first_end > 32 { return .None }
+    let (second, second_end) = std.text.next_word(s, first_end)
+    if second >= s.len() { return .None }
+    let first = std.text.lower(s[0..first_end])
+    if second_end < s.len() && second_end - second <= 32 {
+        let third = std.text.skip_bytes(s, second_end, std.text.is_ascii_space)
+        if third < s.len() {
+            if two_words(first, std.text.lower(s[second..second_end])) is .Some(change) {
+                return .Some(Inline { change, argument: s[third..s.len()].clone() })
+            }
+        }
+    }
+    let change = one_word(first) ?? return .None
+    .Some(Inline { change, argument: s[second..s.len()].clone() })
+}
+
+pub fn typed_change(query: str) -> Option<Typed> {
+    let found = inline_change(query) ?? return .None
+    let result = apply(found.change, found.argument) ?? return .None
+    .Some(Typed { change: found.change, result })
+}
+
+priv fn title_score(title: str, term: str) -> (i64, u64) {
+    if title == term {
+        let n = std.num.min(term.len(), 64u64)
+        let mask: u64 = if n == 64 { 0xffff_ffff_ffff_ffff } else { (1u64 << n) - 1 }
+        return (2600, mask)
+    }
+    for i: u64 in 0..title.len() {
+        if (i == 0 || !std.text.is_ascii_alnum(title.byte(i - 1))) && std.text.matches_at(title, i, term) {
+            let mask: u64 = 0
+            for b: u64 in i..std.num.min(i + term.len(), 64u64) { mask = mask | (1u64 << b) }
+            return (if i == 0 { 2200 } else { 1850 }, mask)
+        }
+    }
+    (0, 0)
+}
+
+priv fn category_term(t: str) -> bool {
+    t == "sel" || t == "selection" || t == "transform" || t == "transforms"
+        || t == "font" || t == "fonts" || t == "fancy" || t == "unicode"
+}
+
+priv fn has_keyword(keywords: str, term: str) -> bool {
+    let start: u64 = 0
+    while start < keywords.len() {
+        let end = index_of(keywords, ' ', start)
+        if end - start == term.len() && std.text.matches_at(keywords, start, term) { return true }
+        start = end + 1
+    }
+    false
+}
+
+priv fn score(i: u64, query: str, terms: u64) -> (i64, u64) {
+    let total: i64 = 0
+    let mask: u64 = 0
+    let matched: u64 = 0
+    let at: u64 = 0
+    loop {
+        let (start, end) = std.text.next_word(query, at)
+        if start >= query.len() { break () }
+        at = end
+        let t: view str = query[start..end]
+        if terms >= 2 && (t == "in" || t == "to" || t == "as") {
+            let (_, hl) = title_score(TITLES_LOW[i], t)
+            mask = mask | hl
+            continue
+        }
+        if t.len() < 3 { return (0, 0) }
+        matched += 1
+        let (in_title, hl) = title_score(TITLES_LOW[i], t)
+        if in_title > 0 {
+            total += in_title
+            mask = mask | hl
+        } else if SLUGS[i] == t {
+            total += 2400
+        } else if SLUGS[i].starts_with(t) {
+            total += 1950
+        } else if has_keyword(KEYWORDS[i], t) || (t == "sel" && has_keyword(KEYWORDS[i], "selection")) {
+            total += if category_term(t) { 1200 } else { 1750 }
+        } else {
+            return (0, 0)
+        }
+    }
+    if matched == 0 { (0, 0) } else { (total, mask) }
+}
+
+priv fn term_count(q: str) -> u64 {
+    let n: u64 = 0
+    let at: u64 = 0
+    loop {
+        let (start, end) = std.text.next_word(q, at)
+        if start >= q.len() { return n }
+        at = end
+        n += 1
+    }
+}
+
+priv fn named(q: str, terms: u64) -> Option<Change> {
+    let (a0, a1) = std.text.next_word(q, 0)
+    if terms == 1 {
+        return if a1 - a0 >= 4 { one_word(q[a0..a1]) } else { .None }
+    }
+    if terms != 2 { return .None }
+    let (b0, b1) = std.text.next_word(q, a1)
+    two_words(q[a0..a1], q[b0..b1])
+}
+
+priv fn goes_before(a: Offer, b: Offer) -> bool {
+    let sa: u64 = if a.tier == Tier.Partial { 2 } else { 3 }
+    let sb: u64 = if b.tier == Tier.Partial { 2 } else { 3 }
+    if sa != sb { return sa > sb }
+    if a.order != b.order { return a.order > b.order }
+    a.score > b.score
+}
+
+priv fn insert_offer(mut out: Vec<Offer>, offer: Offer) {
+    out.push(offer)
+    let i = out.len() - 1
+    while i > 0 && goes_before(offer, out[i - 1]) {
+        out[i] = out[i - 1]
+        i -= 1
+    }
+    out[i] = offer
+}
+
+priv fn contextual(selection: str) -> Vec<Offer> {
+    let out: Vec<Offer> = []
+    if available(Change.StripTrackingUrl, selection) {
+        out.push(Offer { change: Change.StripTrackingUrl, tier: Tier.Contextual, exact: false, score: 0, order: 9600, highlight: 0 })
+    }
+    if available(Change.PrettyJson, selection) {
+        out.push(Offer { change: Change.PrettyJson, tier: Tier.Contextual, exact: false, score: 0, order: 9500, highlight: 0 })
+    }
+    out
+}
+
+priv fn matching(selection: str, q: str) -> Vec<Offer> {
+    let out: Vec<Offer> = []
+    let terms = term_count(q)
+    if terms == 0 { return out }
+    let (first_start, first_end) = std.text.next_word(q, 0)
+    let category = terms == 1 && category_term(q[first_start..first_end])
+    let trigger = named(q, terms)
+    for i: u64 in 0..CHANGE_COUNT {
+        let (sc, highlight) = score(i, q, terms)
+        if sc <= 0 { continue }
+        let change = change_at(i)
+        if !available(change, selection) { continue }
+        let contextual = change == Change.StripTrackingUrl || change == Change.PrettyJson
+        let exact = q == TITLES_LOW[i] || q == SLUGS[i]
+        let spread = i.to_i64() * 4
+        let offer = if exact || (trigger is .Some(k) && k == change) {
+            let bonus: i64 = if contextual { 400 } else { 0 }
+            Offer { change, tier: Tier.Named, exact, score: sc, order: 3200 + sc + bonus - spread, highlight }
+        } else if category {
+            let bonus: i64 = if contextual { 100 } else { 0 }
+            let lexical = 270 * (first_end - first_start).to_i64() + 170
+            Offer { change, tier: Tier.Category, exact: false, score: lexical, order: 650 + lexical + bonus, highlight }
+        } else {
+            let bonus: i64 = if contextual { 200 } else { 0 }
+            Offer { change, tier: Tier.Partial, exact: false, score: sc, order: std.num.min(sc, 3000) / 2 + bonus - spread, highlight }
+        }
+        insert_offer(mut out, offer)
+    }
+    out
+}
+
+pub fn offers(selection: str, query: str) -> Vec<Offer> {
+    if !available_size(selection) { return [] }
+    let q: view str = std.text.trim_view(query)
+    if q.len() == 0 { return contextual(selection) }
+    if q.len() < 3 || q.len() > 256 { return [] }
+    if needs_folding(q) { return matching(selection, folded(q)) }
+    matching(selection, q)
+}

@@ -1,0 +1,107 @@
+namespace texttools;
+
+priv const SMALL_CAPS_LOWER: [u32; 26] = [
+    0x1d00, 0x0299, 0x1d04, 0x1d05, 0x1d07, 0xa730, 0x0262, 0x029c, 0x026a,
+    0x1d0a, 0x1d0b, 0x029f, 0x1d0d, 0x0274, 0x1d0f, 0x1d18, 0xa7af, 0x0280,
+    0xa731, 0x1d1b, 0x1d1c, 0x1d20, 0x1d21, 0x0078, 0x028f, 0x1d22,
+]
+
+priv fn script_scalar(b: u8) -> u32 {
+    if std.text.is_ascii_upper(b) {
+        if b == 'B' { 0x212c }
+        else if b == 'E' { 0x2130 }
+        else if b == 'F' { 0x2131 }
+        else if b == 'H' { 0x210b }
+        else if b == 'I' { 0x2110 }
+        else if b == 'L' { 0x2112 }
+        else if b == 'M' { 0x2133 }
+        else if b == 'R' { 0x211b }
+        else { 0x1d49c + (b - 'A').to_u32() }
+    } else if std.text.is_ascii_lower(b) {
+        if b == 'e' { 0x212f }
+        else if b == 'g' { 0x210a }
+        else if b == 'o' { 0x2134 }
+        else { 0x1d4b6 + (b - 'a').to_u32() }
+    } else {
+        b.to_u32()
+    }
+}
+
+priv fn fraktur_scalar(b: u8) -> u32 {
+    if std.text.is_ascii_upper(b) {
+        if b == 'C' { 0x212d }
+        else if b == 'H' { 0x210c }
+        else if b == 'I' { 0x2111 }
+        else if b == 'R' { 0x211c }
+        else if b == 'Z' { 0x2128 }
+        else { 0x1d504 + (b - 'A').to_u32() }
+    } else if std.text.is_ascii_lower(b) {
+        0x1d51e + (b - 'a').to_u32()
+    } else {
+        b.to_u32()
+    }
+}
+
+priv fn double_struck_scalar(b: u8) -> u32 {
+    if std.text.is_ascii_upper(b) {
+        if b == 'C' { 0x2102 }
+        else if b == 'H' { 0x210d }
+        else if b == 'N' { 0x2115 }
+        else if b == 'P' { 0x2119 }
+        else if b == 'Q' { 0x211a }
+        else if b == 'R' { 0x211d }
+        else if b == 'Z' { 0x2124 }
+        else { 0x1d538 + (b - 'A').to_u32() }
+    } else if std.text.is_ascii_lower(b) {
+        0x1d552 + (b - 'a').to_u32()
+    } else if std.text.is_ascii_digit(b) {
+        0x1d7d8 + (b - '0').to_u32()
+    } else {
+        b.to_u32()
+    }
+}
+
+priv fn font_scalar(c: Change, b: u8) -> u32 {
+    match c {
+        Change.Monospace => {
+            if std.text.is_ascii_upper(b) { 0x1d670 + (b - 'A').to_u32() }
+            else if std.text.is_ascii_lower(b) { 0x1d68a + (b - 'a').to_u32() }
+            else if std.text.is_ascii_digit(b) { 0x1d7f6 + (b - '0').to_u32() }
+            else { b.to_u32() }
+        }
+        Change.Script => script_scalar(b)
+        Change.BoldScript => {
+            if std.text.is_ascii_upper(b) { 0x1d4d0 + (b - 'A').to_u32() }
+            else if std.text.is_ascii_lower(b) { 0x1d4ea + (b - 'a').to_u32() }
+            else { b.to_u32() }
+        }
+        Change.Bold => {
+            if std.text.is_ascii_upper(b) { 0x1d5d4 + (b - 'A').to_u32() }
+            else if std.text.is_ascii_lower(b) { 0x1d5ee + (b - 'a').to_u32() }
+            else if std.text.is_ascii_digit(b) { 0x1d7ec + (b - '0').to_u32() }
+            else { b.to_u32() }
+        }
+        Change.Italic => {
+            if std.text.is_ascii_upper(b) { 0x1d608 + (b - 'A').to_u32() }
+            else if std.text.is_ascii_lower(b) { 0x1d622 + (b - 'a').to_u32() }
+            else { b.to_u32() }
+        }
+        Change.BoldItalic => {
+            if std.text.is_ascii_upper(b) { 0x1d63c + (b - 'A').to_u32() }
+            else if std.text.is_ascii_lower(b) { 0x1d656 + (b - 'a').to_u32() }
+            else { b.to_u32() }
+        }
+        Change.Fraktur => fraktur_scalar(b)
+        Change.DoubleStruck => double_struck_scalar(b)
+        Change.SmallCaps => {
+            if std.text.is_ascii_lower(b) { SMALL_CAPS_LOWER[(b - 'a').to_u64()] }
+            else { b.to_u32() }
+        }
+        Change.Fullwidth => {
+            if b == ' ' { 0x3000 }
+            else if b >= '!' && b <= '~' { 0xff01 + (b - '!').to_u32() }
+            else { b.to_u32() }
+        }
+        _ => b.to_u32()
+    }
+}

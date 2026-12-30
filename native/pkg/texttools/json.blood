@@ -1,0 +1,196 @@
+namespace texttools;
+
+priv const DEPTH: u64 = 128
+
+@derive(Copy)
+priv struct Shape { object: bool, count: u64 }
+
+priv fn json_space(s: str, from: u64) -> u64 {
+    let i = from
+    while i < s.len() {
+        let b = s.byte(i)
+        if b != ' ' && b != '\n' && b != '\t' && b != '\r' { break () }
+        i += 1
+    }
+    i
+}
+
+priv fn json_string_end(s: str, from: u64) -> Option<u64> {
+    let i = from + 1
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '"' { return .Some(i + 1) }
+        if b < 0x20 { return .None }
+        if b != '\\' {
+            i += 1
+            continue
+        }
+        if i + 1 >= s.len() { return .None }
+        let e = s.byte(i + 1)
+        if e == 'u' {
+            if i + 6 > s.len() { return .None }
+            for k: u64 in (i + 2)..(i + 6) {
+                if !std.text.is_ascii_hexdigit(s.byte(k)) { return .None }
+            }
+            i += 6
+        } else if e == '"' || e == '\\' || e == '/' || e == 'b' || e == 'f' || e == 'n' || e == 'r' || e == 't' {
+            i += 2
+        } else {
+            return .None
+        }
+    }
+    .None
+}
+
+priv fn json_digits_end(s: str, from: u64) -> u64 {
+    let i = from
+    while i < s.len() && std.text.is_ascii_digit(s.byte(i)) { i += 1 }
+    i
+}
+
+priv fn json_number_end(s: str, from: u64) -> Option<u64> {
+    let i = from
+    if s.byte(i) == '-' { i += 1 }
+    if i >= s.len() || !std.text.is_ascii_digit(s.byte(i)) { return .None }
+    i = if s.byte(i) == '0' { i + 1 } else { json_digits_end(s, i) }
+    if i < s.len() && s.byte(i) == '.' {
+        let e = json_digits_end(s, i + 1)
+        if e == i + 1 { return .None }
+        i = e
+    }
+    if i < s.len() && (s.byte(i) == 'e' || s.byte(i) == 'E') {
+        i += 1
+        if i < s.len() && (s.byte(i) == '+' || s.byte(i) == '-') { i += 1 }
+        let e = json_digits_end(s, i)
+        if e == i { return .None }
+        i = e
+    }
+    .Some(i)
+}
+
+priv fn json_scalar_end(s: str, i: u64) -> Option<u64> {
+    let b = s.byte(i)
+    if b == '"' { return json_string_end(s, i) }
+    if b == '-' || std.text.is_ascii_digit(b) { return json_number_end(s, i) }
+    if std.text.matches_at(s, i, "true") || std.text.matches_at(s, i, "null") { return .Some(i + 4) }
+    if std.text.matches_at(s, i, "false") { return .Some(i + 5) }
+    .None
+}
+
+priv fn json_value_start(s: str, i: u64, object: bool) -> Option<u64> {
+    if !object { return .Some(i) }
+    if i >= s.len() || s.byte(i) != '"' { return .None }
+    let colon = json_space(s, json_string_end(s, i) ?? return .None)
+    if colon >= s.len() || s.byte(colon) != ':' { return .None }
+    .Some(json_space(s, colon + 1))
+}
+
+priv fn json_shape(s: str) -> Option<Shape> {
+    let kinds: [u64; 2] = [0, 0]
+    let depth: u64 = 0
+    let top_object = false
+    let count: u64 = 0
+    let i = json_space(s, 0)
+    loop {
+        if i >= s.len() { return .None }
+        let b = s.byte(i)
+        if b == '{' || b == '[' {
+            if depth == DEPTH { return .None }
+            let object = b == '{'
+            if depth == 0 { top_object = object }
+            let word = depth / 64
+            let bit = 1u64 << (depth % 64)
+            kinds[word] = if object { kinds[word] | bit } else { kinds[word] & ~bit }
+            depth += 1
+            i = json_space(s, i + 1)
+            if i >= s.len() { return .None }
+            if s.byte(i) != (if object { '}' } else { ']' }) {
+                if depth == 1 { count += 1 }
+                i = json_value_start(s, i, object) ?? return .None
+                continue
+            }
+        } else {
+            i = json_scalar_end(s, i) ?? return .None
+            if depth == 0 { return .None }
+            i = json_space(s, i)
+        }
+        loop {
+            if i >= s.len() { return .None }
+            let at = depth - 1
+            let object = (kinds[at / 64] & (1u64 << (at % 64))) != 0
+            let c = s.byte(i)
+            if c == ',' {
+                if depth == 1 { count += 1 }
+                i = json_value_start(s, json_space(s, i + 1), object) ?? return .None
+                break ()
+            }
+            if c != (if object { '}' } else { ']' }) { return .None }
+            depth -= 1
+            i += 1
+            if depth == 0 {
+                if json_space(s, i) != s.len() { return .None }
+                return .Some(Shape { object: top_object, count })
+            }
+            i = json_space(s, i)
+        }
+    }
+}
+
+priv fn json_container(s: str) -> Option<Shape> {
+    if s.len() < 2 || s.len() > 32768 { return .None }
+    let first = s.byte(0)
+    let last = s.byte(s.len() - 1)
+    if !((first == '{' && last == '}') || (first == '[' && last == ']')) { return .None }
+    json_shape(s)
+}
+
+priv fn push_indent(mut out: std.bytes.Bytes, depth: u64) {
+    out.push_byte('\n')
+    let spaces = "                                "
+    out.push_str(spaces[0..(std.num.min(depth, 16u64) * 2)])
+}
+
+priv fn pretty_valid(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len() * 2 + 64)
+    let depth: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '"' {
+            let end = json_string_end(s, i) ?? s.len()
+            out.push_str(s[i..end])
+            i = end
+            continue
+        }
+        if std.text.is_ascii_space(b) {
+            i += 1
+            continue
+        }
+        if b == '{' || b == '[' {
+            out.push_byte(b)
+            let next = json_space(s, i + 1)
+            depth += 1
+            if next >= s.len() || s.byte(next) != (if b == '{' { '}' } else { ']' }) { push_indent(mut out, depth) }
+        } else if b == '}' || b == ']' {
+            depth -= 1
+            let open: u8 = if b == '}' { '{' } else { '[' }
+            if out.len() == 0 || out.byte(out.len() - 1) != open { push_indent(mut out, depth) }
+            out.push_byte(b)
+        } else if b == ',' {
+            out.push_byte(',')
+            push_indent(mut out, depth)
+        } else if b == ':' {
+            out.push_str(": ")
+        } else {
+            out.push_byte(b)
+        }
+        i += 1
+    }
+    into_str(out)
+}
+
+pub fn pretty_json(raw: str) -> Option<str> {
+    let s: view str = std.text.trim_view(raw)
+    if json_container(s) is .None { return .None }
+    .Some(pretty_valid(s))
+}

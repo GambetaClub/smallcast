@@ -1,0 +1,546 @@
+namespace texttools;
+
+pub struct Field {
+    pub label: str
+    pub value: str
+    pub copy_value: str
+    pub section: str = ""
+}
+
+@derive(Copy)
+pub struct Rgb { pub r: u8, pub g: u8, pub b: u8 }
+
+@derive(Copy)
+pub struct Swatch { pub color: Rgb, pub alpha: u8, pub against: Option<Rgb> }
+
+pub struct View {
+    pub kind: str
+    pub title: str
+    pub status: str = ""
+    pub tone: u8 = 0
+    pub fields: Vec<Field> = []
+    pub body_title: str = ""
+    pub body_lines: Vec<str> = []
+    pub copy_all: str = ""
+    pub swatch: Option<Swatch> = .None
+}
+
+priv fn field(label: str, value: str, copy_value: str) -> Field {
+    Field { label: label.clone(), value: value.clone(), copy_value: copy_value.clone() }
+}
+
+priv fn add(mut fields: Vec<Field>, section: str, move f: Field) {
+    f.section = section.clone()
+    fields.push(f)
+}
+
+priv fn group(section: str, move bare: Vec<Field>) -> Vec<Field> {
+    let out: Vec<Field> = Vec.with_capacity(bare.len())
+    for f in move bare { add(mut out, section, f) }
+    out
+}
+
+priv fn split_lines(text: str) -> Vec<str> {
+    if text.len() == 0 { return [] }
+    let end = if text.ends_with("\n") { text.len() - 1 } else { text.len() }
+    let out: Vec<str> = []
+    let start: u64 = 0
+    loop {
+        let at = std.num.min(index_of(text, '\n', start), end)
+        let stop = if at > start && text.byte(at - 1) == '\r' { at - 1 } else { at }
+        out.push(text[start..stop].clone())
+        if at == end { break () }
+        start = at + 1
+    }
+    out
+}
+
+priv fn join_lines(lines: Vec<str>) -> str {
+    std.text.join(lines, "\n")
+}
+
+priv fn plural(n: u64, one: str, many: str) -> str {
+    if n == 1 { "1 $one" } else { "$n $many" }
+}
+
+priv fn summary(v: std.json.Value) -> (str, str) {
+    match v {
+        std.json.Value.Null => ("null", "null")
+        std.json.Value.Bool { value: b } => {
+            let t: str = if b { "true" } else { "false" }
+            (t.clone(), t)
+        }
+        std.json.Value.Number { value: n } => (n.text.clone(), n.text.clone())
+        std.json.Value.Str { value: s } => {
+            let shown = if s.len() == 0 { "\"\"" } else { preview(s) }
+            (shown, "$s")
+        }
+        std.json.Value.List { items } => ("[${plural(items.len(), "item", "items")}]", nested(v))
+        std.json.Value.Object { keys, .. } => ("{${plural(keys.len(), "key", "keys")}}", nested(v))
+    }
+}
+
+priv fn nested(v: std.json.Value) -> str {
+    let raw = std.json.encode<std.json.Value>(v)
+    pretty_json(raw) ?? raw
+}
+
+priv fn value_field(label: str, v: std.json.Value, section: str) -> Field {
+    let (shown, copied) = summary(v)
+    Field { label: label.clone(), value: shown, copy_value: copied, section: section.clone() }
+}
+
+priv fn header_key(k: str) -> bool {
+    k == "alg" || k == "typ" || k == "kid"
+}
+
+priv fn claim_key(k: str) -> bool {
+    k == "sub" || k == "iss" || k == "aud" || k == "iat" || k == "nbf" || k == "exp"
+}
+
+priv fn jwt_header_fields(mut fields: Vec<Field>, header: str) {
+    let raw = base64_decode(header) ?? return ()
+    let value = json_parse(raw) ?? return ()
+    if value is std.json.Value.Object { keys, values } {
+        for wanted in ["alg", "typ", "kid"] {
+            for i: u64 in 0..keys.len() {
+                if keys[i] == wanted { fields.push(value_field(wanted, values[i], "Header")) }
+            }
+        }
+        for i: u64 in 0..keys.len() {
+            if !header_key(keys[i]) && fields.len() < 12 { fields.push(value_field(keys[i], values[i], "Header")) }
+        }
+    }
+}
+
+priv fn jwt_status(jwt: Jwt, now_s: i64, unsigned: bool) -> (str, u8) {
+    match claim_date(jwt.payload, "exp") {
+        .Some(exp) => {
+            let diff = std.i64.saturating_sub(exp, now_s)
+            let starts = claim_date(jwt.payload, "nbf")
+            if diff < 0 {
+                ("Not verified · Expired ${delta_short(diff)} ago", 3)
+            } else if (starts ?? 0) > now_s {
+                ("Not verified · Active in ${delta_short(std.i64.saturating_sub(starts ?? now_s, now_s))}", 2)
+            } else {
+                ("Not verified · Expires in ${delta_short(diff)}", if diff < 3600 { 2 } else { 1 })
+            }
+        }
+        .None => if unsigned { ("Unsigned · No exp", 2) } else { ("Not verified · No exp claim", 0) }
+    }
+}
+
+priv fn inspect_jwt(s: str, now_s: i64) -> Option<View> {
+    let jwt = jwt_parts(s) ?? return .None
+    let fields: Vec<Field> = []
+    jwt_header_fields(mut fields, s[0..jwt.header_end])
+    for claim in ["sub", "iss", "aud"] {
+        if json_get(jwt.payload, claim) is .Some(v) { fields.push(value_field(claim, v, "Claims")) }
+    }
+    for claim in ["iat", "nbf", "exp"] {
+        if claim_date(jwt.payload, claim) is .Some(at) {
+            let rel: str = if claim == "exp" {
+                let d = std.i64.saturating_sub(at, now_s)
+                if d >= 0 { "in ${delta_short(d)}" } else { "${delta_short(d)} ago" }
+            } else {
+                relative(at, now_s)
+            }
+            add(mut fields, "Claims", field(claim, "${utc_text(at)} · $rel", "$at"))
+        }
+    }
+    if jwt.payload is std.json.Value.Object { keys, values } {
+        for i: u64 in 0..keys.len() {
+            if !claim_key(keys[i]) && fields.len() < 32 { fields.push(value_field(keys[i], values[i], "Claims")) }
+        }
+    }
+    let signature = "${s[jwt.signature_start..s.len()]}"
+    if signature.len() > 0 { add(mut fields, "Signature", field("sig", preview(signature), signature)) }
+    let (status, tone) = jwt_status(jwt, now_s, signature.len() == 0)
+    let title = if jwt.ident.len() > 0 { "JWT · ${jwt.ident}" } else { "JSON Web Token" }
+    let pretty = pretty_json(jwt.payload_raw) ?? jwt.payload_raw.clone()
+    .Some(View { kind: "JWT", title, status, tone, fields, body_title: "Pretty Payload", body_lines: split_lines(pretty), copy_all: pretty })
+}
+
+priv fn inspect_json(s: str) -> Option<View> {
+    if json_container(s) is .None { return .None }
+    let value = json_parse(s) ?? return .None
+    let fields: Vec<Field> = []
+    let title: str = ""
+    let status: str = ""
+    match value {
+        std.json.Value.Object { keys, values } => {
+            let n = keys.len()
+            for i: u64 in 0..std.num.min(n, 64u64) { fields.push(value_field(keys[i], values[i], "Properties")) }
+            if n == 0 { add(mut fields, "Properties", field("(empty)", "{}", "{}")) }
+            title = "JSON Object"
+            status = "${plural(n, "key", "keys")} · ${s.len()} B"
+        }
+        std.json.Value.List { items } => {
+            let n = items.len()
+            for i: u64 in 0..std.num.min(n, 64u64) { fields.push(value_field("[$i]", items[i], "Items")) }
+            if n == 0 { add(mut fields, "Items", field("(empty)", "[]", "[]")) }
+            title = "JSON Array"
+            status = "${plural(n, "item", "items")} · ${s.len()} B"
+        }
+        _ => return .None
+    }
+    let pretty = pretty_valid(s)
+    .Some(View { kind: "JSON", title, status, tone: 1, fields, body_title: "Pretty JSON", body_lines: split_lines(pretty), copy_all: pretty })
+}
+
+priv fn skip_blank_from(s: str, from: u64) -> u64 {
+    let i = from
+    while i < s.len() && std.text.is_ascii_space(s.byte(i)) { i += 1 }
+    i
+}
+
+priv fn advance_chars(s: str, from: u64, n: u64) -> u64 {
+    let at = from
+    let left = n
+    while at < s.len() && left > 0 {
+        at = utf8_ceil(s, at + 1, s.len())
+        left -= 1
+    }
+    at
+}
+
+priv fn last_space(s: str, start: u64, cut: u64) -> Option<u64> {
+    let floor = skip_blank_from(s, start)
+    let k = cut
+    while k > floor {
+        if s.byte(k) == ' ' { return .Some(k) }
+        k -= 1
+    }
+    .None
+}
+
+priv fn wrap_into(mut out: Vec<str>, line: str, max_lines: u64, cols: u64) {
+    if line.len() == 0 {
+        if out.len() < max_lines { out.push("") }
+        return ()
+    }
+    let start: u64 = 0
+    while start < line.len() && out.len() < max_lines {
+        let cut = advance_chars(line, start, cols)
+        if cut >= line.len() {
+            out.push(line[start..line.len()].clone())
+            break ()
+        }
+        match last_space(line, start, cut) {
+            .Some(sp) => {
+                out.push(std.text.trim_end(line[start..sp]))
+                start = skip_blank_from(line, sp)
+            }
+            .None => {
+                out.push(line[start..cut].clone())
+                start = cut
+            }
+        }
+    }
+}
+
+priv fn wrapped_lines(text: str, max_lines: u64, cols: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    if text.len() == 0 { return out }
+    let end = if text.ends_with("\n") { text.len() - 1 } else { text.len() }
+    let start: u64 = 0
+    while out.len() < max_lines {
+        let at = std.num.min(index_of(text, '\n', start), end)
+        let line = std.text.replace(std.text.replace("${text[start..at]}", "\r", ""), "\t", "  ")
+        wrap_into(mut out, line, max_lines, cols)
+        if at == end { break () }
+        start = at + 1
+    }
+    out
+}
+
+priv fn inspect_url(s: str) -> Option<View> {
+    if !inspectable_url(s) { return .None }
+    let after = web_scheme(s)
+    let scheme: str = if after == 8 { "https" } else { "http" }
+    let q = index_of(s, '?', after)
+    let h = index_of(s, '#', after)
+    let auth_max = std.num.min(q, h)
+    let slash = std.num.min(index_of(s, '/', after), auth_max)
+    let authority = s[after..slash].clone()
+    if authority.len() == 0 { return .None }
+    let path: str = if slash < auth_max { percent_decode(s[slash..auth_max], false) } else { "/" }
+    let fragment: str = if h < s.len() { percent_decode(s[(h + 1)..s.len()], false) } else { "" }
+    let clean = strip_tracking(s) ?? "$s"
+
+    let fields = group("URL", [
+        field("Scheme", scheme, scheme),
+        field("Host", authority, authority),
+        field("Path", path, path),
+    ])
+    if h < s.len() { add(mut fields, "URL", field("Fragment", "#$fragment", fragment)) }
+    add(mut fields, "URL", field("Clean URL", preview(clean), clean))
+
+    let params: u64 = 0
+    let tracked: u64 = 0
+    let param_lines: Vec<str> = []
+    if q + 1 < h {
+        let host = url_host(s)
+        let query: view str = s[(q + 1)..h]
+        let start: u64 = 0
+        while start < query.len() {
+            let end = index_of(query, '&', start)
+            if end > start {
+                let pair: view str = query[start..end]
+                let eq = index_of(pair, '=', 0)
+                let key = percent_decode(pair[0..eq], true)
+                let value: str = if eq < pair.len() { percent_decode(pair[(eq + 1)..pair.len()], true) } else { "" }
+                let is_tracking = tracking_name(host, std.text.lower(key))
+                params += 1
+                if is_tracking { tracked += 1 }
+                let section: str = if is_tracking { "Tracking Params" } else { "Query Params" }
+                let shown: str = if value.len() > 0 { value.clone() } else { "(empty)" }
+                add(mut fields, section, field(key, shown, value))
+                let tag: str = if is_tracking { "  [tracking]" } else { "" }
+                param_lines.push("$key = $value$tag")
+            }
+            start = end + 1
+        }
+    }
+
+    let status: str = ""
+    let tone: u8 = 0
+    if params > 0 && tracked > 0 {
+        status = "${plural(params, "param", "params")} · $tracked tracking"
+        tone = 2
+    } else if params > 0 {
+        status = plural(params, "param", "params")
+        tone = 1
+    } else if fragment.len() > 0 {
+        status = "Fragment #$fragment"
+    }
+
+    let body = wrapped_lines(clean, 6, 46)
+    if param_lines.len() > 0 {
+        body.push("")
+        for line in param_lines {
+            if body.len() < 32 { body.push(line.clone()) }
+        }
+    }
+    .Some(View { kind: "URL", title: authority, status, tone, fields, body_title: "Clean URL", body_lines: body, copy_all: clean })
+}
+
+priv fn hex_views(s: str) -> (str, str) {
+    let full = std.bytes.Bytes.with_capacity(s.len() * 2)
+    let short = std.bytes.Bytes.with_capacity(64)
+    for i: u64 in 0..s.len() {
+        let v = s.byte(i).to_u64()
+        full.push_hex(v, 2, std.enc.Case.Lower)
+        if i < 16 {
+            if i > 0 { short.push_byte(' ') }
+            short.push_hex(v, 2, std.enc.Case.Lower)
+        }
+    }
+    if s.len() > 16 { short.push_str(" …") }
+    (into_str(short), into_str(full))
+}
+
+priv fn base64_source(s: str) -> Option<str> {
+    if s.len() > 4 && starts_fold(s, "b64 ") { return .Some(s[4..s.len()].clone()) }
+    if s.len() > 6 && starts_fold(s, "unb64 ") { return base64_decode(s[6..s.len()]) }
+    bare_base64(s)
+}
+
+priv fn inspect_base64(s: str) -> Option<View> {
+    let decoded = base64_source(s) ?? return .None
+    let standard = base64_encode(decoded)
+    let safe: str = ""
+    std.enc.push_base64(mut safe, decoded, decoded.len(), std.enc.Base64.UrlNoPad)
+    let (short, full) = hex_views(decoded)
+    let fields = group("Payload", [
+        field("Decoded UTF-8", preview(decoded), decoded),
+        field("Byte Length", "${decoded.len()} B", "${decoded.len()}"),
+    ])
+    add(mut fields, "Variants", field("Standard", preview(standard), standard))
+    add(mut fields, "Variants", field("URL-Safe", preview(safe), safe))
+    add(mut fields, "Variants", field("Hex Preview", short, full))
+    let lines = split_lines(decoded)
+    .Some(View {
+        kind: "BASE64",
+        title: preview(decoded),
+        status: "${decoded.len()} B · UTF-8",
+        tone: 1,
+        fields,
+        body_title: "Decoded UTF-8",
+        body_lines: if lines.len() > 0 { lines } else { ["(empty)"] },
+        copy_all: decoded,
+    })
+}
+
+priv fn binary(ip: u64) -> str {
+    let out = std.bytes.Bytes.with_capacity(35)
+    for k: u64 in 0..4 {
+        if k > 0 { out.push_byte('.') }
+        let v = (ip >> ((3 - k) * 8)) & 255
+        for bit: u64 in 0..8 { out.push_byte(if ((v >> (7 - bit)) & 1) != 0 { '1' } else { '0' }) }
+    }
+    into_str(out)
+}
+
+priv fn address_range(net: u64) -> str {
+    let a = (net >> 24) & 255
+    let b = (net >> 16) & 255
+    let c = (net >> 8) & 255
+    if a == 0 {
+        "This Network"
+    } else if a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168) {
+        "Private (RFC 1918)"
+    } else if a == 100 && b >= 64 && b <= 127 {
+        "CGNAT (RFC 6598)"
+    } else if a == 127 {
+        "Loopback"
+    } else if a == 169 && b == 254 {
+        "Link-Local"
+    } else if a == 192 && b == 0 && c == 0 {
+        "IETF Protocol"
+    } else if (a == 192 && b == 0 && c == 2) || (a == 198 && b == 51 && c == 100) || (a == 203 && b == 0 && c == 113) {
+        "Documentation"
+    } else if a == 198 && (b == 18 || b == 19) {
+        "Benchmarking"
+    } else if a >= 224 && a <= 239 {
+        "Multicast"
+    } else if net == 0xffff_ffff {
+        "Limited Broadcast"
+    } else if a >= 240 {
+        "Reserved"
+    } else {
+        "Public"
+    }
+}
+
+priv fn inspect_cidr(s: str) -> Option<View> {
+    let c = cidr(s) ?? return .None
+    let net = ipv4(c.net)
+    let bcast = ipv4(c.bcast)
+    let mask = ipv4(c.mask)
+    let first = ipv4(c.first)
+    let last = ipv4(c.last)
+    let usable = commas(c.usable)
+    let total = commas(c.total)
+    let fields = group("Addresses", [
+        field("Network", net, net),
+        field("Broadcast", bcast, bcast),
+        field("Subnet Mask", mask, mask),
+        field("First Host", first, first),
+        field("Last Host", last, last),
+    ])
+    add(mut fields, "Capacity", field("Usable Hosts", usable, "${c.usable}"))
+    add(mut fields, "Capacity", field("Total Hosts", total, "${c.total}"))
+    let lines: Vec<str> = [
+        "CIDR         $net/${c.prefix} (${address_range(c.net)})",
+        "Host Range   $first - $last",
+        "Netmask      $mask",
+        "Wildcard     ${ipv4(c.wildcard)}",
+        "Usable       $usable ($total total)",
+        "",
+        "Mask Bits:",
+        binary(c.mask),
+    ]
+    let status: str = if c.usable == 1 { "1 host" } else { "$usable hosts" }
+    .Some(View { kind: "CIDR", title: "$net/${c.prefix}", status, tone: 1, fields, copy_all: join_lines(lines), body_title: "Subnet Summary", body_lines: lines })
+}
+
+priv fn inspect_color(s: str) -> Option<View> {
+    let col = color_answer(s) ?? return .None
+    let own = ColorRgba { r: col.r, g: col.g, b: col.b, a: col.a }
+    let fg = if col.is_contrast { color_parse(std.text.lower(col.hex)) ?? own } else { own }
+    let dark = ColorRgba { r: 15, g: 18, b: 22, a: 255 }
+    let light = ColorRgba { r: 255, g: 255, b: 255, a: 255 }
+    let on_dark = color_contrast(fg, dark)
+    let on_light = color_contrast(fg, light)
+    let ratio = if col.is_contrast {
+        color_contrast_ratio(fg, ColorRgba { r: col.r2, g: col.g2, b: col.b2, a: 255 })
+    } else {
+        std.num.max(color_contrast_ratio(fg, dark), color_contrast_ratio(fg, light))
+    }
+    let status: str = ""
+    let tone: u8 = 1
+    if ratio >= 7.0 {
+        status = "AAA ✓"
+    } else if ratio >= 4.5 {
+        status = "AA ✓"
+    } else if ratio >= 3.0 {
+        status = "AA Large"
+        tone = 2
+    } else {
+        status = "Low Contrast"
+        tone = 3
+    }
+    let fields = group("Notations", [
+        field("HEX", col.hex, col.hex),
+        field("RGB", col.rgb_str, col.rgb_str),
+        field("HSL", col.hsl_str, col.hsl_str),
+        field("OKLCH", col.oklch_str, col.oklch_str),
+    ])
+    if col.is_contrast { add(mut fields, "WCAG Contrast", field("Pair Ratio", col.title, col.copy_text)) }
+    add(mut fields, "WCAG Contrast", field("vs Dark", on_dark.title, on_dark.copy_text))
+    add(mut fields, "WCAG Contrast", field("vs Light", on_light.title, on_light.copy_text))
+    let lines: Vec<str> = [
+        "HEX     ${col.hex}",
+        "RGB     ${col.rgb_str}",
+        "HSL     ${col.hsl_str}",
+        "OKLCH   ${col.oklch_str}",
+        "Dark    ${on_dark.title}",
+        "Light   ${on_light.title}",
+    ]
+    let against: Option<Rgb> = if col.is_contrast { .Some(Rgb { r: col.r2, g: col.g2, b: col.b2 }) } else { .None }
+    .Some(View {
+        kind: "COLOR",
+        title: if col.is_contrast { col.subtitle.clone() } else { col.hex.clone() },
+        status,
+        tone,
+        fields,
+        copy_all: join_lines(lines),
+        body_title: "Swatch & Channels",
+        body_lines: lines,
+        swatch: .Some(Swatch { color: Rgb { r: col.r, g: col.g, b: col.b }, alpha: col.a, against }),
+    })
+}
+
+priv fn inspect_timestamp(s: str, now_s: i64, zone: |i64| -> i64) -> Option<View> {
+    let at = timestamp(s, now_s) ?? return .None
+    let offset = offset_at(zone, at.epoch_s, zone(now_s))
+    let iso = iso_utc(at.epoch_s, at.millis)
+    let utc = utc_text(at.epoch_s)
+    let local = local_long(at.epoch_s + offset)
+    let label = utc_label(offset)
+    let rel = relative(at.epoch_s, now_s)
+    let seconds = "${at.epoch_s}"
+    let millis = "${at.epoch_s * 1000 + at.millis.to_i64()}"
+    let day = floor_div(at.epoch_s, DAY_S)
+    let fields = group("Formatted", [
+        field("Local", "$local ($label)", local),
+        field("UTC ISO-8601", iso, iso),
+        field("Relative", rel, rel),
+    ])
+    add(mut fields, "Epoch", field("Epoch Seconds", seconds, seconds))
+    add(mut fields, "Epoch", field("Epoch Milliseconds", millis, millis))
+    let lines: Vec<str> = [
+        "ISO-8601   $iso",
+        "UTC        $utc",
+        "Local      $local ($label)",
+        "Weekday    ${WEEKDAY_LONG[weekday_index(day)]}",
+        "Relative   $rel",
+        "Seconds    $seconds",
+        "Millis     $millis",
+    ]
+    .Some(View { kind: "TIMESTAMP", title: iso.clone(), status: rel.clone(), tone: 1, fields, body_title: "Timestamp Formats", body_lines: lines.clone(), copy_all: join_lines(lines) })
+}
+
+pub fn inspect(text: str, now_s: i64, zone: |i64| -> i64) -> Option<View> {
+    let s: view str = std.text.trim_view(text)
+    if s.len() < 2 || s.len() > MAX_TEXT { return .None }
+    if inspect_jwt(s, now_s) is .Some(v) { return .Some(v) }
+    if inspect_json(s) is .Some(v) { return .Some(v) }
+    if inspect_url(s) is .Some(v) { return .Some(v) }
+    if inspect_cidr(s) is .Some(v) { return .Some(v) }
+    if inspect_cron(s, now_s, zone) is .Some(v) { return .Some(v) }
+    if inspect_base64(s) is .Some(v) { return .Some(v) }
+    if inspect_timestamp(s, now_s, zone) is .Some(v) { return .Some(v) }
+    inspect_color(s)
+}

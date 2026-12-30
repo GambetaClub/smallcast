@@ -1,0 +1,165 @@
+namespace texttools;
+
+priv const CRON_GAP_YEARS: i64 = 40
+
+priv fn cron_mask(f: str, lo: u64, hi: u64) -> u64 {
+    let mask: u64 = 0
+    if f == "*" {
+        for v: u64 in lo..(hi + 1) { mask = mask | (1u64 << v) }
+        return mask
+    }
+    if f.starts_with("*/") {
+        let step = std.num.max(digits_u64(f, 2, f.len()) ?? 1, 1u64)
+        let v: u64 = if lo == 1 { 1 } else { 0 }
+        while v <= hi {
+            mask = mask | (1u64 << v)
+            v += step
+        }
+        return mask
+    }
+    let start: u64 = 0
+    while start < f.len() {
+        let end = index_of(f, ',', start)
+        let dash = index_of(f, '-', start)
+        if dash < end {
+            let a = std.num.max(digits_u64(f, start, dash) ?? lo, lo)
+            let b = std.num.min(digits_u64(f, dash + 1, end) ?? hi, hi)
+            if a <= b {
+                for v: u64 in a..(b + 1) { mask = mask | (1u64 << v) }
+            }
+        } else if digits_u64(f, start, end) is .Some(v) {
+            if v >= lo && v <= hi { mask = mask | (1u64 << v) }
+        }
+        start = end + 1
+    }
+    mask
+}
+
+priv fn next_bit(mask: u64, from: u64, hi: u64) -> Option<u64> {
+    if from > hi { return .None }
+    for v: u64 in from..(hi + 1) {
+        if ((mask >> v) & 1) != 0 { return .Some(v) }
+    }
+    .None
+}
+
+priv fn next_month_day(months: u64, first: u64, y: i64, month: u64) -> i64 {
+    match next_bit(months, month + 1, 12) {
+        .Some(m) => days_from_civil(y, m, 1)
+        .None => days_from_civil(y + 1, first, 1)
+    }
+}
+
+priv fn cron_next(c: Cron, now_s: i64, offset_s: i64, count: u64) -> Vec<i64> {
+    let minutes = cron_mask(c.minute, 0, 59)
+    let hours = cron_mask(c.hour, 0, 23)
+    let doms = cron_mask(c.dom, 1, 31)
+    let months = cron_mask(c.month, 1, 12)
+    let raw_dow = cron_mask(c.dow, 0, 7)
+    let dows = (raw_dow | ((raw_dow >> 7) & 1)) & 0x7f
+    let out: Vec<i64> = Vec.with_capacity(count)
+    if minutes == 0 || hours == 0 || doms == 0 || months == 0 || dows == 0 { return out }
+
+    let both = c.dom.starts_with("*") || c.dow.starts_with("*")
+    if both {
+        let possible: u64 = 0
+        for m: u64 in 1..13 {
+            if ((months >> m) & 1) != 0 && next_bit(doms, 1, days_in_month(2000, m)) is .Some {
+                possible = possible | (1u64 << m)
+            }
+        }
+        months = possible
+    }
+    let first = next_bit(months, 1, 12) ?? return out
+
+    let t = floor_div(now_s + offset_s, 60) + 1
+    let (start_year, _, _) = civil_from_days(floor_div(t, 1440))
+    let max_year = start_year + CRON_GAP_YEARS
+    let guard: u64 = 0
+
+    while out.len() < count && guard < 4096 {
+        guard += 1
+        let day = floor_div(t, 1440)
+        let (y, month, dom) = civil_from_days(day)
+        if y > max_year { break () }
+        if ((months >> month) & 1) == 0 {
+            t = next_month_day(months, first, y, month) * 1440
+            continue
+        }
+        let dom_ok = ((doms >> dom) & 1) != 0
+        let dow_ok = ((dows >> weekday_index(day)) & 1) != 0
+        let matches = if both { dom_ok && dow_ok } else { dom_ok || dow_ok }
+        if !matches {
+            let next = if both {
+                match next_bit(doms, dom + 1, days_in_month(y, month)) {
+                    .Some(d) => days_from_civil(y, month, d)
+                    .None => next_month_day(months, first, y, month)
+                }
+            } else {
+                day + 1
+            }
+            t = next * 1440
+            continue
+        }
+        let of_day = floor_mod(t, 1440).to_u64()
+        let hour = of_day / 60
+        let minute = of_day % 60
+        if ((hours >> hour) & 1) == 0 {
+            t = match next_bit(hours, hour + 1, 23) {
+                .Some(h) => day * 1440 + (h * 60).to_i64()
+                .None => (day + 1) * 1440
+            }
+            continue
+        }
+        let .Some(hit) = next_bit(minutes, minute, 59) else {
+            t = day * 1440 + ((hour + 1) * 60).to_i64()
+            continue
+        }
+        let at = day * 1440 + (hour * 60 + hit).to_i64()
+        out.push(at * 60 - offset_s)
+        max_year = y + CRON_GAP_YEARS
+        t = at + 1
+    }
+    out
+}
+
+priv fn field_text(f: str, unit: str, weekday: bool) -> str {
+    if f == "*" || f == "*/1" { return "every $unit" }
+    if f.starts_with("*/") { return "every ${f[2..f.len()]} ${unit}s" }
+    if weekday {
+        if f == "1-5" { return "Mon–Fri" }
+        if f == "0,6" || f == "6,0" { return "Sat, Sun" }
+        if parse_digits(f) is .Some(d) { return weekday_title(d) }
+    }
+    f.clone()
+}
+
+priv fn inspect_cron(s: str, now_s: i64, zone: |i64| -> i64) -> Option<View> {
+    let c = cron_parse(s) ?? return .None
+    let title = cron_title(c)
+    let offset = zone(now_s)
+    let runs = cron_next(c, now_s, offset, 5)
+    let fields: Vec<Field> = [Field { label: "Summary", value: title.clone(), copy_value: title.clone(), section: "Schedule" }]
+    for f in group("Fields", [
+        field("Minute", "${c.minute} · ${field_text(c.minute, "min", false)}", c.minute),
+        field("Hour", "${c.hour} · ${field_text(c.hour, "hr", false)}", c.hour),
+        field("Day", "${c.dom} · ${field_text(c.dom, "day", false)}", c.dom),
+        field("Month", "${c.month} · ${field_text(c.month, "month", false)}", c.month),
+        field("Weekday", "${c.dow} · ${field_text(c.dow, "weekday", true)}", c.dow),
+    ]) { fields.push(f.clone()) }
+    let lines: Vec<str> = []
+    let first: i64 = 0
+    for i: u64 in 0..runs.len() {
+        let local = runs[i] + offset
+        let near = offset_at(zone, local - offset, offset)
+        let off = offset_at(zone, local - near, near)
+        let utc = local - off
+        if i == 0 { first = utc }
+        let day = floor_div(local, DAY_S)
+        let label: str = if off == 0 { "UTC" } else { utc_label(off) }
+        lines.push("${i + 1}. ${WEEKDAY_SHORT[weekday_index(day)]} ${ymd(day)} ${hm(floor_mod(local, DAY_S))} $label · ${relative(utc, now_s)}")
+    }
+    let status: str = if runs.len() > 0 { "Next ${relative(first, now_s)}" } else { "No upcoming run" }
+    let tone: u8 = if runs.len() > 0 { 1 } else { 2 }
+    .Some(View { kind: "CRON", title, status, tone, fields, body_title: "Next 5 Runs", body_lines: lines.clone(), copy_all: join_lines(lines) })
+}

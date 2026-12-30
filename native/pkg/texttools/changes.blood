@@ -1,0 +1,417 @@
+namespace texttools;
+
+pub const MAX_SELECTION: u64 = 1048576
+pub const CHANGE_COUNT: u64 = 25
+
+@derive(Copy, Eq)
+pub enum Change {
+    StripTrackingUrl,
+    PrettyJson,
+    Uppercase,
+    Lowercase,
+    TitleCase,
+    KebabCase,
+    SnakeCase,
+    CamelCase,
+    SingleLine,
+    TrimClean,
+    WrapBackticks,
+    UrlEncode,
+    UrlDecode,
+    Reverse,
+    Monospace,
+    Bold,
+    Italic,
+    BoldItalic,
+    Script,
+    BoldScript,
+    SmallCaps,
+    Strikethrough,
+    Fraktur,
+    DoubleStruck,
+    Fullwidth,
+}
+
+priv const TITLES: [str; 25] = [
+    "Strip Tracking URL",
+    "Pretty JSON",
+    "UPPERCASE",
+    "lowercase",
+    "Title Case",
+    "kebab-case",
+    "snake_case",
+    "camelCase",
+    "Single Line",
+    "Trim & Clean",
+    "Wrap in Backticks",
+    "URL Encode",
+    "URL Decode",
+    "Reverse",
+    "Monospace",
+    "Bold",
+    "Italic",
+    "Bold Italic",
+    "Script",
+    "Bold Script",
+    "Small Caps",
+    "Strikethrough",
+    "Fraktur",
+    "Double-Struck",
+    "Fullwidth",
+]
+priv const TITLES_LOW: [str; 25] = [
+    "strip tracking url",
+    "pretty json",
+    "uppercase",
+    "lowercase",
+    "title case",
+    "kebab-case",
+    "snake_case",
+    "camelcase",
+    "single line",
+    "trim & clean",
+    "wrap in backticks",
+    "url encode",
+    "url decode",
+    "reverse",
+    "monospace",
+    "bold",
+    "italic",
+    "bold italic",
+    "script",
+    "bold script",
+    "small caps",
+    "strikethrough",
+    "fraktur",
+    "double-struck",
+    "fullwidth",
+]
+priv const SLUGS: [str; 25] = [
+    "strip-tracking-url",
+    "pretty-json",
+    "uppercase",
+    "lowercase",
+    "title-case",
+    "kebab-case",
+    "snake-case",
+    "camel-case",
+    "single-line",
+    "trim-clean",
+    "wrap-backticks",
+    "url-encode",
+    "url-decode",
+    "reverse",
+    "monospace",
+    "bold",
+    "italic",
+    "bold-italic",
+    "script",
+    "bold-script",
+    "small-caps",
+    "strikethrough",
+    "fraktur",
+    "double-struck",
+    "fullwidth",
+]
+priv const SYMBOLS: [str; 25] = [
+    "link.badge.plus",
+    "curlybraces",
+    "textformat.size.larger",
+    "textformat.size.smaller",
+    "textformat",
+    "wand.and.stars",
+    "wand.and.stars",
+    "wand.and.stars",
+    "wand.and.stars",
+    "scissors",
+    "chevron.left.forwardslash.chevron.right",
+    "link",
+    "link",
+    "arrow.left.arrow.right",
+    "textformat",
+    "textformat",
+    "textformat",
+    "textformat",
+    "textformat",
+    "textformat",
+    "textformat",
+    "textformat",
+    "textformat",
+    "textformat",
+    "textformat",
+]
+priv const KEYWORDS: [str; 25] = [
+    "strip tracking url utm clean link params query transform transforms selection",
+    "pretty json prettyjson format indent beautify transform transforms selection",
+    "uppercase upper allcaps caps case transform transforms selection",
+    "lowercase lower small case transform transforms selection",
+    "title case titlecase capitalize headline transform transforms selection",
+    "kebab-case kebab kebabcase slug slugify dash hyphen case transform transforms selection",
+    "snake_case snake snakecase underscore identifier case transform transforms selection",
+    "camelcase camel variable identifier case transform transforms selection",
+    "single line singleline oneline unwrap join collapse newline transform transforms selection",
+    "trim clean strip whitespace spaces indent transform transforms selection",
+    "wrap backticks backtick inline quote markdown transform transforms selection",
+    "url encode urlencode percent escape uri query transform transforms selection",
+    "url decode urldecode unurl percent unescape uri query transform transforms selection",
+    "reverse rev backwards flip mirror transform transforms selection",
+    "monospace mono teletype fixed font fonts fancy unicode transform transforms selection",
+    "bold sans strong heavy font fonts fancy unicode transform transforms selection",
+    "italic italics oblique emphasis font fonts fancy unicode transform transforms selection",
+    "bold italic bolditalic emphasis font fonts fancy unicode transform transforms selection",
+    "script cursive handwriting font fonts fancy unicode transform transforms selection",
+    "bold script boldscript cursive font fonts fancy unicode transform transforms selection",
+    "small caps smallcaps petite typography font fonts fancy unicode transform transforms selection",
+    "strikethrough strike crossout crossed font fonts fancy unicode transform transforms selection",
+    "fraktur gothic blackletter medieval font fonts fancy unicode transform transforms selection",
+    "double struck doublestruck blackboard hollow math font fonts fancy unicode transform transforms selection",
+    "fullwidth wide vaporwave font fonts fancy unicode transform transforms selection",
+]
+
+pub fn change_at(i: u64) -> Change {
+    match i {
+        0 => .StripTrackingUrl,
+        1 => .PrettyJson,
+        2 => .Uppercase,
+        3 => .Lowercase,
+        4 => .TitleCase,
+        5 => .KebabCase,
+        6 => .SnakeCase,
+        7 => .CamelCase,
+        8 => .SingleLine,
+        9 => .TrimClean,
+        10 => .WrapBackticks,
+        11 => .UrlEncode,
+        12 => .UrlDecode,
+        13 => .Reverse,
+        14 => .Monospace,
+        15 => .Bold,
+        16 => .Italic,
+        17 => .BoldItalic,
+        18 => .Script,
+        19 => .BoldScript,
+        20 => .SmallCaps,
+        21 => .Strikethrough,
+        22 => .Fraktur,
+        23 => .DoubleStruck,
+        _ => .Fullwidth,
+    }
+}
+
+priv fn index(c: Change) -> u64 {
+    match c {
+        .StripTrackingUrl => 0,
+        .PrettyJson => 1,
+        .Uppercase => 2,
+        .Lowercase => 3,
+        .TitleCase => 4,
+        .KebabCase => 5,
+        .SnakeCase => 6,
+        .CamelCase => 7,
+        .SingleLine => 8,
+        .TrimClean => 9,
+        .WrapBackticks => 10,
+        .UrlEncode => 11,
+        .UrlDecode => 12,
+        .Reverse => 13,
+        .Monospace => 14,
+        .Bold => 15,
+        .Italic => 16,
+        .BoldItalic => 17,
+        .Script => 18,
+        .BoldScript => 19,
+        .SmallCaps => 20,
+        .Strikethrough => 21,
+        .Fraktur => 22,
+        .DoubleStruck => 23,
+        .Fullwidth => 24,
+    }
+}
+
+pub fn Change.title(c: Change) -> str { TITLES[index(c)].clone() }
+pub fn Change.slug(c: Change) -> str { SLUGS[index(c)].clone() }
+pub fn Change.symbol(c: Change) -> str { SYMBOLS[index(c)].clone() }
+pub fn Change.keywords(c: Change) -> str { KEYWORDS[index(c)].clone() }
+pub fn Change.is_font(c: Change) -> bool { index(c) >= 14 }
+
+priv fn available_size(selection: str) -> bool {
+    selection.len() > 0 && selection.len() <= MAX_SELECTION
+}
+
+pub fn available(change: Change, selection: str) -> bool {
+    if !available_size(selection) { return false }
+    match change {
+        Change.StripTrackingUrl => has_tracking(selection)
+        Change.PrettyJson => json_container(std.text.trim_view(selection)) is .Some
+        _ => true
+    }
+}
+
+pub fn apply(change: Change, selection: str) -> Option<str> {
+    if !available_size(selection) { return .None }
+    if change.is_font() { return .Some(restyled(change, selection)) }
+    match change {
+        Change.StripTrackingUrl => strip_tracking(selection)
+        Change.PrettyJson => pretty_json(selection)
+        Change.Uppercase => .Some(std.text.upper(selection))
+        Change.Lowercase => .Some(std.text.lower(selection))
+        Change.TitleCase => .Some(title_case(selection))
+        Change.CamelCase => .Some(joined_words(selection, 0))
+        Change.SnakeCase => .Some(joined_words(selection, '_'))
+        Change.KebabCase => .Some(joined_words(selection, '-'))
+        Change.SingleLine => .Some(single_line(selection))
+        Change.TrimClean => .Some(trim_lines(selection))
+        Change.WrapBackticks => .Some("`$selection`")
+        Change.UrlEncode => .Some(percent_encode(selection))
+        Change.UrlDecode => .Some(percent_decode(selection, false))
+        Change.Reverse => .Some(reversed(selection))
+        _ => .None
+    }
+}
+
+priv fn restyled(change: Change, raw: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(raw.len() * 4)
+    let strike = change == Change.Strikethrough
+    let i: u64 = 0
+    while i < raw.len() {
+        let b = raw.byte(i)
+        if b < 128 {
+            if strike {
+                out.push_byte(b)
+                if b >= '!' && b <= '~' { let _ = out.push_scalar(0x0336) }
+            } else {
+                let _ = out.push_scalar(font_scalar(change, b))
+            }
+            i += 1
+        } else {
+            let end = std.num.min(i + std.text.scalar_len(b), raw.len())
+            out.push_str(raw[i..end])
+            i = end
+        }
+    }
+    into_str(out)
+}
+
+priv fn upper_follows(raw: str, at: u64) -> bool {
+    if at >= raw.len() || !raw.is_char_boundary(at) { return false }
+    let d = std.text.decode_char(raw, at)
+    std.text.upper_char(d.c) != d.c
+}
+
+priv fn joined_words(raw: str, separator: u8) -> str {
+    let out = std.bytes.Bytes.with_capacity(raw.len() + raw.len() / 2)
+    let in_word = false
+    let was_alnum = false
+    let was_upper = false
+    let words: u64 = 0
+    let i: u64 = 0
+    while i < raw.len() && raw.is_char_boundary(i) {
+        let d = std.text.decode_char(raw, i)
+        let end = std.text.next_grapheme(raw, i)
+        if end <= i { break () }
+        if std.text.is_alphanumeric(d.c) {
+            let low = std.text.lower_char(d.c)
+            let upper = low != d.c
+            if was_alnum && upper && (!was_upper || upper_follows(raw, end)) { in_word = false }
+            let head = !in_word
+            if head {
+                if words > 0 && separator != 0 { out.push_byte(separator) }
+                words += 1
+                in_word = true
+            }
+            let _ = out.push_scalar(if head && separator == 0 && words > 1 { std.text.upper_char(low) } else { low })
+            if i + d.len < end { out.push_str(raw[(i + d.len)..end]) }
+            was_alnum = true
+            was_upper = upper
+        } else {
+            in_word = false
+            was_alnum = false
+            was_upper = false
+        }
+        i = end
+    }
+    if words == 0 { return std.text.trim(raw) }
+    into_str(out)
+}
+
+priv fn title_case(raw: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    let start = true
+    let i: u64 = 0
+    while i < raw.len() && raw.is_char_boundary(i) {
+        let d = std.text.decode_char(raw, i)
+        let end = std.text.next_grapheme(raw, i)
+        if end <= i { break () }
+        if std.text.is_alphabetic(d.c) {
+            let _ = out.push_scalar(if start { std.text.upper_char(d.c) } else { std.text.lower_char(d.c) })
+            if i + d.len < end { out.push_str(raw[(i + d.len)..end]) }
+            start = false
+        } else {
+            out.push_str(raw[i..end])
+            let cp: u32 = d.c
+            if !std.text.is_alphanumeric(d.c) && cp != '\'' && cp != 0x2019 { start = true }
+        }
+        i = end
+    }
+    into_str(out)
+}
+
+priv fn reversed(raw: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    let at = raw.len()
+    while at > 0 && raw.is_char_boundary(at) {
+        let prev = std.text.prev_grapheme(raw, at)
+        out.push_str(raw[prev..at])
+        at = prev
+    }
+    into_str(out)
+}
+
+priv fn single_line(raw: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    let gap = false
+    for i: u64 in 0..raw.len() {
+        let b = raw.byte(i)
+        if std.text.is_ascii_space(b) {
+            gap = out.len() > 0
+        } else {
+            if gap {
+                out.push_byte(' ')
+                gap = false
+            }
+            out.push_byte(b)
+        }
+    }
+    into_str(out)
+}
+
+priv fn trim_lines(raw: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    let start: u64 = 0
+    loop {
+        let at = index_of(raw, '\n', start)
+        let line: view str = std.text.trim_view(raw[start..at])
+        out.push_str(line)
+        if at == raw.len() { break () }
+        out.push_byte('\n')
+        start = at + 1
+    }
+    let all = into_str(out)
+    std.text.trim(all)
+}
+
+pub fn preview_line(text: str, max_graphemes: u64) -> str {
+    let line = single_line(text)
+    if line.len() == 0 || max_graphemes == 0 { return line }
+    let at: u64 = 0
+    let n: u64 = 0
+    while at < line.len() && line.is_char_boundary(at) {
+        if n >= max_graphemes {
+            let cut: view str = line[0..at]
+            return "${cut}…"
+        }
+        at = std.text.next_grapheme(line, at)
+        n += 1
+    }
+    line
+}

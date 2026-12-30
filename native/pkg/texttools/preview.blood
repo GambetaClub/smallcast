@@ -1,0 +1,81 @@
+namespace texttools;
+
+priv const PREVIEW_MAX: u64 = 96
+
+priv fn utf8_ceil(s: str, from: u64, limit: u64) -> u64 {
+    let at = from
+    while at < limit && !s.is_char_boundary(at) { at += 1 }
+    at
+}
+
+priv fn shortened(collapsed: str) -> str {
+    if collapsed.len() <= PREVIEW_MAX { return collapsed.clone() }
+    let cut = collapsed.floor_char_boundary(PREVIEW_MAX - 3)
+    let head: view str = std.text.trim_end_view(collapsed[0..cut])
+    "${head}…"
+}
+
+priv fn preview(text: str) -> str {
+    let max = PREVIEW_MAX + 1
+    let n = text.len()
+    let buf = std.bytes.Bytes.with_capacity(max + 8)
+    let i: u64 = 0
+    let gap = false
+    while buf.len() < max {
+        while i < n && std.text.is_ascii_space(text.byte(i)) { i += 1 }
+        if i >= n { break () }
+        if gap { buf.push_byte(' ') }
+        if buf.len() >= max { break () }
+        let room = max - buf.len()
+        let stop = std.num.min(i + room + 4, n)
+        let end = i
+        while end < stop && !std.text.is_ascii_space(text.byte(end)) { end += 1 }
+        let take = if end - i > room { utf8_ceil(text, i + room, n) } else { end }
+        buf.push_str(text[i..take])
+        i = take
+        gap = true
+    }
+    shortened(into_str(buf))
+}
+
+priv fn json_preview(text: str) -> str {
+    let max = PREVIEW_MAX + 1
+    let buf = std.bytes.Bytes.with_capacity(max + 4)
+    let n = text.len()
+    let i: u64 = 0
+    let quoted = false
+    let escaped = false
+    let gap = false
+    while i < n && buf.len() < max {
+        let b = text.byte(i)
+        if !quoted && std.text.is_ascii_space(b) {
+            if buf.len() > 0 { gap = true }
+            i += 1
+            continue
+        }
+        if gap {
+            buf.push_byte(' ')
+            gap = false
+            if buf.len() >= max { break () }
+        }
+        if b >= 0x80 {
+            let next = utf8_ceil(text, i + 1, n)
+            buf.push_str(text[i..next])
+            escaped = false
+            i = next
+            continue
+        }
+        buf.push_byte(b)
+        if !quoted {
+            if b == '"' { quoted = true }
+        } else if escaped {
+            escaped = false
+        } else if b == '\\' {
+            escaped = true
+        } else if b == '"' {
+            quoted = false
+        }
+        i += 1
+    }
+    shortened(into_str(buf))
+}
