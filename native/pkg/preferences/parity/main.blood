@@ -92,7 +92,7 @@ priv fn Session.take(mut s: Session, step: std.json.Value) -> bool needs { rank.
     if what == "leave" { return s.click(.Label, "Preferences", "") }
     if what == "press" {
         let label = said(step, "label")?
-        if look.THEME_NAMES.contains(label) { return s.choose(label) }
+        if look.THEME_NAMES.any({ name => name == label }) { return s.choose(label) }
         return s.reach(label) && s.click(.Control, label, said(step, "row")?)
     }
     if what == "type" {
