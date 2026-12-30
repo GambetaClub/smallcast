@@ -18,7 +18,8 @@ gzip -9 -n -c "$work/smallcast.wasm" > "$site/smallcast.wasm.gz"
 
 sh "$here/home.sh" "$work"
 node "$here/world.mjs" "$work" "$site/world.json"
-cp "$root"/docs/readme/pictures/*.svg "$root/THIRD_PARTY_NOTICES" "$site/"
+cp "$root"/docs/readme/pictures/*.svg "$site/"
+cat "$root/THIRD_PARTY_NOTICES" "$here/notices.txt" > "$site/THIRD_PARTY_NOTICES"
 swift "$here/icons.swift" "$work" "$work/home/Documents/call-notes.rtf" "$work/home/Documents/Trips/ferry-notes.pdf" "$work/home/Documents/Trips/trip-plan.ics"
 for name in Notes rtf pdf ics; do cwebp -quiet -q 90 -alpha_q 100 "$work/$name.png" -o "$site/$name.webp"; done
 ls -l "$site"

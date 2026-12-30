@@ -58,9 +58,6 @@ fn event(id: u64, at: f64, kind: u32, mods: u32, a: i32, b: i32) {
     provide { rank.Libm, ui.WindowHost } { with(id, at) { mut s => s.route(kind, mods, a, b) } }
 }
 
-@export("sc_click")
-fn click(id: u64, at: f64, row: u32) { provide { rank.Libm, ui.WindowHost } { with(id, at) { mut s => s.step(.Clicked(row.to_u64())) } } }
-
 @export("sc_tick")
 fn tick(id: u64, at: f64) { provide { rank.Libm, ui.WindowHost } { with(id, at) { mut s => s.tick() } } }
 

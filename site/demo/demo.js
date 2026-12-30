@@ -71,7 +71,7 @@ export async function mount(shots, pressed) {
   const began = performance.now(), clock = () => performance.now() - began
 
   let now, quiet = still.matches, seen = true, dead = false, moving = false, scheduled = false, timer, hover = null
-  let turn = 0, acting = false, following = false, chosen = false, byKey = false, hush, spoken = 0
+  let turn = 0, acting = false, chosen = false, byKey = false, hush, spoken = 0
   let pen, frames = 0
   const app = await session(wasm, world, clock, {
     reduced: quiet, measure: (...text) => pen.measure(...text),
@@ -115,24 +115,23 @@ export async function mount(shots, pressed) {
     if (dead) return
     try {
       const answer = what()
-      const s = app.state()
-      const shade = s.shade !== now?.shade
-      now = s
-      paint(shade)
-      follow(shade)
+      paint()
+      const shade = now?.shade
+      now = app.state()
+      if (now.shade !== shade) {
+        recolour()
+        paint(true)
+      }
+      follow()
       return answer
     } catch (error) { fail(error) }
   }
 
-  function follow(shade) {
-    // Where the field stands is known once the frame is drawn.
-    const place = app.state().field, news = now
-    now.field = place
-    if (shade) recolour()
+  function follow() {
     layField()
     read()
-    if (news.outcome || news.news.length) tell(news)
-    const words = news.question || news.error || news.message
+    if (now.outcome || now.news.length) tell(now)
+    const words = now.question || now.error || now.message
     if (words && words !== heard.textContent) heard.textContent = words
     if (!acting) mark()
     clearTimeout(timer)
@@ -234,10 +233,8 @@ export async function mount(shots, pressed) {
   function mark() {
     const tab = tabs.find(([view]) => view.shows(now))?.[1]
     if (!tab || tab.checked) return
-    following = true
     tab.checked = true
     tab.dispatchEvent(new Event('change', { bubbles: true }))
-    following = false
   }
   function* typing(text) {
     for (let i = 1; i <= text.length; i++) { search(text.slice(0, i)); yield LETTER_MS }
@@ -247,6 +244,7 @@ export async function mount(shots, pressed) {
     yield BEGIN_MS
     if (!type) return
     yield* typing(type)
+    if (!run) return
     yield KEY_MS
     const row = now.rows.findIndex(([title]) => title === run)
     while (now.selected < row) { key(KEY.ArrowDown); yield KEY_MS }
@@ -277,7 +275,20 @@ export async function mount(shots, pressed) {
     if (fresh) act(app.open)
     mark()
   }
-  for (const [view, tab] of tabs) tab.addEventListener('change', () => { if (!following && !dead) show(view, quiet) })
+  // Not on "change": from a list without a tab of its own, Search is already chosen and still has to answer.
+  for (const [view, tab] of tabs) tab.addEventListener('click', () => { if (!dead && (acting || !view.shows(now))) show(view, quiet) })
+
+  // What the page says that smallcast answers can be tried in the panel.
+  for (const dt of document.querySelectorAll('.asks dt')) {
+    const ask = el('button', 'ask', { type: 'button', title: 'Try it in the panel', textContent: dt.textContent })
+    ask.addEventListener('click', () => {
+      if (dead) return
+      shots.scrollIntoView({ behavior: quiet ? 'auto' : 'smooth', block: 'center' })
+      if (!touch.matches) field.focus({ preventScroll: true })
+      show({ type: ask.textContent }, quiet)
+    })
+    dt.replaceChildren(ask)
+  }
 
   const key = (code, mods = 0) => act(() => app.key(code, mods))
   function press(x, y, mods = 0) {

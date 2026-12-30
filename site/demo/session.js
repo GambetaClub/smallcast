@@ -1,10 +1,10 @@
 // The only way in and out of smallcast.wasm, which is smallcast's own Blood code. The comparison in native/web/parity uses it too.
 export const KEY = {
-  Enter: 13, Escape: 27, Backspace: 127, Tab: 9, ArrowUp: 63232, ArrowDown: 63233, ArrowLeft: 63234, ArrowRight: 63235,
+  Enter: 13, Escape: 27, Backspace: 127, ArrowUp: 63232, ArrowDown: 63233, ArrowLeft: 63234, ArrowRight: 63235,
   Delete: 63272, Home: 63273, End: 63275, PageUp: 63276, PageDown: 63277,
 }
 export const MOD = { cmd: 1, shift: 2, alt: 4, ctrl: 8, right: 0x10000 }
-const EVENT = { move: 3, down: 4, up: 5, scroll: 6, key: 7, cancel: 12 }
+const EVENT = { move: 3, down: 4, up: 5, scroll: 6, key: 7 }
 /** Bytes of one item of each part of a frame, from the `ui` package's gpu/abi.blood. */
 export const SIZE = { quads: 80, strokes: 64, runs: 64, icons: 48, images: 64, tris: 64, clips: 32 }
 
@@ -81,8 +81,6 @@ export async function session(source, world, clock, { measure = text => text.len
     down: (x, y, mods) => at(EVENT.down, x, y, mods),
     up: (x, y, mods) => at(EVENT.up, x, y, mods),
     scroll: (x, y) => at(EVENT.scroll, x, y),
-    cancel: () => send(EVENT.cancel, 0, 0, 0),
-    click: row => wasm.sc_click(id, clock(), row),
     tick: () => wasm.sc_tick(id, clock()),
     system: (light, still) => wasm.sc_system(id, clock(), Number(light), Number(still)),
     /** Paints what has changed, or all of it, and says whether something still moves. */

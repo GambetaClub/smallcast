@@ -2,6 +2,7 @@ namespace smallcast.web
 
 const NS_IN_MS: f64 = 1000000.0
 const NODES: u64 = 128
+const RIGHT_BUTTON: u32 = 0x10000
 
 /// The page's stand-in for `smallcast.Panel`, with the same palette, scene and order of work.
 struct Session {
@@ -72,6 +73,18 @@ fn Session.follow_look(mut s: Session) {
 
 fn Session.route(mut s: Session, kind: u32, mods: u32, a: i32, b: i32) needs { Host } {
     let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: (s.since * NS_IN_MS).to_u64() }
+    let over_list = s.scene.eph.pointer_y >= look.SEARCH_H && s.scene.eph.pointer_y < look.HEIGHT - look.FOOTER_H
+    if mods & RIGHT_BUTTON != 0 {
+        let (x, y) = (a.to_f32() / 16.0, b.to_f32() / 16.0)
+        if kind == ui.engine.EV_DOWN && s.palette.launcher.view is .Palette { s.send(.Menu { x, y, row_y: y - look.SEARCH_H }) }
+        s.settle()
+        return
+    }
+    if kind == ui.engine.EV_SCROLL && s.palette.launcher.view is .Palette && !over_list {
+        // On a page the wheel turns the list from anywhere in the panel, or the page would move instead.
+        s.send(.Wheel { dy: 0.0 - b.to_f32() / 16.0, y: -1.0 })
+        return
+    }
     if ui.engine.route_event_tick_with(ev, mut s.scene, mut s.palette, smallcast.draw, smallcast.update) && ev.input(s.scene.eph.pointer_x, s.scene.eph.pointer_y) is .Some(input) {
         s.scene.input_with(mut s.palette, input, smallcast.draw, smallcast.update)
     }

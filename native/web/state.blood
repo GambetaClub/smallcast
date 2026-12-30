@@ -63,10 +63,10 @@ fn Session.describe(mut s: Session) -> std.json.Value {
     let listed = l.view is .Palette
     let empty = l.empty()
     object([
-        ("view", string(view_name(l.view))), ("mode", string(std.text.show(l.mode))), ("shade", string(std.text.lower(p.shade.name())))
-        ("query", string(l.query)), ("selected", number(l.selected)), ("label", string(l.mode.label())), ("placeholder", string(l.mode.placeholder()))
+        ("view", string(view_name(l.view))), ("mode", string(std.text.show(l.mode).replace("Mode.", ""))), ("shade", string(std.text.lower(p.shade.name())))
+        ("query", string(l.query)), ("selected", number(l.selected)), ("label", string(l.mode.label()))
         ("rows", if listed { list([if l.row(i, s.now) is .Some(r) { row(p, i, r) } else { .Null } for i in 0..l.len()]) } else { list([]) })
-        ("title", string(empty.title)), ("hint", string(empty.hint)), ("left", hints(p.footer.left)), ("right", hints(p.footer.right))
+        ("title", string(empty.title)), ("hint", string(empty.hint))
         ("message", string(l.message)), ("question", string(l.delete_question())), ("error", string(l.error)), ("outcome", string(outcome)), ("news", list(move news))
         ("tick", if s.next_tick() is .Some(at) { decimal(at) } else { .Null }), ("offset", decimal(p.offset.to_f64()))
         ("field", if s.field() is .Some(f) { list([string(f.text), string(f.name), place(f.at)]) } else { .Null })
@@ -81,14 +81,9 @@ priv fn row(p: smallcast.Palette, at: u64, r: launcher.Row) -> std.json.Value {
     list([string(r.title), string(r.subtitle), string(r.badge), string(r.keyword), string(p.section(at) ?? ""), decimal(p.row_top(at).to_f64()), decimal((if r.mark == .Calc { smallcast.SUM_H } else { p.row_h() }).to_f64())])
 }
 
-priv fn hints(all: Vec<launcher.Hint>) -> std.json.Value { list([list([string(h.keys), string(h.label)]) for h in all]) }
-
 /// The app's own drawings and measures. An image of the display list is the drawing of this number, or a picture of the world after them.
 priv fn look_of_all() -> std.json.Value {
-    let measures: [(str, f32); 11] = [
-        ("width", look.WIDTH), ("height", look.HEIGHT), ("radius", look.RADIUS), ("search", look.SEARCH_H), ("footer", look.FOOTER_H), ("row", look.ROW_H)
-        ("root row", look.ROOT_ROW_H), ("sum", smallcast.SUM_H), ("section", look.SECTION_H), ("gap", look.SECTION_GAP), ("inset", look.INSET)
-    ]
+    let measures: [(str, f32); 4] = [("width", look.WIDTH), ("height", look.HEIGHT), ("radius", look.RADIUS), ("search", look.SEARCH_H)]
     object([
         ("shapes", list([list([string(name), string(svg)]) for (name, svg) in smallcast.SHAPES])), ("measures", object([(name.clone(), decimal(n.to_f64())) for (name, n) in measures]))
         ("type", list([decimal(look.TYPE_SEARCH.to_f64()), decimal(look.TYPE_LABEL.to_f64()), decimal(look.FIELD_PAD_X.to_f64()), decimal(look.SEARCH_FIELD_H.to_f64())]))
@@ -98,8 +93,6 @@ priv fn look_of_all() -> std.json.Value {
 
 priv fn shade(s: look.Shade) -> std.json.Value {
     let c = look.colors(s)
-    let named: [(str, ui.Color); 10] = [
-        ("back", c.back), ("ink", c.ink), ("title", c.title), ("dim", c.dim), ("faint", c.faint), ("line", c.line), ("fill", c.fill_3), ("accent", c.accent), ("caret", c.caret), ("select", c.selection)
-    ]
+    let named: [(str, ui.Color); 3] = [("back", c.back), ("ink", c.ink), ("caret", c.caret)]
     object([(name.clone(), string(look.hex(c.on_back(color)))) for (name, color) in named])
 }

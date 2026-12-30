@@ -25,6 +25,9 @@
 .sc-foot span:first-child{overflow:hidden;text-overflow:ellipsis}
 .sc-foot span:last-child{flex:none;margin-left:auto}
 
+.ask{letter-spacing:inherit;text-align:left;transition:color .15s}
+.ask:hover{color:var(--ink)}
+
 .desk{position:fixed;inset:0;z-index:20;pointer-events:none;overflow:clip}
 .win[hidden]{display:none}
 .win{position:absolute;left:0;top:0;display:flex;flex-direction:column;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);border-radius:16px;overflow:hidden;pointer-events:auto;outline:0;
