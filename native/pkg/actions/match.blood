@@ -1,0 +1,235 @@
+namespace actions
+
+priv fn is_separator(b: u8) -> bool {
+    b == ' ' || b == '/' || b == '\\' || b == '-' || b == '_' || b == '.' || b == '(' || b == ')' || b == '[' || b == ']' || b == '{' || b == '}' || b == ':'
+}
+
+/// A bit for each of the first 64 bytes that starts a word, capitals inside a plain word included.
+priv fn word_starts(raw: str) -> u64 {
+    let n = std.num.min(raw.len(), 64)
+    let mask: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        while i < n && is_separator(raw.byte(i)) { i += 1 }
+        if i >= n { break }
+        let start = i
+        mask = mask | (1u64 << start)
+        let digit = false
+        let capitals: u64 = 0
+        let j = i
+        while j < n && !is_separator(raw.byte(j)) {
+            let b = raw.byte(j)
+            if std.text.is_ascii_digit(b) { digit = true } else if std.text.is_ascii_upper(b) { capitals += 1 }
+            j += 1
+        }
+        if !digit && capitals <= 4 && j - start <= 24 {
+            for k in start + 1..j {
+                if std.text.is_ascii_upper(raw.byte(k)) && std.text.is_ascii_lower(raw.byte(k - 1)) { mask = mask | (1u64 << k) }
+            }
+        }
+        i = j
+    }
+    mask
+}
+
+priv fn starts_word(mask: u64, at: u64) -> bool { at < 64 && ((mask >> at) & 1) != 0 }
+
+priv fn ends_word(low: str, at: u64, mask: u64) -> bool { at >= low.len() || is_separator(low.byte(at)) || starts_word(mask, at) }
+
+fn find(low: str, term: str, from: u64) -> Option<u64> {
+    let at = from
+    while at + term.len() <= low.len() {
+        let k: u64 = 0
+        while k < term.len() && low.byte(at + k) == term.byte(k) { k += 1 }
+        if k == term.len() { return .Some(at) }
+        at += 1
+    }
+    .None
+}
+
+/// The term as one unbroken piece, scored at its best place.
+priv fn contiguous(low: str, mask: u64, term: str) -> i64 {
+    let tl = term.len()
+    if tl == 0 || tl > low.len() { return 0 }
+    let n = tl.to_i64()
+    if low == term { return 220 + n * 270 + 260 + 180 + 60 * n - 90 }
+    let .Some(first) = find(low, term, 0) else { return 0 }
+    let base = n * 180 + (if n > 1 { (n - 1) * 90 } else { 0 })
+    let best: i64 = -1
+    let at = first
+    loop {
+        let whole = ends_word(low, at + tl, mask)
+        let end_bonus: i64 = if whole { 180 } else { 0 }
+        let bonus: i64 = if at == 0 {
+            260 + end_bonus
+        } else if starts_word(mask, at) {
+            220 + end_bonus - std.num.min(at * 8, 120).to_i64()
+        } else {
+            -(std.num.min(at * 10, 160).to_i64())
+        }
+        best = std.num.max(best, base + bonus)
+        if at == 0 && whole { break }
+        let .Some(next) = find(low, term, at + 1) else { break }
+        at = next
+    }
+    best
+}
+
+/// Every letter of the term starts a word.
+priv fn acronym(low: str, mask: u64, term: str) -> i64 {
+    let tl = term.len()
+    let m = std.num.min(low.len(), 64)
+    if tl < 2 || tl > m { return 0 }
+    let ti: u64 = 0
+    let before: Option<u64> = .None
+    let gaps: u64 = 0
+    let si: u64 = 0
+    while si < m && ti < tl {
+        if starts_word(mask, si) && low.byte(si) == term.byte(ti) {
+            if before is .Some(p) { gaps += si - p - 1 }
+            before = .Some(si)
+            ti += 1
+        }
+        si += 1
+    }
+    if ti < tl { return 0 }
+    tl.to_i64() * 400 + 180 - std.num.min(gaps * 5, 160).to_i64()
+}
+
+/// The letters in order from the start of a word, with few letters skipped.
+priv fn fuzzy(low: str, mask: u64, term: str) -> i64 {
+    let tl = term.len()
+    let m = std.num.min(low.len(), 64)
+    if tl < 2 || tl > 32 || tl > m { return 0 }
+    let max_start = m - tl
+    let first = m
+    for j in 0..max_start + 1 {
+        if (j == 0 || starts_word(mask, j)) && low.byte(j) == term.byte(0) {
+            first = j
+            break
+        }
+    }
+    if first >= m { return 0 }
+    let ti: u64 = 1
+    let si = first + 1
+    while si < m && ti < tl {
+        if low.byte(si) == term.byte(ti) { ti += 1 }
+        si += 1
+    }
+    if ti != tl { return 0 }
+
+    let none: i32 = -30000
+    let live: i32 = -15000
+    let prev: [i32; 64] = [-30000i32; 64]
+    let cur: [i32; 64] = [-30000i32; 64]
+    let back: [u8; 2048] = [255u8; 2048]
+    let row_min = m
+    let row_max: u64 = 0
+    for j in first..max_start + 1 {
+        if (j == 0 || starts_word(mask, j)) && low.byte(j) == term.byte(0) {
+            let start: i32 = if j == 0 { 260 } else { 220 }
+            let late: i32 = if j == 0 { 0 } else { std.num.min(j * 6, 120).to_i32() }
+            prev[j] = 180 + start - late
+            back[j] = 0
+            if j < row_min { row_min = j }
+            row_max = j
+        }
+    }
+    if row_min > row_max { return 0 }
+
+    for i in 1..tl {
+        let next_min = m
+        let next_max: u64 = 0
+        for j in std.num.max(i, row_min + 1)..std.num.min(m - (tl - 1 - i), row_max + 14) {
+            cur[j] = none
+            if low.byte(j) != term.byte(i) { continue }
+            let start: i32 = if ((mask >> j) & 1) != 0 { 220 } else { 0 }
+            let best = none
+            let from: u8 = 255
+            if prev[j - 1] > live {
+                let v = prev[j - 1] + 270 + start / 2
+                if v > best {
+                    best = v
+                    from = (j - 1).to_u8()
+                }
+            }
+            if j >= 2 {
+                let window = if j > 13 { j - 13 } else { 0 }
+                let p = std.num.max(std.num.max(i - 1, row_min), window)
+                let end = std.num.min(j - 1, row_max + 1)
+                while p < end {
+                    if prev[p] > live {
+                        let gap: i32 = std.num.min(j - p - 1, 12).to_i32()
+                        let v = prev[p] + 180 + start - (75 + 20 * gap)
+                        if v > best {
+                            best = v
+                            from = p.to_u8()
+                        }
+                    }
+                    p += 1
+                }
+            }
+            if best > live {
+                cur[j] = best
+                back[i * 64 + j] = from
+                if j < next_min { next_min = j }
+                next_max = j
+            }
+        }
+        if next_min > next_max { return 0 }
+        for j in row_min..row_max + 1 { prev[j] = none }
+        for j in next_min..next_max + 1 { prev[j] = cur[j] }
+        row_min = next_min
+        row_max = next_max
+    }
+
+    let end: u64 = 0
+    let score: i32 = 0
+    for j in row_min..row_max + 1 {
+        if prev[j] > score {
+            score = prev[j]
+            end = j
+        }
+    }
+    if score <= 0 { return 0 }
+    let at = end
+    let skipped: u64 = 0
+    let i = tl - 1
+    while i > 0 {
+        let from = back[i * 64 + at]
+        if from == 255 { return 0 }
+        skipped += at - from.to_u64() - 1
+        at = from.to_u64()
+        i -= 1
+    }
+    if !(at == 0 || starts_word(mask, at)) || skipped > std.num.max(tl / 2, 2) { return 0 }
+    score.to_i64()
+}
+
+priv fn term_score(low: str, mask: u64, term: str) -> i64 {
+    let whole = contiguous(low, mask, term)
+    if whole > 0 { return whole }
+    if term.len() <= 1 || term.len() > low.len() { return 0 }
+    let initials = acronym(low, mask, term)
+    if initials > 0 { initials } else { fuzzy(low, mask, term) }
+}
+
+/// Every term has to match; 0 otherwise.
+priv fn text_score(raw: str, low: str, terms: [str]) -> i64 {
+    let mask = word_starts(raw)
+    let total: i64 = 0
+    for term in terms {
+        let s = term_score(low, mask, term)
+        if s <= 0 { return 0 }
+        total += s
+    }
+    total
+}
+
+/// An action found only by its keywords ranks under every action found by its title.
+fn score(a: Action, terms: [str]) -> i64 {
+    let title = std.text.lower(a.title)
+    let by_title = text_score(a.title, title, terms)
+    if by_title > 0 || a.keywords.is_empty() { return by_title }
+    if text_score(a.keywords, a.keywords, terms) > 0 { 1 } else { 0 }
+}

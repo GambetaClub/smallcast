@@ -1,0 +1,296 @@
+namespace actions
+
+pub enum Msg {
+    Choose { at: u64 }
+    Query { change: ui.FieldChange }
+    Outside
+    Wheel { dy: f32 }
+    AliasText { change: ui.FieldChange }
+    AliasSave
+    AliasRemove
+    AliasCancel
+    ShortcutConfirm
+    ShortcutRemove
+    ShortcutCancel
+}
+
+pub enum OpenWithMsg {
+    Query { change: ui.FieldChange }
+    Choose { at: u64 }
+    Outside
+}
+
+priv const RISE: f32 = 2.0
+priv const INPUT_H: f32 = 34.0
+priv const DIVIDER_H: f32 = 9.0
+priv const SPINE: f32 = 14.0
+priv const RECORDER_BODY_H: f32 = 64.0
+
+priv const MOTION: ui.motion.Token = ui.motion.Token {
+    enter: ui.motion.Spring { duration: 0.043, bounce: 0.0 },
+    exit: ui.motion.Spring { duration: 0.035, bounce: 0.0 },
+}
+
+priv fn clear() -> ui.Color { ui.Color.clear() }
+
+priv fn line<Msg>(mut v: ui.View<Msg>, key: str, text: str, w: ui.Sizing, size: f32, face: u8, color: ui.Color) {
+    let style = look.text_style(mut v, size, face, color)
+    v.text_box(key, text, w, .Fixed(20.0), style)
+}
+
+priv fn rule<Msg>(mut v: ui.View<Msg>, key: str, inset: f32, c: look.Colors) {
+    let style = v.style(ui.Style { bg: .Some(c.popover_rule) })
+    v.col(key, ui.Box { h: .Fixed(0.5), pad: ui.Insets.xy(inset, 0.0) }) { mut v => v.rect("line", ui.Box { h: .Fixed(0.5), style }) }
+}
+
+/// One cap for each symbol of `⌘⇧C`, and one for a word such as `Space`.
+priv fn caps<Msg>(mut v: ui.View<Msg>, key: str, label: str, on: bool, c: look.Colors) {
+    let back = v.style(ui.Style { bg: .Some(if on { c.fill_3 } else { c.fill_2 }), radius: look.KEY_SMALL_RADIUS })
+    v.row(key, ui.Box { w: .Hug, gap: look.KEY_GAP, align: .Center }) { mut v =>
+        let at: u64 = 0
+        let n: u64 = 0
+        while at < label.len() {
+            if label.byte(at) == ' ' {
+                at += 1
+                continue
+            }
+            let end = at + 1
+            if std.text.is_ascii_alnum(label.byte(at)) {
+                while end < label.len() && std.text.is_ascii_alnum(label.byte(end)) { end += 1 }
+            } else {
+                while end < label.len() && (label.byte(end) & 192) == 128 { end += 1 }
+            }
+            v.row_ix(n, ui.Box { w: .Hug, h: .Fixed(look.KEY_SMALL_H), min_w: look.KEY_SMALL_H, align: .Center, justify: .Center, style: back, pad: ui.Insets.xy(look.KEY_PAD_X, 0.0) }) { mut v =>
+                let ink = look.text_style(mut v, look.TYPE_KEY_SMALL, look.WEIGHT_KEY, if on { c.ink } else { c.dim })
+                v.text_box("key", label[at..end], .Hug, .Hug, ink)
+            }
+            at = end
+            n += 1
+        }
+    }
+}
+
+priv fn symbol<Msg>(mut v: ui.View<Msg>, name: str, color: ui.Color) {
+    v.system_symbol("icon", name, 14.0, 12.0, 1, .Color(color))
+}
+
+priv fn field_style<Msg>(mut v: ui.View<Msg>, size: f32, empty: bool, c: look.Colors) -> ui.StyleId {
+    v.style(ui.Style {
+        font: ui.Font.sized(size, ui.FACE_REGULAR), color: .Some(if empty { c.faint } else { c.title }), caret_ink: .Some(c.caret),
+        bg: .Some(clear()), hover_bg: .Some(clear()), pressed_bg: .Some(clear()), pad: ui.Insets.zero(),
+    })
+}
+
+/// The popover in the corner over the list, rising into place; a closing one is drawn until it has faded.
+/// Draw it last and every frame, so that the movement has somewhere to start from.
+pub fn draw(m: Menu, mut v: ui.View<Msg>, c: look.Colors) {
+    let p = std.num.clamp(v.spring("actions popover", if m.open { 1.0 } else { 0.0 }, MOTION), 0.0, 1.0)
+    if !m.open && p < 0.004 { return }
+    let lift = ((1.0 - p) * RISE * 2.0).round() / 2.0
+    v.stack("actions", ui.Box { h: .Fill }) { mut v =>
+        if m.open {
+            let away = v.style(ui.Style { font: ui.Font.sized(0.0, ui.FACE_REGULAR), bg: .Some(clear()), hover_bg: .Some(clear()), pressed_bg: .Some(clear()), pad: ui.Insets.zero() })
+            v.button_box("outside", "Close actions", .Fill, .Fill, away, .Outside)
+        }
+        let corner = ui.Insets { left: 0.0, top: 0.0, right: look.POPOVER_INSET, bottom: look.POPOVER_INSET - lift }
+        v.col("corner", ui.Box { h: .Fill, justify: .End, align: .End, pad: corner }) { mut v =>
+            let surface = v.style(ui.Style {
+                bg: .Some(c.popover), radius: look.POPOVER_RADIUS, squircle: true, border_w: look.RULE_W, border: .Some(c.popover_rim),
+                shadow_blur: 14.0, shadow_dy: 6.0, shadow_alpha: 0.4, opacity: std.num.min(p * 1.5, 1.0),
+            })
+            v.col("popover", ui.Box { w: .Fixed(look.POPOVER_W), style: surface }) { mut v =>
+                v.on_input { move e =>
+                    match e.kind {
+                        .Wheel { dy, .. } => .Send(.Wheel(dy))
+                        .Down { .. } => .Take
+                        _ => .Pass
+                    }
+                }
+                match m.editor {
+                    .None => draw_rows(m, mut v, c)
+                    .Alias { alias } => draw_alias(alias, mut v, c)
+                    .Shortcut { recorder } => draw_recorder(recorder, mut v, c)
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_rows(m: Menu, mut v: ui.View<Msg>, c: look.Colors) {
+    let n = m.count()
+    let filtering = !m.query.value.is_empty()
+    v.rect("top", ui.Box { h: .Fixed(look.POPOVER_PAD) })
+    if n == 0 {
+        v.row("none", ui.Box { h: .Fixed(look.POPOVER_ROW_H), align: .Center, pad: ui.Insets.xy(SPINE, 0.0) }) { mut v =>
+            line(mut v, "text", "No matching actions", .Fill, look.TYPE_BODY, ui.FACE_REGULAR, c.faint)
+        }
+    }
+    for at in m.scroll..std.num.min(m.scroll + PAGE, n) {
+        let i = m.index(at)
+        let selected = at == m.selected
+        let divided = !filtering && at > m.scroll && m.actions[i].group != m.actions[m.index(at - 1)].group
+        v.col_ix(at, ui.Box {}) { mut v =>
+            if divided {
+                v.col("divider", ui.Box { h: .Fixed(DIVIDER_H), justify: .Center }) { mut v => rule(mut v, "rule", 0.0, c) }
+            }
+            draw_row(m.actions[i], at, selected, mut v, c)
+        }
+    }
+    v.rect("under rows", ui.Box { h: .Fixed(look.POPOVER_PAD) })
+    rule(mut v, "over query", 0.0, c)
+    v.row("query", ui.Box { h: .Fixed(INPUT_H), align: .Center, pad: ui.Insets.xy(SPINE, 0.0) }) { mut v =>
+        let style = field_style(mut v, look.TYPE_BODY, m.query.value.is_empty(), c)
+        v.text_field("filter", "Filter actions…", m.query, ui.FieldSpec { h: .Fixed(20.0), style }) { move change => .Query(move change) }
+    }
+}
+
+priv fn draw_row(a: Action, at: u64, selected: bool, mut v: ui.View<Msg>, c: look.Colors) {
+    let ink = if a.dangerous { c.danger } else if selected { c.title } else { c.ink }
+    let tint = if a.dangerous { c.danger } else if selected { c.title } else { c.dim }
+    v.col("row", ui.Box { pad: ui.Insets.xy(look.POPOVER_PAD, 0.0) }) { mut v =>
+        let pill = v.style(ui.Style {
+            bg: .Some(if selected { c.active } else { clear() }), radius: look.POPOVER_ROW_RADIUS,
+            border_w: 0.5, border: .Some(if selected { c.active_rim } else { clear() }),
+        })
+        v.row("pill", ui.Box { h: .Fixed(look.POPOVER_ROW_H), gap: 8.0, align: .Center, style: pill, pad: ui.Insets.xy(SPINE - look.POPOVER_PAD, 0.0) }) { mut v =>
+            v.on_click(.Choose(at))
+            v.describe(if selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, a.title)
+            symbol(mut v, a.icon, tint)
+            line(mut v, "title", a.title, .Fill, look.TYPE_BODY, ui.FACE_REGULAR, ink)
+            if !a.shortcut.is_empty() { caps(mut v, "caps", a.shortcut, selected, c) }
+        }
+    }
+}
+
+priv fn named<Msg>(mut v: ui.View<Msg>, n: Named, status: str, c: look.Colors) {
+    v.row("named", ui.Box { h: .Fixed(INPUT_H), gap: 8.0, align: .Center, pad: ui.Insets.xy(SPINE, 0.0) }) { mut v =>
+        if n.app.is_empty() {
+            symbol(mut v, if n.symbol.is_empty() { "keyboard" } else { n.symbol }, c.dim)
+        } else {
+            v.icon("icon", n.app, ui.Size { w: 14.0, h: 14.0 }, ui.IconSpec { kind: .File, tint: .Native(1.0) })
+        }
+        line(mut v, "title", n.title, .Fill, look.TYPE_UI, look.WEIGHT_HINT, c.ink)
+        if !status.is_empty() { line(mut v, "status", status, .Hug, look.TYPE_CHIP, look.WEIGHT_HINT, c.dim) }
+    }
+}
+
+priv fn hint(mut v: ui.View<Msg>, key: str, label: str, keys: str, c: look.Colors, move msg: Msg) {
+    v.row(key, ui.Box { w: .Hug, gap: 5.0, align: .Center }) { mut v =>
+        v.on_click(move msg)
+        v.describe(0, label)
+        line(mut v, "label", label, .Hug, look.TYPE_UI, look.WEIGHT_HINT, c.faint)
+        caps(mut v, "caps", keys, false, c)
+    }
+}
+
+priv fn footer<Msg>(mut v: ui.View<Msg>, c: look.Colors, hints: |mut ui.View<Msg>| -> ()) {
+    rule(mut v, "over footer", 0.0, c)
+    v.row("footer", ui.Box { h: .Fixed(INPUT_H), gap: 12.0, align: .Center, pad: ui.Insets.xy(SPINE, 0.0) }) { mut v => hints(mut v) }
+}
+
+priv fn draw_alias(a: AliasEditor, mut v: ui.View<Msg>, c: look.Colors) {
+    named(mut v, a.named, if a.current.is_empty() { "Set Alias" } else { "Edit Alias" }, c)
+    v.col("entry", ui.Box { pad: ui.Insets.xy(SPINE, 0.0) }) { mut v =>
+        let well = v.style(ui.Style { bg: .Some(c.fill_2), radius: look.FIELD_RADIUS, border_w: 1.0, border: .Some(c.accent_rim) })
+        v.row("well", ui.Box { h: .Fixed(look.POPOVER_ROW_H), align: .Center, style: well, pad: ui.Insets.xy(look.FIELD_PAD_X, 0.0) }) { mut v =>
+            let style = field_style(mut v, look.TYPE_LABEL, a.field.value.is_empty(), c)
+            v.text_field("alias", "Alias, e.g. ${alias_example(a.named.title)} (comma-separated)", a.field, ui.FieldSpec { h: .Fixed(20.0), style }) { move change => .AliasText(move change) }
+        }
+    }
+    if !a.note.is_empty() {
+        v.row("note", ui.Box { pad: ui.Insets { left: SPINE, top: 4.0, right: SPINE, bottom: 0.0 } }) { mut v =>
+            line(mut v, "text", a.note, .Fill, look.TYPE_UI, ui.FACE_REGULAR, c.warn)
+        }
+    }
+    v.rect("under entry", ui.Box { h: .Fixed(SPINE) })
+    footer(mut v, c) { mut v =>
+        if !a.current.is_empty() { hint(mut v, "remove", "Remove", "⌘⌫", c, .AliasRemove) }
+        v.spacer("space", .Fill, .Fixed(1.0))
+        hint(mut v, "cancel", "Cancel", "Esc", c, .AliasCancel)
+        hint(mut v, "save", "Save", "↵", c, .AliasSave)
+    }
+}
+
+priv fn draw_recorder(r: Recorder, mut v: ui.View<Msg>, c: look.Colors) {
+    named(mut v, r.named, "", c)
+    let chord: view str = if r.offered is .Some(o) { o.label } else if !r.held.is_empty() { r.held } else { r.existing }
+    let lit = !r.held.is_empty() || r.offered.is_some()
+    v.col("body", ui.Box { h: .Fixed(RECORDER_BODY_H), gap: 8.0, align: .Center, justify: .Center, pad: ui.Insets.xy(SPINE, 0.0) }) { mut v =>
+        if chord.is_empty() { line(mut v, "prompt", "Press a shortcut", .Hug, look.TYPE_UI, ui.FACE_REGULAR, c.dim) } else { caps(mut v, "chord", chord, lit, c) }
+        if !r.note.is_empty() {
+            let plain = r.offered is .Some(o) && o.replaces
+            line(mut v, "note", r.note, .Hug, look.TYPE_UI, ui.FACE_REGULAR, if plain { c.ink } else { c.warn })
+        }
+    }
+    footer(mut v, c) { mut v =>
+        if !r.existing.is_empty() && r.offered.is_none() { hint(mut v, "delete", "Delete", "⌫", c, .ShortcutRemove) }
+        v.spacer("space", .Fill, .Fixed(1.0))
+        hint(mut v, "cancel", "Cancel", "⎋", c, .ShortcutCancel)
+        if r.offered is .Some(o) { hint(mut v, "confirm", if o.replaces { "Replace" } else { "Bind" }, "↵", c, .ShortcutConfirm) }
+    }
+}
+
+priv const CARD_W: f32 = 404.0
+priv const CARD_ROWS: u64 = 7
+priv const CARD_ROW_H: f32 = 32.0
+
+priv fn centred(mut v: ui.View<OpenWithMsg>, key: str, text: str, size: f32, face: u8, color: ui.Color) {
+    v.row(key, ui.Box { h: .Fixed(22.0), justify: .Center, align: .Center }) { mut v => line(mut v, "text", text, .Hug, size, face, color) }
+}
+
+/// The `Open In…` card over a dimmed window.
+pub fn draw_open_with(o: OpenWith, mut v: ui.View<OpenWithMsg>, c: look.Colors) {
+    if !o.open { return }
+    let n = o.found.len()
+    let shown = std.num.min(n, CARD_ROWS)
+    let first = if o.selected < shown { 0 } else { std.num.min(o.selected + 1 - shown, n - shown) }
+    v.stack("open with", ui.Box { h: .Fill }) { mut v =>
+        let scrim = v.style(ui.Style { font: ui.Font.sized(0.0, ui.FACE_REGULAR), bg: .Some(ui.Color.from_rgb(0x000000, 0.25)), hover_bg: .Some(ui.Color.from_rgb(0x000000, 0.25)), pressed_bg: .Some(ui.Color.from_rgb(0x000000, 0.25)), pad: ui.Insets.zero() })
+        v.button_box("outside", "Close", .Fill, .Fill, scrim, .Outside)
+        v.col("middle", ui.Box { h: .Fill, justify: .Center, align: .Center }) { mut v =>
+            let surface = v.style(ui.Style {
+                bg: .Some(c.popover), radius: look.SHEET_RADIUS, squircle: true, border_w: look.RULE_W, border: .Some(c.popover_rim),
+                shadow_blur: 28.0, shadow_dy: 12.0, shadow_alpha: 0.45,
+            })
+            v.col("card", ui.Box { w: .Fixed(CARD_W), style: surface, pad: ui.Insets { left: 10.0, top: 13.0, right: 10.0, bottom: 10.0 } }) { mut v =>
+                v.on_input { move e => match e.kind { .Down { .. } => .Take, _ => .Pass } }
+                centred(mut v, "title", "Open In…", look.TYPE_HEADLINE, look.WEIGHT_HEADLINE, c.title)
+                centred(mut v, "file", o.file_name, look.TYPE_UI, ui.FACE_REGULAR, c.dim)
+                v.rect("over filter", ui.Box { h: .Fixed(5.0) })
+                v.col("filter", ui.Box { pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
+                    let well = v.style(ui.Style { bg: .Some(c.fill_2), radius: look.FIELD_RADIUS })
+                    v.row("well", ui.Box { h: .Fixed(32.0), gap: 8.0, align: .Center, style: well, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+                        symbol(mut v, "magnifyingglass", c.faint)
+                        let style = field_style(mut v, look.TYPE_UI, o.query.value.is_empty(), c)
+                        v.text_field("apps", "Filter apps…", o.query, ui.FieldSpec { h: .Fixed(20.0), style }) { move change => .Query(move change) }
+                    }
+                }
+                v.rect("under filter", ui.Box { h: .Fixed(10.0) })
+                if n == 0 { centred(mut v, "none", "No matching apps", look.TYPE_UI, ui.FACE_REGULAR, c.faint) }
+                for at in first..first + shown {
+                    let app = o.apps[o.found[at].to_u64()]
+                    let selected = at == o.selected
+                    v.col_ix(at, ui.Box { h: .Fixed(CARD_ROW_H), pad: ui.Insets.xy(0.0, 2.0) }) { mut v =>
+                        let pill = v.style(ui.Style { bg: .Some(if selected { c.fill_3 } else { clear() }), hover_bg: .Some(if selected { c.fill_3 } else { c.fill_2 }), radius: look.POPOVER_ROW_RADIUS })
+                        v.row("pill", ui.Box { h: .Fixed(28.0), gap: 10.0, align: .Center, style: pill, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+                            v.on_click(.Choose(at))
+                            v.describe(if selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, app.name)
+                            v.icon("icon", app.path, ui.Size { w: 20.0, h: 20.0 }, ui.IconSpec { kind: .File, tint: .Native(1.0) })
+                            line(mut v, "name", app.name, .Fill, look.TYPE_UI, ui.FACE_REGULAR, if selected { c.title } else { c.ink })
+                            if app.is_default { line(mut v, "default", "Default", .Hug, look.TYPE_MICRO, ui.FACE_REGULAR, if selected { c.dim } else { c.faint }) }
+                        }
+                    }
+                }
+                v.rect("over hints", ui.Box { h: .Fixed(14.0) })
+                v.row("hints", ui.Box { h: .Fixed(20.0), gap: look.FOOTER_GAP, align: .Center, justify: .Center }) { mut v =>
+                    for (keys, label) in [("↑↓", "Select"), ("↵", "Open"), ("⎋", "Close")] {
+                        v.row(label, ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                            caps(mut v, "caps", keys, false, c)
+                            line(mut v, "label", label, .Hug, look.TYPE_UI, look.WEIGHT_HINT, c.faint)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

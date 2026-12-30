@@ -1,0 +1,164 @@
+namespace actions
+
+pub enum Editor {
+    None
+    Alias { alias: AliasEditor }
+    Shortcut { recorder: Recorder }
+}
+
+/// The row an editor names: an app's path, or else an SF Symbol, and its title.
+pub struct Named { pub title: str, pub app: str = "", pub symbol: str = "" }
+
+pub struct AliasEditor {
+    pub named: Named,
+    /// The saved aliases joined with ", ", or empty.
+    pub current: str,
+    pub field: ui.TextField,
+    pub note: str = "",
+}
+
+/// What the rules for aliases made of a draft.
+pub enum AliasResult {
+    Save
+    Clear
+    Unchanged
+    Taken { alias: str, owner: str }
+    TooLong { alias: str, max: u64 }
+}
+
+pub fn Menu.edit_alias(mut m: Menu, move named: Named, current: str) {
+    let field = ui.TextField {}
+    field.set(current)
+    field.select_all()
+    m.editor = .Alias(AliasEditor { named: move named, current: current.clone(), field: move field })
+    m.open = true
+}
+
+fn Menu.type_alias(mut m: Menu, move change: ui.FieldChange) {
+    if m.editor is .Alias { alias } {
+        let before = alias.field.value.clone()
+        let _ = alias.field.apply_change(change)
+        if alias.field.value != before { alias.note = "" }
+    }
+}
+
+/// Shown under the field, for a save that failed.
+pub fn Menu.alias_note(mut m: Menu, note: str) {
+    if m.editor is .Alias { alias } { alias.note = note.clone() }
+}
+
+pub fn Menu.alias_result(mut m: Menu, move result: AliasResult) {
+    match move result {
+        .Save | .Unchanged => m.close()
+        .Clear => if m.editor is .Alias { alias } {
+            if alias.current.is_empty() {
+                alias.field.set("")
+                alias.note = "Type an alias first"
+            } else {
+                m.close()
+            }
+        }
+        .Taken { alias, owner } => m.alias_note("\"$alias\" already opens $owner")
+        .TooLong { alias, max } => m.alias_note("\"$alias\" is too long (max $max bytes)")
+    }
+}
+
+fn Menu.alias_press(mut m: Menu, p: Press, saved: bool) -> Step {
+    let k = p.mods
+    if only_cmd(k) && letter(p, 'q') { return .Pass }
+    if p.key is .Escape || (k.cmd && letter(p, 'k')) {
+        m.close()
+        return .Closed
+    }
+    if p.key is .Enter {
+        if m.editor is .Alias { alias } { return .SaveAlias(alias.field.value.clone()) }
+    }
+    if p.key is .Backspace && k.cmd {
+        if saved { return .RemoveAlias }
+        if m.editor is .Alias { alias } { alias.field.set("") }
+        return .Stay
+    }
+    if p.key is .Up || p.key is .Down || p.key is .PageUp || p.key is .PageDown || p.key is .Tab { return .Stay }
+    if k.cmd && p.key is .Char { .. } && !letter(p, 'a') && !letter(p, 'c') && !letter(p, 'v') && !letter(p, 'x') && !letter(p, 'z') { return .Stay }
+    .Pass
+}
+
+/// A short alias to suggest: the initials of the words, or the first two letters of one word.
+fn alias_example(title: str) -> str {
+    let low = std.text.lower(title)
+    let initials = std.bytes.Bytes.with_capacity(4)
+    let first_two = std.bytes.Bytes.with_capacity(2)
+    let at_start = true
+    for i in 0..low.len() {
+        let b = low.byte(i)
+        if !std.text.is_ascii_alnum(b) {
+            at_start = true
+            continue
+        }
+        if at_start && initials.len() < 4 { initials.push_byte(b) }
+        if first_two.len() < 2 { first_two.push_byte(b) }
+        at_start = false
+    }
+    let best = if initials.len() >= 2 { initials } else { first_two }
+    try { best.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+pub struct Offered {
+    pub label: str,
+    /// Return takes it from another row; otherwise it is a chord many apps use.
+    pub replaces: bool,
+}
+
+pub struct Recorder {
+    pub named: Named,
+    /// The label of the row's shortcut, or empty.
+    pub existing: str,
+    pub held: str = "",
+    pub note: str = "",
+    pub offered: Option<Offered> = .None,
+    /// Opened from the menu's rows, so Cancel goes back to them.
+    priv from_rows: bool = false,
+}
+
+/// What the rules for shortcuts made of a key, a click or letting go.
+pub enum ShortcutResult {
+    Listening { held: str }
+    Note { text: str }
+    Pending { label: str, note: str, replaces: bool }
+    Saved
+    Removed
+    Closed
+    Cancelled
+}
+
+pub fn Menu.record(mut m: Menu, move named: Named, existing: str) {
+    let from_rows = m.open && !m.actions.is_empty()
+    m.editor = .Shortcut(Recorder { named: move named, existing: existing.clone(), from_rows })
+    m.open = true
+}
+
+pub fn Menu.shortcut_result(mut m: Menu, move result: ShortcutResult) {
+    if !(m.editor is .Shortcut { .. }) { return }
+    match move result {
+        .Listening { held } => if m.editor is .Shortcut { recorder } {
+            recorder.offered = .None
+            if !held.is_empty() { recorder.note = "" }
+            recorder.held = held
+        }
+        .Note { text } => if m.editor is .Shortcut { recorder } {
+            recorder.offered = .None
+            recorder.held = ""
+            recorder.note = text
+        }
+        .Pending { label, note, replaces } => if m.editor is .Shortcut { recorder } {
+            recorder.offered = .Some(Offered { label, replaces })
+            recorder.held = ""
+            recorder.note = note
+        }
+        .Saved | .Removed | .Closed => m.close()
+        .Cancelled => {
+            let back = m.editor is .Shortcut { recorder } && recorder.from_rows
+            if back { m.editor = .None } else { m.close() }
+        }
+    }
+}
