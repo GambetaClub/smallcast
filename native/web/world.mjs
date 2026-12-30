@@ -25,6 +25,6 @@ const pictures = Object.fromEntries(things.filter(t => t.path.endsWith('.png')).
 
 writeFileSync(out, JSON.stringify({
   made_ms: Math.floor(statSync(join(data, 'clipboard.json')).mtimeMs), home: HOME, pictures, things,
-  snippets: saved('workspaces/default/snippets.json'), quicklinks: saved('workspaces/default/quicklinks.json'), clipboard: saved('clipboard.json'),
+  snippets: saved('workspaces/default/snippets.json'), quicklinks: saved('workspaces/default/quicklinks.json'), clipboard: saved('clipboard.json'), recents: saved('recents.json'),
   apps: apps.map(name => ({ name, path: `/System/Applications/${name}.app` })),
 }))

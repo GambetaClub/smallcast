@@ -1,0 +1,91 @@
+namespace smallcast.web
+
+priv const CORES: u64 = 8
+// Ticks of one core in a second. A real Mac counts 100; more of them make a finer curve.
+priv const TICKS: f64 = 1000.0
+priv const SECOND_NS: u64 = 1_000_000_000
+priv const PAGE: u64 = 16_384
+priv const GB: u64 = 1_073_741_824
+priv const DISK: u64 = 994_662_584_320
+
+/// The invented Mac at work: counters that go on by one second at each reading.
+struct Sample {
+    second: u64 = 0
+    priv worked: [u32; 8] = [0; 8]
+    priv idle: [u32; 8] = [0; 8]
+    priv received: u64 = 0
+    priv sent: u64 = 0
+    ended: Vec<u64> = []
+}
+
+// Two waves that never meet at the same place, with a rise now and then. Between 0 and 1.
+priv fn wave(second: u64, phase: f64) -> f64 {
+    let x = second.to_f64()
+    let calm = 0.31 * std.f64.sin(x * 0.19 + phase) + 0.19 * std.f64.sin(x * 0.53 + phase * 1.7)
+    let rise = std.f64.pow(std.num.max(std.f64.sin(x * 0.083 + phase * 2.3), 0.0), 9.0) * 0.4
+    std.num.clamp(0.42 + calm * 0.55 + rise, 0.0, 1.0)
+}
+
+fn Sample.next(mut s: Sample) -> monitor.Reading {
+    s.second += 1
+    let r = monitor.Reading.empty()
+    r.mono_ns = s.second * SECOND_NS
+    r.core_count = CORES
+    for core in 0..CORES {
+        let busy = (TICKS * 0.6 * wave(s.second, core.to_f64() * 0.15)).to_u32()
+        s.worked[core] = s.worked[core] + busy
+        s.idle[core] = s.idle[core] + (TICKS.to_u32() - busy)
+        r.cores[core] = monitor.Core { user: s.worked[core], idle: s.idle[core] }
+    }
+    s.received += (wave(s.second, 1.3) * 2_100_000.0).to_u64()
+    s.sent += (wave(s.second, 2.1) * 420_000.0).to_u64()
+    r.iface_count = 1
+    let name: [u8; 16] = [0; 16]
+    let en0 = std.bytes.of_str("en0")
+    for i in 0..en0.len() { name[i] = en0[i] }
+    r.ifaces[0] = monitor.Iface { name, rx: s.received, tx: s.sent }
+    r.page_size = PAGE
+    r.mem_total = 32 * GB
+    r.internal_pages = ((18.4 + 1.6 * wave(s.second, 2.8)) * GB.to_f64() / PAGE.to_f64()).to_u64()
+    r.pressure_level = 1
+    r.disk_total = DISK
+    r.disk_free = 412_400_000_000
+    r.battery = true
+    r.charging = true
+    r.on_ac = true
+    r.capacity = 84
+    r.capacity_max = 100
+    r.to_full = 52
+    r
+}
+
+// PID, share of a core in tenths of a percent, megabytes, port, name, command.
+priv const RUNNING: [(u64, u64, u64, u64, str, str); 12] = [
+    (4821, 142, 218, 3000, "node", "/usr/local/bin/node serve --port 3000"),
+    (5104, 86, 312, 5173, "preview", "/usr/local/bin/preview --watch site"),
+    (612, 61, 402, 0, "WindowServer", "/System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer -daemon"),
+    (2910, 44, 480, 4096, "orbit-server", "/usr/local/bin/orbit-server --port 4096"),
+    (7731, 31, 540, 0, "Photos", "/System/Applications/Photos.app/Contents/MacOS/Photos"),
+    (6211, 18, 96, 8080, "python3", "/usr/bin/python3 -m http.server 8080"),
+    (3307, 14, 188, 0, "Mail", "/System/Applications/Mail.app/Contents/MacOS/Mail"),
+    (3312, 9, 164, 0, "Calendar", "/System/Applications/Calendar.app/Contents/MacOS/Calendar"),
+    (8120, 7, 128, 0, "Terminal", "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal"),
+    (3350, 5, 142, 0, "Notes", "/System/Applications/Notes.app/Contents/MacOS/Notes"),
+    (4410, 2, 38, 0, "smallcast", "/Applications/smallcast.app/Contents/MacOS/smallcast"),
+    (5533, 1, 24, 5432, "postgres", "/usr/local/bin/postgres -D /usr/local/var/postgres"),
+]
+
+fn Sample.listing(s: Sample, since: f64) -> monitor.Listing {
+    // So that the first listing is not at the very start of its clock.
+    let mono_ns = (since * NS_IN_MS).to_u64() + SECOND_NS
+    let out: Vec<monitor.Process> = []
+    for (pid, share, mem_mb, port, name, command) in RUNNING {
+        if s.ended.contains(pid) { continue }
+        let p = monitor.Process.new(pid, name.clone(), command.clone())
+        p.cpu_ns = mono_ns / 1000 * share
+        p.mem_mb = mem_mb
+        p.port = port
+        out.push(move p)
+    }
+    monitor.Listing { mono_ns, processes: move out }
+}

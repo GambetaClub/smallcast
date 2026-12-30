@@ -1,0 +1,3 @@
+
+In this folder, icons.js, motion.js, windows.js and demo.css are adapted from the website of
+Switchblade, at the same commit and under the same licence as above.

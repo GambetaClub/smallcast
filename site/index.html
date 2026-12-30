@@ -1,157 +1,396 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>smallcast, a keyboard launcher for macOS</title>
-  <meta name="description" content="A keyboard launcher for macOS. Open apps, find files, paste snippets and get back what you copied. Free and open source.">
-  <meta name="theme-color" content="#0c0a0a">
-  <link rel="canonical" href="https://gambetaclub.github.io/smallcast/">
-  <meta property="og:type" content="website">
-  <meta property="og:url" content="https://gambetaclub.github.io/smallcast/">
-  <meta property="og:title" content="smallcast, a keyboard launcher for macOS">
-  <meta property="og:description" content="A keyboard launcher for macOS. Open apps, find files, paste snippets and get back what you copied. Free and open source.">
-  <meta property="og:image" content="https://raw.githubusercontent.com/GambetaClub/smallcast/main/docs/assets/social-preview.png">
-  <meta property="og:image:width" content="1280">
-  <meta property="og:image:height" content="640">
-  <meta property="og:image:alt" content="smallcast. One shortcut for apps, files, snippets and links.">
-  <meta name="twitter:card" content="summary_large_image">
-  <link rel="icon" type="image/png" href="favicon.png">
-  <link rel="stylesheet" href="style.css">
-  <script type="module" src="demo/start.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>smallcast: a small, fast launcher for macOS</title>
+<meta name="description" content="smallcast opens apps, finds files, pastes snippets and brings back what you copied. A free, open source launcher for macOS in a 4.2 MB download.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0B0A0B">
+<link rel="canonical" href="https://gambetaclub.github.io/smallcast/">
+<link rel="icon" href="./favicon.ico" sizes="32x32">
+<link rel="icon" href="./favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<link rel="manifest" href="./site.webmanifest">
+<link rel="describedby" href="./llms.txt" type="text/plain">
+<link rel="preload" as="image" type="image/webp" href="./pictures/view-1.webp">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="smallcast">
+<meta property="og:title" content="smallcast: a small, fast launcher">
+<meta property="og:description" content="Open apps, find files, paste snippets and get back what you copied. Free and open source, for macOS, in a 4.2 MB download.">
+<meta property="og:url" content="https://gambetaclub.github.io/smallcast/">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="https://raw.githubusercontent.com/GambetaClub/smallcast/main/docs/assets/social-preview.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="smallcast. One shortcut for apps, files, snippets and links.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="smallcast: a small, fast launcher">
+<meta name="twitter:description" content="Open apps, find files, paste snippets and get back what you copied. Free and open source, for macOS, in a 4.2 MB download.">
+<meta name="twitter:image" content="https://raw.githubusercontent.com/GambetaClub/smallcast/main/docs/assets/social-preview.png">
+<meta name="twitter:image:alt" content="smallcast. One shortcut for apps, files, snippets and links.">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://gambetaclub.github.io/smallcast/#app",
+      "name": "smallcast",
+      "description": "A keyboard launcher for macOS that opens apps, finds files, pastes snippets and brings back what you copied.",
+      "url": "https://gambetaclub.github.io/smallcast/",
+      "downloadUrl": "https://github.com/GambetaClub/smallcast/releases/latest/download/smallcast.dmg",
+      "applicationCategory": "UtilitiesApplication",
+      "operatingSystem": "macOS 15",
+      "processorRequirements": "Apple silicon (arm64)",
+      "softwareVersion": "0.4.0",
+      "fileSize": "4.2 MB",
+      "image": "https://gambetaclub.github.io/smallcast/icon-512.png",
+      "screenshot": "https://gambetaclub.github.io/smallcast/pictures/view-1.webp",
+      "isAccessibleForFree": true,
+      "license": "https://opensource.org/license/mit",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "publisher": { "@id": "https://gambetaclub.github.io/smallcast/#org" }
+    },
+    {
+      "@type": "Organization",
+      "@id": "https://gambetaclub.github.io/smallcast/#org",
+      "name": "GambetaClub",
+      "url": "https://github.com/GambetaClub"
+    }
+  ]
+}
+</script>
+<script>if(window.WebGL2RenderingContext)document.documentElement.dataset.ink=''</script>
+<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./icon.css">
+<link rel="stylesheet" href="./versus.css">
 </head>
 <body>
-  <header>
-    <strong>smallcast</strong>
-    <a href="https://github.com/GambetaClub/smallcast">GitHub</a>
+<div class="top">
+  <header class="bar">
+    <div class="col">
+      <a class="brand" href="#main" aria-label="smallcast">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M7 1.5H17A5.5 5.5 0 0 1 22.5 7V17A5.5 5.5 0 0 1 17 22.5H7A5.5 5.5 0 0 1 1.5 17V7A5.5 5.5 0 0 1 7 1.5ZM15.200 6.400V11.200A1 1 0 0 1 14.200 12.200H10.600V9.300L5.200 13.600L10.600 17.900V15H14.200A3.800 3.800 0 0 0 18 11.200V6.400Z"/></svg>smallcast
+      </a>
+      <nav aria-label="Page">
+        <a href="#speed">Speed</a>
+        <a href="https://github.com/GambetaClub/smallcast">GitHub</a>
+        <a href="#download">Download</a>
+      </nav>
+    </div>
   </header>
 
-  <main>
-    <div class="hero">
-      <div>
-        <h1>Type a few letters. Press&nbsp;Return.</h1>
-        <p class="promise">smallcast is a keyboard launcher for macOS. Press <span class="chord"><kbd>⌘</kbd> <kbd>Space</kbd></span> in any app to open apps, find files, paste snippets and get back what you copied.</p>
-        <div class="get">
-          <a class="key" href="https://github.com/GambetaClub/smallcast/releases/latest/download/smallcast.dmg">Download for macOS
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5v5a4 4 0 0 1-4 4H4.500M9.500 8.500 4 14l5.500 5.500"/></svg>
-          </a>
-          <p>Free and open source. Apple silicon, macOS 15 or later</p>
-        </div>
+  <main id="main">
+    <div class="hero col">
+      <button class="icon" type="button" aria-label="Press the key">
+        <img src="./assets/icon-base.webp" width="400" height="400" alt="">
+        <img class="key" src="./assets/icon-key.webp" width="400" height="400" alt="">
+        <img class="glow" src="./assets/icon-glow.webp" width="400" height="400" alt="">
+      </button>
+      <h1>A small, fast launcher.</h1>
+      <p class="lead">One shortcut opens your apps, finds files, pastes snippets and brings back what you copied. Written in <a class="blood-chip" href="https://github.com/anomalyco/blood" target="_blank" rel="noopener"><svg viewBox="346 292 332 462" aria-hidden="true"><path d="M 494.75 307.37 A 20.0 20.0 0 0 1 529.25 307.37 L 648.24 509.99 A 158.0 158.0 0 1 1 375.76 509.99 Z" fill="#e5243f"/></svg>Blood</a> for macOS.</p>
+      <div class="get">
+        <a class="cta" href="https://github.com/GambetaClub/smallcast/releases/latest/download/smallcast.dmg">Download for macOS</a>
+        <p>4.2 MB · Apple silicon · Updates itself<br>Free and <a href="https://github.com/GambetaClub/smallcast">open source</a></p>
       </div>
-      <img src="pictures/icon.webp" width="512" height="512" alt="The smallcast icon: a glossy red Return key with a cream arrow">
     </div>
 
-    <div class="panel">
-      <fieldset class="switch">
-        <legend>Theme</legend>
-        <div>
-          <input type="radio" name="theme" id="system"><label for="system">System</label>
-          <input type="radio" name="theme" id="blood" checked><label for="blood">Blood</label>
+    <div class="show col" id="app">
+      <div class="shots">
+        <img class="s1" src="./pictures/view-1.webp" width="1500" height="920" fetchpriority="high" alt="The smallcast panel: a search field above a list of apps, files, links and snippets.">
+        <img class="s2" src="./pictures/view-2.webp" width="1500" height="920" loading="lazy" alt="The clipboard history: copied texts, each with its length and age.">
+        <img class="s3" src="./pictures/view-3.webp" width="1500" height="920" loading="lazy" alt="Files found by name, with their folder, size and age.">
+        <img class="s4" src="./pictures/view-4.webp" width="1500" height="920" loading="lazy" alt="A list of snippets, most with a short keyword.">
+        <img class="s5" src="./pictures/view-5.webp" width="1500" height="920" loading="lazy" alt="System Monitor in the smallcast panel.">
+        <img class="s6" src="./pictures/view-6.webp" width="1500" height="920" loading="lazy" alt="The smallcast panel in the Blood theme: black, with a dark red row.">
+      </div>
+      <div class="pick">
+        <fieldset class="views">
+          <legend class="vh">Choose a view</legend>
+          <label><input type="radio" name="view" id="v1" checked>Search</label>
+          <label><input type="radio" name="view" id="v2">Clipboard</label>
+          <label><input type="radio" name="view" id="v3">Files</label>
+          <label><input type="radio" name="view" id="v4">Snippets</label>
+          <label><input type="radio" name="view" id="v5">System Monitor</label>
+          <label><input type="radio" name="view" id="v6">Themes</label>
+        </fieldset>
+        <div class="step" hidden>
+          <button type="button" data-step="-1" aria-label="Previous view">←</button>
+          <button type="button" data-step="1" aria-label="Next view">→</button>
         </div>
-        <p>System follows the light or dark look of macOS. Blood is always dark, with red. In the app you can also keep it Light or Dark.</p>
+      </div>
+      <div class="says">
+        <p class="s1">Apps, files, snippets, links and System Settings in one list. Small typing mistakes are fine.</p>
+        <p class="s2">⌘⇧V lists the last 200 texts you copied. Return pastes one again.</p>
+        <p class="s3">Add <code>:pdf</code> for one kind or <code>:newest</code> for the latest, and drag a row into any app.</p>
+        <p class="s4">Save a text you write often, and paste it at the cursor by its name or keyword.</p>
+        <p class="s5">Processor, memory and network of the last minute, with free disk space and the battery.</p>
+        <p class="s6">System follows the look of macOS. Light and Dark stay that way, and Blood is dark with red.</p>
+      </div>
+    </div>
+
+    <section class="col" aria-labelledby="answers">
+      <h2 id="answers">Answers as you type</h2>
+      <p>Return copies the answer to a sum. On a file or a folder, it opens it.</p>
+      <dl class="rows asks">
+        <div><dt>18% of 240</dt><dd>43.2</dd></div>
+        <div><dt>1,250 + 399</dt><dd>1,649</dd></div>
+        <div><dt>sqrt(2)</dt><dd>1.414213562</dd></div>
+        <div><dt>plan :pdf</dt><dd>garden-plan.pdf</dd></div>
+        <div><dt>/trips</dt><dd>Trips</dd></div>
+      </dl>
+    </section>
+
+    <section class="col" id="speed" aria-labelledby="speed-title">
+<h2 id="speed-title">Next to Switchblade</h2>
+<p>smallcast has the smaller download, takes less disk space, uses less memory, finishes opening sooner and reacts to a letter sooner, while <a class="vs-link" href="https://github.com/anomalyco/switchblade">Switchblade</a> shows the final list sooner, is quicker on the slowest letters and uses less processor time.</p>
+<div class="vs" data-slow="20">
+    <div class="vs-pick" hidden>
+      <fieldset class="vs-tabs">
+        <legend class="vs-vh">Choose what to compare</legend>
+        <label><input type="radio" name="versus" value="Speed" checked>Speed</label>
+        <label><input type="radio" name="versus" value="Memory">Memory</label>
+        <label><input type="radio" name="versus" value="Size">Size</label>
       </fieldset>
-      <div class="frame">
-        <img class="blood" src="pictures/all-blood.webp" width="1520" height="1000" fetchpriority="high" alt="The smallcast panel with the results for the word notes: an app, files, a quicklink and snippets, in the Blood theme">
-        <picture class="system">
-          <source media="(prefers-color-scheme: light)" srcset="pictures/all-light.webp">
-          <img src="pictures/all-dark.webp" width="1520" height="1000" loading="lazy" alt="The smallcast panel with the results for the word notes: an app, files, a quicklink and snippets, in the System theme">
-        </picture>
-      </div>
-      <div class="below"><p>The real app, on invented data.</p></div>
+      <button class="vs-go" type="button" aria-keyshortcuts="R" hidden>Race <kbd aria-hidden="true">↵</kbd></button>
     </div>
+    <div class="vs-panes">
+      <div class="vs-pane" data-tab="Speed">
+        <table class="vs-table vs-lanes" role="table" aria-labelledby="vs-name-speed">
+          <caption><span class="vs-name" id="vs-name-speed">Speed</span><span class="vs-hint"><span class="vs-slow">Slow motion, 20 times slower. </span>Shorter is better. All rows in ms share one scale; processor time has its own.</span></caption>
+          <thead class="vs-vh" role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Measure</th><th role="columnheader" scope="col">smallcast</th><th role="columnheader" scope="col">Switchblade</th><th role="columnheader" scope="col">Better</th></tr></thead>
+          <tbody role="rowgroup">
+          <tr role="row" data-race="1">
+            <th role="rowheader" scope="row">Panel completely drawn</th>
+            <td class="vs-lane vs-best" role="cell" data-value="35.7" data-digits="1"><span class="vs-app" aria-hidden="true">smallcast</span><span class="vs-track" aria-hidden="true"><i style="width:31.621%"></i></span><span class="vs-number"><b>35.7</b>&nbsp;ms</span></td>
+            <td class="vs-lane" role="cell" data-value="75.5" data-digits="1"><span class="vs-app" aria-hidden="true">Switchblade</span><span class="vs-track" aria-hidden="true"><i style="width:66.873%"></i></span><span class="vs-number"><b>75.5</b>&nbsp;ms</span></td>
+            <td class="vs-word" role="cell">smallcast, more than twice as fast</td>
+          </tr>
+          <tr role="row" data-race="2">
+            <th role="rowheader" scope="row">A letter, to the first change</th>
+            <td class="vs-lane vs-best" role="cell" data-value="15" data-digits="1"><span class="vs-app" aria-hidden="true">smallcast</span><span class="vs-track" aria-hidden="true"><i style="width:13.286%"></i></span><span class="vs-number"><b>15.0</b>&nbsp;ms</span></td>
+            <td class="vs-lane" role="cell" data-value="18" data-digits="1"><span class="vs-app" aria-hidden="true">Switchblade</span><span class="vs-track" aria-hidden="true"><i style="width:15.943%"></i></span><span class="vs-number"><b>18.0</b>&nbsp;ms</span></td>
+            <td class="vs-word" role="cell">smallcast, 3.0&nbsp;ms sooner</td>
+          </tr>
+          <tr role="row" data-race="2">
+            <th role="rowheader" scope="row">A letter, to the final list</th>
+            <td class="vs-lane" role="cell" data-value="21" data-digits="1"><span class="vs-app" aria-hidden="true">smallcast</span><span class="vs-track" aria-hidden="true"><i style="width:18.601%"></i></span><span class="vs-number"><b>21.0</b>&nbsp;ms</span></td>
+            <td class="vs-lane vs-best" role="cell" data-value="18.1" data-digits="1"><span class="vs-app" aria-hidden="true">Switchblade</span><span class="vs-track" aria-hidden="true"><i style="width:16.032%"></i></span><span class="vs-number"><b>18.1</b>&nbsp;ms</span></td>
+            <td class="vs-word" role="cell">Switchblade, 2.9&nbsp;ms sooner</td>
+          </tr>
+          <tr role="row" data-race="3">
+            <th role="rowheader" scope="row">Slowest 5% of letters start at</th>
+            <td class="vs-lane" role="cell" data-value="112.9" data-digits="1"><span class="vs-app" aria-hidden="true">smallcast</span><span class="vs-track" aria-hidden="true"><i style="width:100%"></i></span><span class="vs-number"><b>112.9</b>&nbsp;ms</span></td>
+            <td class="vs-lane vs-best" role="cell" data-value="40" data-digits="1"><span class="vs-app" aria-hidden="true">Switchblade</span><span class="vs-track" aria-hidden="true"><i style="width:35.43%"></i></span><span class="vs-number"><b>40.0</b>&nbsp;ms</span></td>
+            <td class="vs-word" role="cell">Switchblade, almost 3 times as fast</td>
+          </tr>
+          <tr role="row">
+            <th role="rowheader" scope="row">Processor time, whole test</th>
+            <td class="vs-lane" role="cell" data-value="2.6" data-digits="1"><span class="vs-app" aria-hidden="true">smallcast</span><span class="vs-track" aria-hidden="true"><i style="width:100%"></i></span><span class="vs-number"><b>2.6</b>&nbsp;s</span></td>
+            <td class="vs-lane vs-best" role="cell" data-value="1.1" data-digits="1"><span class="vs-app" aria-hidden="true">Switchblade</span><span class="vs-track" aria-hidden="true"><i style="width:42.308%"></i></span><span class="vs-number"><b>1.1</b>&nbsp;s</span></td>
+            <td class="vs-word" role="cell">Switchblade, less than half</td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="vs-pane" data-tab="Memory">
+        <table class="vs-table vs-grid" role="table" aria-labelledby="vs-name-memory">
+          <caption><span class="vs-name" id="vs-name-memory">Memory</span><span class="vs-hint">One block is 1 MB. Fewer is better.</span></caption>
+          <thead class="vs-vh" role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Measure</th><th role="columnheader" scope="col">smallcast</th><th role="columnheader" scope="col">Switchblade</th><th role="columnheader" scope="col">Better</th></tr></thead>
+          <tbody role="rowgroup">
+          <tr role="row">
+            <th role="rowheader" scope="row">Memory after use</th>
+            <td class="vs-lane vs-best" role="cell" data-value="73" data-digits="0"><span class="vs-app" aria-hidden="true">smallcast</span><i class="vs-blocks" aria-hidden="true" style="--lines:5;--full:4;--rest:calc(56.25% - 1px)"></i><span class="vs-number"><b>73</b>&nbsp;MB</span></td>
+            <td class="vs-lane" role="cell" data-value="84" data-digits="0"><span class="vs-app" aria-hidden="true">Switchblade</span><i class="vs-blocks" aria-hidden="true" style="--lines:6;--full:5;--rest:calc(25% - 1px)"></i><span class="vs-number"><b>84</b>&nbsp;MB</span></td>
+            <td class="vs-word" role="cell">smallcast, 13% less</td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="vs-pane" data-tab="Size">
+        <table class="vs-table vs-grid" role="table" aria-labelledby="vs-name-size">
+          <caption><span class="vs-name" id="vs-name-size">Size</span><span class="vs-hint">One block is 1 MB. Fewer is better.</span></caption>
+          <thead class="vs-vh" role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Measure</th><th role="columnheader" scope="col">smallcast</th><th role="columnheader" scope="col">Switchblade</th><th role="columnheader" scope="col">Better</th></tr></thead>
+          <tbody role="rowgroup">
+          <tr role="row">
+            <th role="rowheader" scope="row">Download</th>
+            <td class="vs-lane vs-best" role="cell" data-value="4.2" data-digits="1"><span class="vs-app" aria-hidden="true">smallcast</span><i class="vs-blocks" aria-hidden="true" style="--lines:1;--full:0;--rest:26.25%"></i><span class="vs-number"><b>4.2</b>&nbsp;MB</span></td>
+            <td class="vs-lane" role="cell" data-value="9.7" data-digits="1"><span class="vs-app" aria-hidden="true">Switchblade</span><i class="vs-blocks" aria-hidden="true" style="--lines:1;--full:0;--rest:60.625%"></i><span class="vs-number"><b>9.7</b>&nbsp;MB</span></td>
+            <td class="vs-word" role="cell">smallcast, less than half</td>
+          </tr>
+          <tr role="row">
+            <th role="rowheader" scope="row">App on disk</th>
+            <td class="vs-lane vs-best" role="cell" data-value="8.3" data-digits="1"><span class="vs-app" aria-hidden="true">smallcast</span><i class="vs-blocks" aria-hidden="true" style="--lines:1;--full:0;--rest:51.875%"></i><span class="vs-number"><b>8.3</b>&nbsp;MB</span></td>
+            <td class="vs-lane" role="cell" data-value="16" data-digits="1"><span class="vs-app" aria-hidden="true">Switchblade</span><i class="vs-blocks" aria-hidden="true" style="--lines:1;--full:1;--rest:0%"></i><span class="vs-number"><b>16.0</b>&nbsp;MB</span></td>
+            <td class="vs-word" role="cell">smallcast, about half</td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <p class="vs-vh" role="status"></p>
+    <p class="vs-fine">Measured on one Mac, an Apple M5 with 24 GB and macOS 26.6.2, on 30 December 2026. Sizes: smallcast 0.4.0 and Switchblade 0.1.21. Times, processor time and memory: smallcast 0.4.0 and Switchblade 0.1.12, the version at the time of the test. Newer versions were not timed.</p>
+    <p class="vs-fine">Switchblade does more than smallcast. The two apps searched different sets of files, so typing and processor time are not an exact comparison. The panel of Switchblade was the first to appear, 2.4&nbsp;ms sooner: 35.7&nbsp;ms for smallcast and 33.3&nbsp;ms for Switchblade. Switchblade finished drawing it after that. <a class="vs-link" href="https://github.com/GambetaClub/smallcast/blob/main/docs/speed.md#next-to-switchblade">How it was measured</a>.</p>
 
-    <section>
-      <h2>One field for all of it</h2>
-      <div class="shown">
-        <div>
-          <div class="crop">
-        <img class="blood" src="pictures/clipboard-blood.webp" width="1520" height="1000" loading="lazy" alt="The clipboard history with the age of each entry, in the Blood theme">
-        <picture class="system">
-          <source media="(prefers-color-scheme: light)" srcset="pictures/clipboard-light.webp">
-          <img src="pictures/clipboard-dark.webp" width="1520" height="1000" loading="lazy" alt="The clipboard history with the age of each entry, in the System theme">
-        </picture>
-          </div>
-          <h3>Clipboard history</h3>
-          <p><span class="chord"><kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>V</kbd></span> lists the last 200 texts you copied. <kbd>↵</kbd> pastes one again.</p>
+    <div class="vs-past">
+      <h3 id="vs-past">What the rewrite changed</h3>
+      <p>smallcast used to be a <a class="vs-link" href="https://github.com/GambetaClub/smallcast-tauri">Tauri app</a>. Then it was rewritten in <a class="vs-link" href="https://github.com/anomalyco/blood">Blood</a>. It got better in four of five rows. Opening the panel got worse: 3&nbsp;ms slower.</p>
+      <table class="vs-table" role="table" aria-labelledby="vs-past">
+          <thead role="rowgroup"><tr role="row"><td role="cell"></td><th role="columnheader" scope="col">Before (Tauri)</th><th role="columnheader" scope="col">After (Blood)</th><th role="columnheader" scope="col">Change</th></tr></thead>
+          <tbody role="rowgroup">
+            <tr role="row">
+              <th role="rowheader" scope="row">Memory while hidden, after use<small>4 processes before, 1 after</small></th>
+              <td role="cell">about 423&nbsp;MB</td>
+              <td role="cell">71 to 82 MB</td>
+              <td role="cell">about 5 to 6 times less</td>
+            </tr>
+            <tr role="row">
+              <th role="rowheader" scope="row">App on disk<small>after, with the updater</small></th>
+              <td role="cell">16.4&nbsp;MB</td>
+              <td role="cell">8.3 MB</td>
+              <td role="cell">about half</td>
+            </tr>
+            <tr role="row">
+              <th role="rowheader" scope="row">A letter, to the final list</th>
+              <td role="cell">59&nbsp;ms</td>
+              <td role="cell">27 ms</td>
+              <td role="cell">more than twice as fast</td>
+            </tr>
+            <tr role="row">
+              <th role="rowheader" scope="row">A letter, to the first change</th>
+              <td role="cell">27&nbsp;ms</td>
+              <td role="cell">14 ms</td>
+              <td role="cell">almost twice as fast</td>
+            </tr>
+            <tr role="row">
+              <th role="rowheader" scope="row">Opening the panel</th>
+              <td role="cell">25&nbsp;ms</td>
+              <td role="cell">28 ms</td>
+              <td role="cell">3&nbsp;ms slower</td>
+            </tr>
+          </tbody>
+      </table>
+      <p class="vs-fine">Measured on the same Mac on 28 and 29 December 2026, in another test than the one above, so the numbers differ. <a class="vs-link" href="https://github.com/GambetaClub/smallcast/blob/main/docs/speed.md">All results</a>.</p>
+    </div>
+</div>
+    </section>
+
+    <section class="col ext" id="keep" aria-labelledby="keep-title">
+      <h2 id="keep-title">Your words, in your files</h2>
+      <p>Plain JSON on your Mac, with a copy in git if you want one.</p>
+      <fieldset class="views">
+        <legend class="vh">Choose an example</legend>
+        <label><input type="radio" name="ext" id="x1" checked>snippets.json</label>
+        <label><input type="radio" name="ext" id="x2">quicklinks.json</label>
+        <label><input type="radio" name="ext" id="x3">backup</label>
+      </fieldset>
+      <div class="panes">
+        <div class="pane p1">
+          <pre tabindex="0" role="region" aria-label="snippets.json example"><code>[
+  {
+    <span class="w">"id"</span>: <span class="q">"019b7c4e-5a10-7c3e-9d52-3f8a6b1c2d4e"</span>,
+    <span class="w">"name"</span>: <span class="q">"Bug report"</span>,
+    <span class="w">"keyword"</span>: <span class="q">"bug"</span>,
+    <span class="w">"text"</span>: <span class="q">"What happened:\nWhat I expected:\nSteps to see it again:\n1. "</span>,
+    <span class="w">"created_at"</span>: <span class="q">"2026-01-02T03:04:05Z"</span>,
+    <span class="w">"updated_at"</span>: <span class="q">"2026-01-02T03:04:05Z"</span>,
+    <span class="w">"deleted"</span>: <span class="t">false</span>,
+    <span class="w">"rev"</span>: <span class="t">1</span>,
+    <span class="w">"sensitive"</span>: <span class="t">false</span>
+  }
+]</code></pre>
+          <p>Type <code>bug</code> and press Return to paste it. This one ends in a blank, so you can go on typing.</p>
         </div>
-        <div>
-          <div class="crop">
-        <img class="blood" src="pictures/files-blood.webp" width="1520" height="1000" loading="lazy" alt="Files found for the word plan, with small pictures of the images, in the Blood theme">
-        <picture class="system">
-          <source media="(prefers-color-scheme: light)" srcset="pictures/files-light.webp">
-          <img src="pictures/files-dark.webp" width="1520" height="1000" loading="lazy" alt="Files found for the word plan, with small pictures of the images, in the System theme">
-        </picture>
-          </div>
-          <h3>Files</h3>
-          <p>Search your home folder, narrow it with <kbd>:png</kbd> or <kbd>:newest</kbd>, and drag a row into any app.</p>
+        <div class="pane p2">
+          <pre tabindex="0" role="region" aria-label="quicklinks.json example"><code>[
+  {
+    <span class="w">"id"</span>: <span class="q">"019b7c4e-8f27-7a61-b0c4-7e2d9a5f1b36"</span>,
+    <span class="w">"name"</span>: <span class="q">"Search the docs"</span>,
+    <span class="w">"keyword"</span>: <span class="q">"docs"</span>,
+    <span class="w">"url"</span>: <span class="q">"https://docs.example.com/search?q={words}"</span>,
+    <span class="w">"open_in"</span>: <span class="q">"default_browser"</span>,
+    <span class="w">"created_at"</span>: <span class="q">"2026-01-02T03:04:05Z"</span>,
+    <span class="w">"updated_at"</span>: <span class="q">"2026-01-02T03:04:05Z"</span>,
+    <span class="w">"deleted"</span>: <span class="t">false</span>,
+    <span class="w">"rev"</span>: <span class="t">1</span>
+  }
+]</code></pre>
+          <p>smallcast asks for the <code>{words}</code> each time, then opens the address in your browser.</p>
+        </div>
+        <div class="pane p3">
+          <pre tabindex="0" role="region" aria-label="Backup steps"><code><span class="t">1</span> Make an empty, private repository.
+<span class="t">2</span> Open <span class="w">Preferences</span>, then <span class="w">Backup (Git)</span>.
+<span class="t">3</span> Set <span class="w">Remote URL</span>:
+  <span class="q">git@github.com:you/smallcast-backup.git</span>
+<span class="t">4</span> Press <span class="w">Connect</span> and turn on <span class="w">Enable git backup</span>.
+
+<span class="c"># copied</span>
+snippets.json  quicklinks.json  config.json
+
+<span class="c"># never copied</span>
+clipboard.json  snippets.private.json</code></pre>
+          <p>Changes are pushed about every 10 minutes. The command below makes the repository with GitHub’s <code>gh</code>.</p>
         </div>
       </div>
-      <dl>
-        <div><dt>Snippets</dt><dd>Keep text you write often, and paste it at the cursor.</dd></div>
-        <div><dt>Quicklinks</dt><dd>Save an address with a blank in it, such as <kbd>{words}</kbd>. smallcast asks for the word, then opens the page.</dd></div>
-        <div><dt>Screenshots</dt><dd>See the newest first with a preview. <kbd>↵</kbd> copies the picture.</dd></div>
-        <div><dt>Sums</dt><dd>Type <kbd>1280 * 0.75</kbd> and read the answer.</dd></div>
+      <div class="cmd"><code>gh repo create smallcast-backup --private</code><button type="button" hidden>Copy</button></div>
+    </section>
+
+    <section class="col" aria-labelledby="inside">
+      <h2 id="inside">Also inside</h2>
+      <dl class="rows">
+        <div><dt>Screenshots</dt><dd>The newest come first, with a large preview. Return copies the picture.</dd></div>
+        <div><dt>Processes</dt><dd>Find one by its name, its PID or a port such as <code>:3000</code>, and quit it.</dd></div>
+        <div><dt>Mac commands</dt><dd>Lock, sleep, restart, shut down, log out and empty the Trash. The ones that close or delete something ask you first.</dd></div>
+        <div><dt>Skills</dt><dd>Search the Claude Code skills on this Mac, and copy the path or the text of one.</dd></div>
+        <div><dt>Ranking</dt><dd>smallcast can learn on your Mac what you open and when, and put that first. It is off until you turn it on.</dd></div>
+        <div><dt>From Raycast</dt><dd>Bring your snippets and quicklinks along, from the JSON files that Raycast exports.</dd></div>
       </dl>
     </section>
 
-    <section id="switchblade">
-      <h2>Next to Switchblade</h2>
-      <p><a href="https://github.com/anomalyco/switchblade">Switchblade</a> is another launcher written in Blood. It does more than smallcast, which is part of why it is larger.</p>
-      <table class="versus" role="table">
-        <thead role="rowgroup">
-          <tr role="row"><td role="cell"></td><th role="columnheader" scope="col">smallcast</th><th role="columnheader" scope="col">Switchblade</th><th role="columnheader" scope="col">Better</th></tr>
-        </thead>
-        <tbody role="rowgroup">
-          <tr role="row"><th role="rowheader" scope="row">Download</th><td class="best" role="cell">4.2 MB</td><td role="cell">9.7 MB</td><td role="cell">smallcast, less than half</td></tr>
-          <tr role="row"><th role="rowheader" scope="row">App on disk</th><td class="best" role="cell">8.3 MB</td><td role="cell">16.0 MB</td><td role="cell">smallcast, about half</td></tr>
-          <tr role="row"><th role="rowheader" scope="row">Panel completely drawn</th><td class="best" role="cell">36 ms</td><td role="cell">76 ms</td><td role="cell">smallcast, twice as fast</td></tr>
-          <tr role="row"><th role="rowheader" scope="row">Typing a letter: something changes on the screen</th><td class="best" role="cell">15 ms</td><td role="cell">18 ms</td><td role="cell">smallcast, by 3 ms</td></tr>
-          <tr role="row"><th role="rowheader" scope="row">Typing a letter: the final list is on the screen</th><td role="cell">21 ms</td><td class="best" role="cell">18 ms</td><td role="cell">Switchblade, by 3 ms</td></tr>
-          <tr role="row"><th role="rowheader" scope="row">The slowest 5% of letters start at</th><td role="cell">113 ms</td><td class="best" role="cell">40 ms</td><td role="cell">Switchblade, almost 3 times as fast</td></tr>
-          <tr role="row"><th role="rowheader" scope="row">Processor time for the whole test</th><td role="cell">2.6 s</td><td class="best" role="cell">1.1 s</td><td role="cell">Switchblade, less than half</td></tr>
-          <tr role="row"><th role="rowheader" scope="row">Memory after use</th><td class="best" role="cell">73 MB</td><td role="cell">84 MB</td><td role="cell">smallcast, 13% less</td></tr>
-        </tbody>
-      </table>
-      <p class="small">30 December 2026, on one Mac. Sizes are of smallcast 0.4.0 and Switchblade 0.1.21. Times, processor and memory are of Switchblade 0.1.12, the version at the time of the test. The two apps searched different sets of files. <a href="https://github.com/GambetaClub/smallcast/blob/main/docs/speed.md#next-to-switchblade">How it was measured</a>.</p>
+    <section class="col" aria-labelledby="native">
+      <h2 id="native">Native and private</h2>
+      <dl class="rows">
+        <div><dt>One program</dt><dd>smallcast is written in <a href="https://github.com/anomalyco/blood">Blood</a> and draws its own window. No browser runs inside it.</dd></div>
+        <div><dt>8.3 MB</dt><dd>The size of the app on disk, updater included.</dd></div>
+        <div><dt>Plain files</dt><dd>History, snippets and settings are files that only your user account can read. Copies that a password manager marks as secret are not kept.</dd></div>
+        <div><dt>No telemetry</dt><dd>smallcast goes online to look for updates, and to back up to your own repository if you set that up.</dd></div>
+      </dl>
     </section>
 
-    <section>
-      <h2>What the rewrite changed</h2>
-      <p>smallcast used to be a <a href="https://github.com/GambetaClub/smallcast-tauri">Tauri app</a>. Then it was rewritten in <a href="https://github.com/anomalyco/blood">Blood</a>.</p>
-      <table role="table">
-        <thead role="rowgroup">
-          <tr role="row"><td role="cell"></td><th role="columnheader" scope="col">Before (Tauri)</th><th role="columnheader" scope="col">After (Blood)</th><th role="columnheader" scope="col">Change</th></tr>
-        </thead>
-        <tbody role="rowgroup">
-          <tr role="row"><th role="rowheader" scope="row">Memory while hidden, after use</th><td role="cell">about 423 MB, 4 processes</td><td role="cell">71 to 82 MB, 1 process</td><td role="cell">5 to 6 times less</td></tr>
-          <tr role="row"><th role="rowheader" scope="row">App on disk</th><td role="cell">16.4 MB</td><td role="cell">8.3 MB, updater included</td><td role="cell">about half</td></tr>
-          <tr role="row"><th role="rowheader" scope="row">Typing a letter: the final list is on the screen</th><td role="cell">59 ms</td><td role="cell">27 ms</td><td role="cell">about twice as fast</td></tr>
-          <tr role="row"><th role="rowheader" scope="row">Typing a letter: something changes on the screen</th><td role="cell">27 ms</td><td role="cell">14 ms</td><td role="cell">about twice as fast</td></tr>
-          <tr role="row"><th role="rowheader" scope="row">Opening the panel</th><td role="cell">25 ms</td><td role="cell">28 ms</td><td role="cell">not faster</td></tr>
-        </tbody>
-      </table>
-      <p>The goal was ten times faster, lighter and smaller. It got to about half the size, twice the speed while typing and a fifth of the memory.</p>
-      <p class="small">Measured on 28 and 29 December 2026 on one Mac: Apple M5, 24 GB, macOS 26.6.2. <a href="https://github.com/GambetaClub/smallcast/blob/main/docs/speed.md">All results, and how they were measured</a>.</p>
-    </section>
-
-    <section>
-      <h2>The first time you open it</h2>
-      <dl>
-        <div><dt>Free the shortcut</dt><dd>Spotlight uses <span class="chord"><kbd>⌘</kbd> <kbd>Space</kbd></span> too. Turn it off in System Settings → Keyboard → Keyboard Shortcuts → Spotlight.</dd></div>
+    <section class="col" aria-labelledby="first">
+      <h2 id="first">The first time you open it</h2>
+      <dl class="rows">
+        <div><dt>Free the shortcut</dt><dd>Spotlight uses <kbd>⌘</kbd><kbd>Space</kbd> too. Turn it off in System Settings → Keyboard → Keyboard Shortcuts → Spotlight.</dd></div>
         <div><dt>Allow Accessibility</dt><dd>In System Settings → Privacy &amp; Security → Accessibility, so smallcast can paste for you and lock the screen. Without it, snippets still land on the clipboard.</dd></div>
-        <div><dt>Add file search</dt><dd>It needs <a href="https://github.com/noahdunnagan/fsearch">fsearch</a>, a separate program, at <kbd>~/.local/bin/fsearch</kbd>.</dd></div>
+        <div><dt>Add file search</dt><dd>It needs <a href="https://github.com/noahdunnagan/fsearch">fsearch</a>, a separate program, at <code>~/.local/bin/fsearch</code>.</dd></div>
       </dl>
     </section>
 
-    <section class="privacy">
-      <h2>It stays on your Mac</h2>
-      <p>Your snippets, history and settings are plain files that only your user account can read, and there is no telemetry. smallcast goes online only to look for updates, and to back up to your own git repository if you set that up.</p>
+    <section class="col" id="download" aria-labelledby="dl">
+      <h2 id="dl">Download</h2>
+      <h3>macOS 15 or later, Apple silicon</h3>
+      <ul class="files">
+        <li><a href="https://github.com/GambetaClub/smallcast/releases/latest/download/smallcast.dmg">Disk image (.dmg)<kbd aria-hidden="true">↵</kbd><span>4.2 MB</span></a></li>
+        <li><a href="https://github.com/GambetaClub/smallcast/releases/download/v0.4.0/smallcast-0.4.0.zip">Archive (.zip)<kbd aria-hidden="true">↵</kbd><span>4.3 MB</span></a></li>
+      </ul>
+      <p class="fine">Version 0.4.0, signed and checked by Apple. It looks for a new version once a day, and installs it while you are away from the Mac or when you quit. You can also <a href="https://github.com/GambetaClub/smallcast#build-it-yourself">build it yourself</a>.</p>
     </section>
   </main>
+</div>
 
-  <footer>
-    <p>smallcast started as a fork of <a href="https://github.com/davidbroza/davidcast">davidcast</a> by David Broza, and was then rewritten in <a href="https://github.com/anomalyco/blood">Blood</a>.</p>
-    <p><a href="https://github.com/GambetaClub/smallcast">Source on GitHub</a>, <a href="https://github.com/GambetaClub/smallcast/blob/main/LICENSE">MIT licensed</a></p>
-  </footer>
+<footer class="foot">
+  <div class="col">
+    <p><span>MIT license</span><a href="https://github.com/GambetaClub/smallcast">GitHub</a><a href="https://github.com/anomalyco/blood">Blood</a></p>
+    <p><a href="https://github.com/davidbroza/davidcast">Started from davidcast by David Broza</a></p>
+    <p class="made"><a href="https://github.com/anomalyco/switchblade">Page design after Switchblade by Anomaly, MIT</a></p>
+  </div>
+</footer>
+<script src="./ink.js" defer onerror="delete document.documentElement.dataset.ink"></script>
+<script src="./icon.js" defer></script>
+<script src="./site.js" defer></script>
+<script src="./versus.js" defer></script>
+<script type="module" src="./demo/start.js"></script>
 </body>
 </html>

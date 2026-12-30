@@ -29,6 +29,7 @@ jobs:
         working-directory: native
       - run: blood lint
         working-directory: native
+      - run: node site/versus.mjs --check
       - run: native/app/bundle.sh
 
   parity:
