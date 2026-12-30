@@ -1,0 +1,32 @@
+namespace emoji
+
+priv fn rows_of(n: u64, cols: u64) -> u64 { (n + cols - 1) / cols }
+
+// Where row `row` starts and ends, with the favorites in rows of their own.
+priv fn row_bounds(row: u64, count: u64, favorites: u64, cols: u64) -> (u64, u64) {
+    let above = rows_of(favorites, cols)
+    let start = if row < above { row * cols } else { favorites + (row - above) * cols }
+    let limit = if row < above { favorites } else { count }
+    (std.num.min(start, limit), std.num.min(start + cols, limit))
+}
+
+/// The tile `dx` to the side and `dy` rows down in a grid of `cols` columns. Up and down keep the column, or
+/// stop at the last tile of a shorter row; left and right run on across rows. It never leaves the grid.
+pub fn move_in_grid(at: u64, count: u64, favorites: u64, cols: u64, dx: i64, dy: i64) -> u64 {
+    if count == 0 { return 0 }
+    let width = std.num.max(cols, 1)
+    let last = count - 1
+    let here = std.num.min(at, last)
+    let section = std.num.min(favorites, count)
+    let moved = here
+    if dy != 0 {
+        let above = rows_of(section, width)
+        let row = if here < section { here / width } else { above + (here - section) / width }
+        let col = if here < section { here % width } else { (here - section) % width }
+        let rows = above + rows_of(count - section, width)
+        let next = std.num.clamp(row.to_i64() + dy, 0, (rows - 1).to_i64()).to_u64()
+        let (start, end) = row_bounds(next, count, section, width)
+        if end > start { moved = std.num.min(start + col, end - 1) }
+    }
+    if dx == 0 { moved } else { std.num.clamp(moved.to_i64() + dx, 0, last.to_i64()).to_u64() }
+}

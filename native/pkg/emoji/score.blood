@@ -1,0 +1,208 @@
+namespace emoji
+
+priv const NAME_EXACT: u64 = 10000
+priv const NAME_PREFIX: u64 = 6000
+priv const NAME_WORD: u64 = 4000
+priv const NAME_SUB: u64 = 2400
+priv const FULL_NAME_BONUS: u64 = 2000
+priv const KEY_EXACT: u64 = 1800
+priv const KEY_PREFIX: u64 = 1400
+priv const KEY_SUB: u64 = 800
+priv const VIBE_EXACT: u64 = 440
+priv const VIBE_PREFIX: u64 = 300
+priv const FUZZY: u64 = 700
+priv const FUZZY_FLOOR: u64 = 60
+priv const TYPO: u64 = 480
+priv const FUZZY_WORD_GAP: u64 = 24
+priv const FUZZY_MIN_TERM: u64 = 3
+priv const FUZZY_MAX_TERM: u64 = 32
+priv const TYPO_MIN_TERM: u64 = 4
+priv const TYPO_MAX_TOKEN: u64 = 24
+priv const CURATED_BONUS: u64 = 350
+
+@budget(max_heap_allocs: 0)
+priv fn name_score(name: [u8], term: [u8]) -> u64 {
+    if term.len() > name.len() { return 0 }
+    let .Some(first) = find(name, term, 0) else { return 0 }
+    if first == 0 {
+        return if term.len() == name.len() { NAME_EXACT } else { NAME_PREFIX - std.num.min(name.len(), 200) }
+    }
+    let at = first
+    loop {
+        if space_or_hyphen(name[at - 1]) { return NAME_WORD - std.num.min(at * 4, 200) }
+        let .Some(next) = find(name, term, at + 1) else { break }
+        at = next
+    }
+    NAME_SUB - std.num.min(first * 4, 200)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn word_score(words: [u8], term: [u8]) -> u64 {
+    if term.len() > words.len() { return 0 }
+    let .Some(at) = find(words, term, 0) else { return 0 }
+    let best = KEY_SUB
+    loop {
+        if at == 0 || words[at - 1] == ' ' {
+            let after = at + term.len()
+            if after == words.len() || words[after] == ' ' { return KEY_EXACT }
+            best = KEY_PREFIX
+        }
+        let .Some(next) = find(words, term, at + 1) else { break }
+        at = next
+    }
+    best
+}
+
+@budget(max_heap_allocs: 0)
+priv fn vibe_score(vibes: [u8], term: [u8]) -> u64 {
+    if vibes.len() == 0 { return 0 }
+    let s = word_score(vibes, term)
+    if s == KEY_EXACT { VIBE_EXACT }
+    else if s == KEY_PREFIX && term.len() >= FUZZY_MIN_TERM { VIBE_PREFIX }
+    else { 0 }
+}
+
+// 2 when the name without its spaces, hyphens and underscores is the term, 1 when it starts with it.
+@budget(max_heap_allocs: 0)
+priv fn compact_match(name: [u8], term: [u8]) -> u64 {
+    let k = 0u64
+    for i in 0..name.len() {
+        let b = name[i]
+        if joiner(b) { continue }
+        if k == term.len() { return 1 }
+        if b != term[k] { return 0 }
+        k = k + 1
+    }
+    if k == term.len() { 2 } else { 0 }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn score_alone(name: [u8], words: [u8], vibes: [u8], term: [u8], glyph_hit: bool, curated: bool) -> u64 {
+    let compact = compact_match(name, term)
+    let s = if glyph_hit || compact == 2 {
+        NAME_EXACT
+    } else {
+        let by_name = name_score(name, term)
+        if by_name > 0 {
+            by_name
+        } else {
+            let by_word = word_score(words, term)
+            if by_word > 0 {
+                by_word
+            } else {
+                let by_vibe = vibe_score(vibes, term)
+                if by_vibe > 0 {
+                    by_vibe
+                } else if compact == 1 {
+                    NAME_PREFIX - std.num.min(name.len(), 200)
+                } else {
+                    0
+                }
+            }
+        }
+    }
+    if s > 0 && curated { s + CURATED_BONUS } else { s }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn score_one_of_several(glyph: [u8], name: [u8], words: [u8], vibes: [u8], term: [u8]) -> u64 {
+    if equal(glyph, term) { return NAME_EXACT }
+    let by_name = name_score(name, term)
+    if by_name > 0 { return by_name }
+    let by_word = word_score(words, term)
+    if by_word > 0 { by_word } else { vibe_score(vibes, term) }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn subsequence_score(low: [u8], needle: [u8]) -> u64 {
+    let n = needle.len()
+    if n < FUZZY_MIN_TERM || n > FUZZY_MAX_TERM { return 0 }
+    let best = 0u64
+    let i = 0u64
+    while i < low.len() {
+        let t = 0u64
+        let s = 0u64
+        let first = 0u64
+        let last = 0u64
+        while i < low.len() && low[i] != ' ' {
+            if t < n && low[i] == needle[t] {
+                if t == 0 { first = s }
+                last = s
+                t = t + 1
+            }
+            s = s + 1
+            i = i + 1
+        }
+        i = i + 1
+        if t == n {
+            let cost = std.num.min(first * 4, 180) + std.num.min((last - first) * 6, 240) + std.num.min((s - n) * 2, 60)
+            best = std.num.max(best, std.num.max(FUZZY - cost, FUZZY_FLOOR))
+        }
+    }
+    best
+}
+
+@budget(max_heap_allocs: 0)
+priv fn same_from(a: [u8], i: u64, b: [u8], k: u64, n: u64) -> bool {
+    equal(a[i..i + n], b[k..k + n])
+}
+
+// One letter inserted, deleted, changed, or two neighbours swapped.
+@budget(max_heap_allocs: 0)
+priv fn one_edit(a: [u8], b: [u8]) -> bool {
+    let la = a.len()
+    let lb = b.len()
+    if la > lb + 1 || lb > la + 1 { return false }
+    let i = 0u64
+    while i < la && i < lb && a[i] == b[i] { i = i + 1 }
+    if la == lb {
+        if i == la || same_from(a, i + 1, b, i + 1, la - i - 1) { return true }
+        i + 1 < la && a[i] == b[i + 1] && a[i + 1] == b[i] && same_from(a, i + 2, b, i + 2, la - i - 2)
+    } else if la > lb {
+        same_from(a, i + 1, b, i, lb - i)
+    } else {
+        same_from(a, i, b, i + 1, la - i)
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn typo_in_words(low: [u8], term: [u8]) -> u64 {
+    let n = term.len()
+    let i = 0u64
+    while i < low.len() {
+        while i < low.len() && low[i] == ' ' { i = i + 1 }
+        let start = i
+        while i < low.len() && low[i] != ' ' { i = i + 1 }
+        let w = i - start
+        if w >= TYPO_MIN_TERM && w <= TYPO_MAX_TOKEN && w + 1 >= n && n + 1 >= w && one_edit(term, low[start..i]) {
+            return TYPO - std.num.min(start * 2, 100)
+        }
+    }
+    0
+}
+
+// `one_edit` against the name without its joiners, which is never written out.
+@budget(max_heap_allocs: 0)
+priv fn typo_in_compact(name: [u8], term: [u8]) -> u64 {
+    let compact = [0u8; 24]
+    let n = 0u64
+    for i in 0..name.len() {
+        if joiner(name[i]) { continue }
+        if n == TYPO_MAX_TOKEN { return 0 }
+        compact[n] = name[i]
+        n = n + 1
+    }
+    if n >= TYPO_MIN_TERM && n + 1 >= term.len() && term.len() + 1 >= n && one_edit(term, compact[0..n]) { TYPO } else { 0 }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn fuzzy_score(name: [u8], words: [u8], term: [u8], char_ok: bool, typo_ok: bool) -> u64 {
+    if char_ok {
+        let a = subsequence_score(name, term)
+        let b = subsequence_score(words, term)
+        let gapped = if b > FUZZY_WORD_GAP { b - FUZZY_WORD_GAP } else { 0 }
+        if std.num.max(a, gapped) > 0 { return std.num.max(a, gapped) }
+    }
+    if !typo_ok || term.len() < TYPO_MIN_TERM || term.len() > TYPO_MAX_TOKEN { return 0 }
+    std.num.max(std.num.max(typo_in_words(name, term), typo_in_words(words, term)), typo_in_compact(name, term))
+}

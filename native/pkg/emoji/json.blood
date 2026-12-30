@@ -1,0 +1,150 @@
+namespace emoji
+
+/// The saved form, or `.None` when `bytes` are no JSON object, which a caller must not write over. A value
+/// of the wrong kind reads as the default, and a wrong entry of a list is left out.
+pub fn load(bytes: [u8]) -> Option<Saved> {
+    let root = std.json.Value.parse_bytes(bytes) catch { std.json.Bad { .. } => { return .None } }
+    let .Object { keys, values } = root else { return .None }
+    let s = Saved.new()
+    for i in 0..keys.len() {
+        match keys[i] {
+            "skin_tone" => { s.tone = tone_value(values[i]) ?? .Default },
+            "tones" => { read_tones(values[i], mut s) },
+            "favorites" => { read_favorites(values[i], mut s) },
+            "combos" => { read_combos(values[i], mut s) },
+            "used" => { read_used(values[i], mut s) },
+            "learned" => { read_learned(values[i], mut s) },
+            _ => { s.extra.push(Member { key: keys[i].clone(), value: values[i].clone() }) },
+        }
+    }
+    .Some(s)
+}
+
+priv fn tone_value(v: std.json.Value) -> Option<Tone> {
+    let .Some(slug) = v.as_str() else { return .None }
+    Tone.from_slug(slug)
+}
+
+priv fn read_tones(v: std.json.Value, mut s: Saved) {
+    let .Object { keys, values } = v else { return }
+    for i in 0..keys.len() {
+        if tone_value(values[i]) is .Some(tone) { s.set_tone(keys[i], tone) }
+    }
+}
+
+priv fn read_favorites(v: std.json.Value, mut s: Saved) {
+    let .List { items } = v else { return }
+    for i in 0..items.len() {
+        if items[i].as_str() is .Some(glyph) { s.add_favorite(glyph) }
+    }
+}
+
+priv fn text_of(v: std.json.Value, key: str) -> str {
+    let .Some(found) = v.get_view(key) else { return "" }
+    found.as_str() ?? ""
+}
+
+priv fn rank_of(v: std.json.Value) -> Option<f64> {
+    let .Some(found) = v.get_view("rank") else { return .None }
+    found.as_f64()
+}
+
+priv fn others(v: std.json.Value, known: [str; 3]) -> Vec<Member> {
+    let out: Vec<Member> = []
+    if v is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if keys[i] != known[0] && keys[i] != known[1] && keys[i] != known[2] {
+                out.push(Member { key: keys[i].clone(), value: values[i].clone() })
+            }
+        }
+    }
+    out
+}
+
+// A later entry for the same run renames it.
+priv fn read_combos(v: std.json.Value, mut s: Saved) {
+    let .List { items } = v else { return }
+    s.combos = []
+    for i in 0..items.len() {
+        let run = combo_run(text_of(items[i], "emoji"))
+        let name = text_of(items[i], "name")
+        if run.len() == 0 || std.text.trim(name).len() == 0 { continue }
+        s.put_combo(run, name)
+        if s.find_combo(run) is .Some(at) { s.combos[at].extra = others(items[i], ["emoji", "name", "name"]) }
+    }
+}
+
+priv fn read_used(v: std.json.Value, mut s: Saved) {
+    let .List { items } = v else { return }
+    for i in 0..items.len() {
+        let emoji = text_of(items[i], "emoji")
+        let .Some(rank) = rank_of(items[i]) else { continue }
+        if emoji.len() > 0 { s.used.push(Used { emoji, rank, extra: others(items[i], ["emoji", "rank", "rank"]) }) }
+    }
+}
+
+priv fn read_learned(v: std.json.Value, mut s: Saved) {
+    let .List { items } = v else { return }
+    for i in 0..items.len() {
+        let query = text_of(items[i], "query")
+        let emoji = text_of(items[i], "emoji")
+        let .Some(rank) = rank_of(items[i]) else { continue }
+        if emoji.len() > 0 && query.len() > 0 { s.learned.push(Learned { query, emoji, rank, extra: others(items[i], ["query", "emoji", "rank"]) }) }
+    }
+}
+
+priv fn text_value(s: str) -> std.json.Value { .Str { value: s.clone() } }
+
+priv fn list_value(move items: Vec<std.json.Value>) -> std.json.Value { .List { items: items.items } }
+
+priv fn closed(move o: std.json.ObjectBuilder, extra: Vec<Member>) -> std.json.Value {
+    for m in extra { o.push(m.key, m.value) }
+    o.finish()
+}
+
+/// Of the history, only the most used 1024 and the 2048 best learned are written.
+pub fn Saved.to_json(s: Saved) -> std.bytes.Bytes {
+    let root = std.json.object()
+    root.push("skin_tone", text_value(s.tone.slug()))
+
+    let tones = std.json.object()
+    for t in s.tones { tones.push(t.emoji, text_value(t.tone.slug())) }
+    root.push("tones", tones.finish())
+    root.push("favorites", list_value([text_value(f) for f in s.favorites]))
+
+    let combos: Vec<std.json.Value> = []
+    for c in s.combos {
+        let o = std.json.object()
+        o.push("emoji", text_value(c.emoji))
+        o.push("name", text_value(c.name))
+        combos.push(closed(move o, c.extra))
+    }
+    root.push("combos", list_value(move combos))
+
+    let used: Vec<std.json.Value> = []
+    let ranks: Vec<f64> = [u.rank for u in s.used]
+    let all: Vec<u64> = if s.used.len() > USED_MAX { best_ranks(ranks, USED_MAX) } else { [i for i in 0..s.used.len()] }
+    for i in all {
+        let o = std.json.object()
+        o.push("emoji", text_value(s.used[i].emoji))
+        o.push("rank", std.json.Value.from_f64(s.used[i].rank))
+        used.push(closed(move o, s.used[i].extra))
+    }
+    root.push("used", list_value(move used))
+
+    let learned: Vec<std.json.Value> = []
+    let scores: Vec<f64> = [l.rank for l in s.learned]
+    let chosen: Vec<u64> = if s.learned.len() > LEARNED_MAX { best_ranks(scores, LEARNED_MAX) } else { [i for i in 0..s.learned.len()] }
+    for i in chosen {
+        let o = std.json.object()
+        o.push("query", text_value(s.learned[i].query))
+        o.push("emoji", text_value(s.learned[i].emoji))
+        o.push("rank", std.json.Value.from_f64(s.learned[i].rank))
+        learned.push(closed(move o, s.learned[i].extra))
+    }
+    root.push("learned", list_value(move learned))
+
+    let out = std.bytes.Bytes.new()
+    std.json.encode_pretty_into(closed(move root, s.extra), std.json.PrettyOptions { max_output: std.u64.MAX }, mut out)
+    out
+}

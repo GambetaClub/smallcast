@@ -1,0 +1,232 @@
+namespace emoji
+
+/// The longest combo name the editor keeps, in bytes.
+pub const NAME_MAX: u64 = 48
+
+/// `extra` holds fields this version does not know, so a save writes them back.
+pub struct Member { key: str, value: std.json.Value }
+
+/// The fields after `name` are made from it for search and are not saved.
+pub struct Combo { emoji: str, name: str, priv lower: str, priv words: str, priv mask: u64, priv extra: Vec<Member> }
+
+pub struct ToneFor { emoji: str, tone: Tone }
+
+/// Everything about the picker that outlives it. `used` and `learned` hold what `record` has seen.
+pub struct Saved {
+    tone: Tone = .Default,
+    tones: Vec<ToneFor> = [],
+    favorites: Vec<str> = [],
+    combos: Vec<Combo> = [],
+    priv used: Vec<Used> = [],
+    priv learned: Vec<Learned> = [],
+    priv extra: Vec<Member> = [],
+}
+
+/// What a first launch holds: nothing but four combos.
+pub fn Saved.new() -> Saved {
+    let s = Saved {}
+    s.put_combo("🌍👨‍🚀🔫👨‍🚀", "Always Has Been")
+    s.put_combo("🐶☕🔥", "This Is Fine")
+    s.put_combo("🚢🐿️", "Ship It")
+    s.put_combo("🤯💥", "Mind Blown")
+    s
+}
+
+priv fn combo(emoji: str, name: str, move extra: Vec<Member>) -> Combo {
+    let words = "combo"
+    for c in clusters(emoji) {
+        if index_of(c) is .Some(i) {
+            words.push(" ")
+            words.push(builtin_name(i))
+        }
+    }
+    let lower = std.text.lower(name)
+    let found = std.text.lower(words)
+    let mask = mask_of(lower) | mask_of(found)
+    Combo { emoji: emoji.clone(), name: name.clone(), lower, words: found, mask, extra }
+}
+
+pub fn Saved.find_combo(s: Saved, emoji: str) -> Option<u64> {
+    for i in 0..s.combos.len() {
+        if s.combos[i].emoji == emoji { return .Some(i) }
+    }
+    .None
+}
+
+/// Saves `emoji`, a run from `combo_run`, under `name`: a saved run is renamed in place, a new one goes last.
+pub fn Saved.put_combo(mut s: Saved, emoji: str, name: str) {
+    let trimmed = std.text.trim(name)
+    if s.find_combo(emoji) is .Some(i) {
+        let extra = std.mem.take(mut s.combos[i].extra)
+        s.combos[i] = combo(emoji, trimmed, move extra)
+    } else {
+        s.combos.push(combo(emoji, trimmed, []))
+    }
+}
+
+pub fn Saved.remove_combo(mut s: Saved, emoji: str) -> bool {
+    let before = s.combos.len()
+    s.combos.retain { c => c.emoji != emoji }
+    s.combos.len() < before
+}
+
+pub enum Verdict {
+    Save { name: str },
+    NeedName,
+    Unchanged,
+    /// The combo `emoji` already has this name.
+    Taken { emoji: str },
+}
+
+priv fn name_key(name: str) -> str { std.text.lower(std.text.trim(name)) }
+
+/// What saving `draft` as the name of `emoji` would do.
+pub fn Saved.verdict(s: Saved, emoji: str, draft: str) -> Verdict {
+    let name = std.text.trim(draft)
+    if name.len() == 0 { return .NeedName }
+    let key = name_key(name)
+    for c in s.combos {
+        if name_key(c.name) == key {
+            if c.emoji != emoji { return .Taken { emoji: c.emoji.clone() } }
+            if c.name == name { return .Unchanged }
+        }
+    }
+    .Save { name: name.clone() }
+}
+
+/// `draft` with `text` typed or pasted after it: no control characters, at most `NAME_MAX` bytes.
+pub fn name_append(draft: str, text: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(draft.len() + text.len())
+    out.push_str(draft)
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b >= ' ' && b != 0x7f { out.push_byte(b) }
+    }
+    let all = owned(out.view_of())
+    if all.len() <= NAME_MAX { return all }
+    let end = NAME_MAX
+    while end > 0 && !std.text.is_char_boundary(all, end) { end = end - 1 }
+    all[0..end].clone()
+}
+
+// One emoji, or one monochrome symbol.
+priv fn can_be_favorite(glyph: str) -> bool {
+    if glyph.len() <= 1 { return false }
+    for i in 0..glyph.len() {
+        let b = glyph.byte(i)
+        if b < ' ' || b == 0x7F { return false }
+    }
+    let parts = clusters(glyph)
+    parts.len() == 1 && (glyph.byte(0) >= 0x80 || is_emoji(glyph))
+}
+
+pub fn Saved.add_favorite(mut s: Saved, glyph: str) -> bool {
+    let g = std.text.trim(glyph)
+    if !can_be_favorite(g) { return false }
+    for f in s.favorites {
+        if f == g { return false }
+    }
+    s.favorites.push(g.clone())
+    true
+}
+
+pub fn Saved.remove_favorite(mut s: Saved, glyph: str) -> bool {
+    let before = s.favorites.len()
+    s.favorites.retain { g => g != glyph }
+    s.favorites.len() < before
+}
+
+// The length of a presentation selector or skin tone at `i`, or 0.
+@budget(max_heap_allocs: 0)
+priv fn dress_at(s: str, i: u64) -> u64 {
+    if i >= s.len() { return 0 }
+    let (c, n) = scalar_at(s, i)
+    if c == 0xFE0F || is_tone(c) { n } else { 0 }
+}
+
+// Equal once skin tones and presentation selectors are gone.
+@budget(max_heap_allocs: 0)
+priv fn same_base(a: str, b: str) -> bool {
+    let i = 0u64
+    let k = 0u64
+    loop {
+        while dress_at(a, i) > 0 { i = i + dress_at(a, i) }
+        while dress_at(b, k) > 0 { k = k + dress_at(b, k) }
+        if i == a.len() || k == b.len() { return i == a.len() && k == b.len() }
+        if a.byte(i) != b.byte(k) { return false }
+        i = i + 1
+        k = k + 1
+    }
+}
+
+priv fn favorite_index(favorite: str) -> Option<u64> {
+    if index_of(favorite) is .Some(i) { return .Some(i) }
+    if same_base(favorite, "") { return .None }
+    for i in 0..BUILTIN {
+        let r = row(i)
+        if same_base(TEXT[r.glyph..r.name], favorite) { return .Some(i) }
+    }
+    .None
+}
+
+/// Whether the tile `glyph` shows as a favorite, itself or through a saved tone of it that has no tile.
+pub fn Saved.is_favorite(s: Saved, glyph: str) -> bool {
+    for f in s.favorites {
+        if f == glyph || (same_base(f, glyph) && index_of(f).is_none()) { return true }
+    }
+    false
+}
+
+/// Pins or unpins a tile, and says whether it is pinned now.
+pub fn Saved.toggle_favorite(mut s: Saved, glyph: str) -> bool {
+    let before = s.favorites.len()
+    s.favorites.retain { f => !(f == glyph || (same_base(f, glyph) && index_of(f).is_none())) }
+    if s.favorites.len() < before { return false }
+    s.add_favorite(glyph)
+}
+
+/// The tone of one emoji, which the default does not change.
+pub fn Saved.set_tone(mut s: Saved, emoji: str, tone: Tone) {
+    for i in 0..s.tones.len() {
+        if s.tones[i].emoji == emoji {
+            s.tones[i].tone = tone
+            return
+        }
+    }
+    s.tones.push(ToneFor { emoji: emoji.clone(), tone })
+}
+
+/// Back to the default tone for this emoji.
+pub fn Saved.clear_tone(mut s: Saved, emoji: str) { s.tones.retain { t => t.emoji != emoji } }
+
+pub fn Saved.tone_of(s: Saved, emoji: str) -> Tone {
+    for t in s.tones {
+        if t.emoji == emoji { return t.tone }
+    }
+    s.tone
+}
+
+/// The built-in emoji, then the saved combos: what a `Hit` points into.
+pub fn Saved.count(s: Saved) -> u64 { BUILTIN + s.combos.len() }
+
+/// The base form, which `record` and the favorites take.
+pub fn Saved.glyph(s: Saved, item: u64) -> str {
+    if item >= BUILTIN { return s.combos[item - BUILTIN].emoji.clone() }
+    let r = row(item)
+    TEXT[r.glyph..r.name].clone()
+}
+
+/// The form to show and paste, in the tone chosen for it.
+pub fn Saved.shown(s: Saved, item: u64) -> str {
+    let glyph = s.glyph(item)
+    let category = s.category(item)
+    if category is .Combos | .Unicode { glyph } else { toned(glyph, s.tone_of(glyph)) }
+}
+
+pub fn Saved.name(s: Saved, item: u64) -> str {
+    if item >= BUILTIN { s.combos[item - BUILTIN].name.clone() } else { builtin_name(item) }
+}
+
+pub fn Saved.category(s: Saved, item: u64) -> Category {
+    if item >= BUILTIN { .Combos } else { category_of(ROWS[item * 3]) }
+}

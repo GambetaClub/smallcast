@@ -1,0 +1,54 @@
+namespace emoji
+
+@inline
+@budget(max_heap_allocs: 0)
+priv fn equal(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i] != b[i] { return false }
+    }
+    true
+}
+
+@inline
+@budget(max_heap_allocs: 0)
+priv fn at_start(hay: [u8], needle: [u8]) -> bool {
+    needle.len() <= hay.len() && equal(hay[0..needle.len()], needle)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn find(hay: [u8], needle: [u8], from: u64) -> Option<u64> {
+    let n = needle.len()
+    if n == 0 || n > hay.len() { return .None }
+    let first = needle[0]
+    for i in from..hay.len() - n + 1 {
+        if hay[i] != first { continue }
+        let k = 1u64
+        while k < n && hay[i + k] == needle[k] { k = k + 1 }
+        if k == n { return .Some(i) }
+    }
+    .None
+}
+
+@budget(max_heap_allocs: 0)
+priv fn space_or_hyphen(b: u8) -> bool { b == ' ' || b == '-' }
+
+@budget(max_heap_allocs: 0)
+priv fn joiner(b: u8) -> bool { b == ' ' || b == '-' || b == '_' }
+
+// Which letters, digits and marks a text holds, one bit each, as the table's second word does.
+@budget(max_heap_allocs: 0)
+priv fn mask_of(text: [u8]) -> u64 {
+    let m = 0u64
+    for i in 0..text.len() {
+        let b = text[i]
+        if b >= 'a' && b <= 'z' { m = m | (1u64 << (b - 'a').to_u64()) }
+        else if b >= '0' && b <= '9' { m = m | (1u64 << (26 + (b - '0').to_u64())) }
+        else if b == '_' { m = m | (1u64 << 36) }
+        else if b == '-' { m = m | (1u64 << 37) }
+        else if b == '.' { m = m | (1u64 << 38) }
+        else if b == '/' || b == '\\' { m = m | (1u64 << 39) }
+        else if b == ' ' { m = m | (1u64 << 40) }
+    }
+    m
+}
