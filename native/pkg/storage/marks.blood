@@ -26,6 +26,10 @@ pub fn Marks.label(m: Marks) -> str {
     if n == 1 { "1 item" } else { "$n items" }
 }
 
+priv fn inside(path: str, folder: str) -> bool {
+    path.len() > folder.len() && path.byte(folder.len()) == '/' && path.starts_with(folder)
+}
+
 /// Returns what to tell the person, if anything.
 pub fn Marks.toggle(mut m: Marks, path: str, item: Part) -> str {
     if m.moving { return "" }
@@ -34,14 +38,13 @@ pub fn Marks.toggle(mut m: Marks, path: str, item: Part) -> str {
         return ""
     }
     for x in m.all {
-        if path.starts_with("${x.path}/") { return "Already in a marked folder" }
+        if inside(path, x.path) { return "Already in a marked folder" }
     }
     // A folder replaces the marks inside it, never its neighbours.
-    let prefix = "$path/"
     let i = m.all.len()
     while i > 0 {
         i -= 1
-        if m.all[i].path.starts_with(prefix) { let _ = (try m.all.remove(i)).ok() }
+        if inside(m.all[i].path, path) { let _ = (try m.all.remove(i)).ok() }
     }
     if m.all.len() >= ROW_LIMIT { return "Review the first $ROW_LIMIT items" }
     m.all.push(Mark { path: path.clone(), item: item.clone() })

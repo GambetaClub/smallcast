@@ -162,6 +162,8 @@ priv fn Storage.open_page(mut s: Storage, move next: Page, now_s: i64, mut out: 
 
 priv fn Storage.enter(mut s: Storage, path: str, title: str, now_s: i64, mut out: Vec<Request>) {
     s.open = true
+    // A move still under way is shown until it answers.
+    if s.marks.moving { return }
     s.query = ""
     s.selected = 0
     s.top = 0
@@ -184,9 +186,11 @@ priv fn Storage.enter(mut s: Storage, path: str, title: str, now_s: i64, mut out
 priv fn Storage.close(mut s: Storage, mut out: Vec<Request>) {
     s.stop(mut out)
     s.remember()
-    s.page = Page {}
-    // A move under way keeps its marks until it answers.
-    if !s.marks.moving { s.marks = Marks {} }
+    // A move under way keeps its page and marks until it answers.
+    if !s.marks.moving {
+        s.page = Page {}
+        s.marks = Marks {}
+    }
     s.open = false
     s.toast = ""
 }
@@ -377,30 +381,18 @@ priv fn Storage.scanned(mut s: Storage, ticket: u64, report: str, now_s: i64) {
             s.cache.put(done, now_s)
         }
         let updated = std.mem.replace(mut s.page, move shown)
-        if s.request != 0 {
-            s.background = .Some(updated)
-        } else if !s.open {
-            s.remember()
-            s.page = Page {}
-        }
+        if s.request != 0 { s.background = .Some(updated) }
         return
     }
-    let follow = s.open && (s.page.track_selection || s.selected > 0)
-    let old = if s.open && s.page.selected(s.selected) is .Some(t) { s.page.rows[t.row].item.name.clone() } else { "" }
-    let query = if s.open { s.query.clone() } else { "" }
+    let follow = s.page.track_selection || s.selected > 0
+    let old = if s.page.selected(s.selected) is .Some(t) { s.page.rows[t.row].item.name.clone() } else { "" }
+    let query = s.query.clone()
     if !s.page.accept(s.request, report, query) { return }
     if s.page.status != Status.Scanning { s.request = 0 }
     if s.page.status == Status.Ready {
         s.page.scanned_at_s = stamp(s.page.scanned_at_s, now_s)
         let done = s.page.clone()
         s.cache.put(done, now_s)
-    }
-    if !s.open {
-        if s.request == 0 {
-            s.remember()
-            s.page = Page {}
-        }
-        return
     }
     let found = s.page.visible.find_index { i => s.page.rows[i].item.name == old }
     s.hover = .None

@@ -1,0 +1,75 @@
+namespace storage.parity
+
+// Inputs for both sides, made the same way from a seed.
+@overflow(wrap)
+priv fn roll(mut s: u64) -> u64 {
+    s ^= s << 13
+    s ^= s >> 7
+    s ^= s << 17
+    s
+}
+
+priv fn below(mut s: u64, n: u64) -> u64 { roll(mut s) % n }
+
+priv fn word(mut s: u64) -> str {
+    let all = ["Library", "Movies", "a", "B", "Caches", "Photo Library", "x.app", "Ünïcode", "two\\twords", "line\\nbreak", "back\\\\slash", "", ".", "..", "a/b", "Archive.zip", ".hidden", "Developer", "Logs", "zeta", "Downloads", "Music"]
+    all[below(mut s, all.len())].clone()
+}
+
+priv fn amount(mut s: u64) -> u64 {
+    let kind = below(mut s, 7)
+    if kind == 0 { below(mut s, 1000) }
+    else if kind == 1 { 999_900 + below(mut s, 200) }
+    else if kind == 2 { below(mut s, 100_000_000) }
+    else if kind == 3 { below(mut s, 1_000_000_000_000) }
+    else if kind == 4 { 999_999_999_000 + below(mut s, 3_000_000_000_000) }
+    else if kind == 5 { 0 }
+    else { 99_950_000 + below(mut s, 100_000) }
+}
+
+/// A scan's lines. Names come from a small set, so that successive reports of one page share rows.
+priv fn report(mut s: u64, ticket: u64, identity: str) -> str {
+    let status = ["scan", "scan", "done", "error"][below(mut s, 4)].clone()
+    let rows = below(mut s, 16)
+    let total: u64 = 0
+    let lines: Vec<str> = []
+    let base = 1_000_000 + below(mut s, 9_000_000)
+    let size = base * 30
+    for i: u64 in 0..rows {
+        // Near ties, which a rank should hold through.
+        if below(mut s, 3) == 0 { size = size - below(mut s, size / 8 + 1) }
+        else { size = size - below(mut s, size / 40 + 1) }
+        let folder = below(mut s, 4)
+        let bytes = if below(mut s, 12) == 0 { amount(mut s) } else { size }
+        total += bytes
+        let flag = if folder == 3 { "0" } else { "1" }
+        let marked = status == "done" && below(mut s, 3) != 0
+        let name = if below(mut s, 4) == 0 { word(mut s) } else { "n${below(mut s, 20)}" }
+        let line = "row\t$bytes\t$flag\t$name"
+        if marked { line.push(identity) }
+        lines.push(line)
+    }
+    for i: u64 in 0..below(mut s, 30) {
+        let parent = below(mut s, rows + 2)
+        let child_bytes = below(mut s, base * 12)
+        lines.push("$parent\t$child_bytes\t${below(mut s, 2)}\t${word(mut s)}")
+    }
+    if below(mut s, 20) == 0 { lines.push("row\tbad\t1\tx") }
+    if below(mut s, 20) == 0 { lines.push("garbage") }
+    if below(mut s, 10) == 0 { total = total / 2 }
+    else { total += below(mut s, total / 4 + 1) }
+    let denied = below(mut s, 4) * below(mut s, 2)
+    let other = below(mut s, 3) * below(mut s, 2)
+    let deep = below(mut s, 2) * below(mut s, 2)
+    let skipped = denied + other + deep + below(mut s, 3) * below(mut s, 2) * 1000
+    let sixth = if status == "scan" { word(mut s) } else { "${below(mut s, 100)}" }
+    let head = "$ticket\t$status\t$total\t${below(mut s, 3_000_000)}\t$skipped\t${amount(mut s)}\t$sixth\t$denied:$other:$deep"
+    "$head\n${std.text.join(lines, "\n")}"
+}
+
+priv fn a_path(mut s: u64) -> str {
+    let roots = ["/Users/x", "/System/Volumes/Data", "/System/Volumes/Data/Users/x", "/Users/x/Library", "/", "/System/Volumes/Data/opt", "/usr/local", "/System/Volumes/Data/usr/local"]
+    let out = roots[below(mut s, roots.len())].clone()
+    for i: u64 in 0..below(mut s, 3) { out.push(["/a", "/b", "/Caches", "/a/"][below(mut s, 4)]) }
+    out
+}

@@ -1,0 +1,279 @@
+namespace storage.parity
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, storage.Disk } {
+        let a = std.os.args()
+        let what = if a.len() > 0 { a[0].clone() } else { "" }
+        match what {
+            "pure" => pure()
+            "guard" => guard(a[1], a[2])
+            "trash" => trash(a[1], a[2])
+            "scan" => scan_once(a[1], a[2], std.num.parse_u64(a[3]) ?? 1)
+            "cancel" => cancel(a[1], a[2], std.num.parse_u64(a[3]) ?? 100)
+            "screen" => screen(a[1])
+            "uninstall" => uninstall(a[1], a[2])
+            "cask" => cask_cases()
+            _ => { std.sys.Stdio.eprintln("usage: pure | guard | trash | scan | cancel | screen | uninstall | cask"); return 2 }
+        }
+    }
+    0
+}
+
+priv fn say(line: str) needs { std.sys.Stdio } {
+    let out = "$line\n"
+    try { std.sys.Stdio.write_out(out)? } catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("standard output is gone") }
+}
+
+/// Standard input, a line at a time. One read may bring several.
+priv struct Ears { waiting: Vec<u8> = [] }
+
+/// `.None` at the end of the input.
+priv fn Ears.hear(mut e: Ears) -> Option<str> needs { std.sys.Stdio } {
+    loop {
+        for i: u64 in 0..e.waiting.len() {
+            if e.waiting[i] != '\n' { continue }
+            let line = std.text.from_utf8_slice(e.waiting.view_of()[0..i]) ?? ""
+            let rest: Vec<u8> = []
+            for j: u64 in (i + 1)..e.waiting.len() { rest.push(e.waiting[j]) }
+            e.waiting = rest
+            return .Some(line)
+        }
+        let chunk = std.bytes.Bytes.new()
+        let n: Option<u64> = try std.sys.Stdio.read_in(mut chunk)
+        if (n ?? 0) == 0 { return .None }
+        for byte in chunk.view_of() { e.waiting.push(byte) }
+    }
+}
+
+priv fn lines(path: str) -> Vec<str> needs { std.sys.Fs } {
+    let read: Option<str> = try std.sys.Fs.read_text(path)
+    let out: Vec<str> = []
+    for l in (read ?? "").split("\n") {
+        if !l.is_empty() { out.push(l.clone()) }
+    }
+    out
+}
+
+/// `policy bundle path` a line, tab between, the path escaped as a scan's names are.
+priv fn guard(home: str, list: str) needs { std.sys.Fs, std.sys.Stdio, storage.Disk } {
+    for l in lines(list) {
+        let f = l.split("\t")
+        let policy: i32 = if f[0] == "1" { 1 } else { 2 }
+        say("${storage.Disk.guard(policy, storage.unescape(f[2]), home, f[1])}")
+    }
+}
+
+priv fn trash(home: str, list: str) needs { std.sys.Fs, std.sys.Stdio, storage.Disk } {
+    for l in lines(list) {
+        let f = l.split("\t")
+        let policy: i32 = if f[0] == "1" { 1 } else { 2 }
+        let shown: [u64; 4] = [std.num.parse_u64(f[2]) ?? 0, std.num.parse_u64(f[3]) ?? 0, std.num.parse_u64(f[4]) ?? 0, std.num.parse_u64(f[5]) ?? 0]
+        say("${storage.Disk.trash(policy, storage.unescape(f[6]), home, f[1], shown)}")
+    }
+}
+
+/// The most memory this process has held, as Linux says it.
+priv fn peak() -> str needs { std.sys.Fs } {
+    let read: Option<str> = try std.sys.Fs.read_text("/proc/self/status")
+    for l in (read ?? "").split("\n") {
+        if l.starts_with("VmHWM:") { return l.replace("VmHWM:", "").trim() }
+    }
+    ""
+}
+
+priv fn scan_once(path: str, home: str, readers: u64) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, storage.Disk } {
+    let last = ""
+    let reports: u64 = 0
+    let started = std.sys.Clock.now()
+    storage.scan(path, home, 1, readers.to_u32()) { r => last = r.clone(); reports += 1 }
+    say("ms ${(std.sys.Clock.now() - started) / 1_000_000} reports $reports ${peak()}")
+    say(last)
+}
+
+/// Starts a walk, cancels it after `ms`, and times the way out.
+priv fn cancel(path: str, home: str, ms: u64) needs { std.sys.Stdio, std.sys.Clock, storage.Disk } {
+    if storage.Disk.start(path, home, 1, 4) == 0 { say("not started"); return }
+    let buf = storage.scratch(524288)
+    let until = std.sys.Clock.now() + ms * 1_000_000
+    while std.sys.Clock.now() < until {
+        if storage.Disk.wait(1, 5, mut buf) < 0 { break }
+    }
+    let t0 = std.sys.Clock.now()
+    storage.Disk.cancel(1)
+    let t1 = std.sys.Clock.now()
+    let after = storage.Disk.wait(1, 1000, mut buf)
+    storage.Disk.free(1)
+    let t2 = std.sys.Clock.now()
+    say("cancel_us ${(t1 - t0) / 1000} stopped_us ${(t2 - t0) / 1000} wait $after started_after_cancel ${storage.Disk.start(path, home, 1, 4)}")
+}
+
+priv fn run(mut s: storage.Storage, mut ears: Ears, move input: storage.Input, now: i64) needs { std.sys.Stdio, storage.Disk } {
+    let queue: Vec<storage.Request> = s.on(move input, now)
+    let i: u64 = 0
+    while i < queue.len() {
+        match queue[i] {
+            .Scan { ticket, path } => {
+                say("request scan $path")
+                let reports: Vec<str> = []
+                storage.scan(path, s.home, ticket, 4) { r => reports.push(r.clone()) }
+                for r in reports {
+                    let more = s.on(.Scanned { ticket, report: r.clone() }, now)
+                    queue.append_move(move more)
+                }
+            }
+            .Trash { ticket, records } => {
+                let list: Vec<storage.Record> = []
+                for r in records { list.push(storage.Record { path: r.path.clone(), folder: r.folder, device: r.device, inode: r.inode, born: r.born }) }
+                say("request trash ${list.len()}")
+                // The harness changes the disk between the review and the move here.
+                // The screen can be closed, opened and read while the move is still to be made.
+                let go = false
+                while ears.hear() is .Some(line) {
+                    if line == "go" {
+                        go = true
+                        break
+                    }
+                    if line == "dump" { dump(s) }
+                    else {
+                        let meanwhile: storage.Input = if line == "close" { .Close } else { .Open { path: "", title: "" } }
+                        let more = s.on(move meanwhile, now)
+                        say("meanwhile ${more.len()}")
+                    }
+                }
+                if go {
+                    let codes = storage.move_to_trash(list, s.home)
+                    for c in codes { say("code $c") }
+                    let more = s.on(.Moved { ticket, codes }, now)
+                    queue.append_move(move more)
+                }
+            }
+            .Cancel { ticket } => { storage.Disk.cancel(ticket); say("request cancel") }
+            .Reveal { path } => say("request reveal $path")
+            .Copy { text } => say("request copy $text")
+            .Close => say("request close")
+        }
+        i += 1
+    }
+}
+
+priv fn dump(s: storage.Storage) needs { std.sys.Stdio } {
+    say("page ${s.page.path} total=${s.page.total} status=${match s.page.status { .Scanning => "scan", .Ready => "done", .Failed => "error" }} selected=${s.selected} review=${s.marks.reviewing} marks=${s.marks.all.len()} open=${s.open} toast=${s.toast}")
+    for i: u64 in 0..s.page.visible.len() {
+        let r = s.page.rows[s.page.visible[i]].item
+        say("row $i ${if r.inode != 0 { "markable" } else { "kept" }} ${r.bytes} ${r.name}")
+    }
+    for m in s.marks.all { say("mark ${m.path}") }
+    say("end")
+}
+
+priv fn screen(home: str) needs { std.sys.Stdio, storage.Disk } {
+    let s = storage.Storage.new(home)
+    let now: i64 = 1000
+    let ears = Ears {}
+    while ears.hear() is .Some(line) {
+        let f = line.split(" ")
+        let rest = if line.len() > f[0].len() + 1 { line[f[0].len() + 1..line.len()].clone() } else { "" }
+        let cmd = f[0].clone()
+        match cmd {
+            "open" => run(mut s, mut ears, .Open { path: rest, title: "" }, now)
+            "close" => run(mut s, mut ears, .Close, now)
+            "type" => run(mut s, mut ears, .Typed { text: rest }, now)
+            "step" => run(mut s, mut ears, .Step { by: std.num.parse_i64(rest) ?? 0 }, now)
+            "choose" => run(mut s, mut ears, .Choose { at: std.num.parse_u64(rest) ?? 0 }, now)
+            "back" => run(mut s, mut ears, .Back, now)
+            "mark" => run(mut s, mut ears, .Mark { at: .None }, now)
+            "review" => run(mut s, mut ears, .Review, now)
+            "unmark" => run(mut s, mut ears, .Unmark { at: .None }, now)
+            "confirm" => run(mut s, mut ears, .Confirm { review: s.review_number }, now)
+            "stale-confirm" => run(mut s, mut ears, .Confirm { review: s.review_number - 1 }, now)
+            "refresh" => run(mut s, mut ears, .Refresh, now)
+            "disk" => run(mut s, mut ears, .Root { disk: true }, now)
+            "home" => run(mut s, mut ears, .Root { disk: false }, now)
+            "later" => now += std.num.parse_i64(rest) ?? 0
+            "dump" => dump(s)
+            _ => say("unknown $cmd")
+        }
+    }
+}
+
+priv fn listed(found: storage.Found, u: storage.Uninstall) needs { std.sys.Stdio } {
+    if found is .Refused { why } { say("refused $why") }
+    for i: u64 in 0..u.row_count() { say("item $i ${u.row(i).checked} | ${u.row_kind(i)} | ${u.row(i).bytes} | ${u.row_label(i)}") }
+    say("state zap=${u.can_zap} cask=${u.cask} shared=${u.shared} running=${u.running}")
+}
+
+/// `find`, then lines `toggle n`, `all`, then `commit`; `go` lets the harness change the disk first.
+priv fn uninstall(home: str, prefix: str) needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, storage.Disk } {
+    let finder = storage.Finder.new(home, "tester")
+    finder.prefixes = [prefix.clone()]
+    let u = storage.Uninstall {}
+    let ears = Ears {}
+    while ears.hear() is .Some(line) {
+        let f = line.split(" ")
+        let rest = if line.len() > f[0].len() + 1 { line[f[0].len() + 1..line.len()].clone() } else { "" }
+        let requests: Vec<storage.UninstallRequest> = []
+        if f[0] == "find" { requests = u.on(.Open { path: rest, name: "Sample" }) }
+        else if f[0] == "toggle" { requests = u.on(.Toggle { at: .Some(std.num.parse_u64(rest) ?? 0) }) }
+        else if f[0] == "all" { requests = u.on(.ToggleAll) }
+        else if f[0] == "commit" { requests = u.on(.Commit { ticket: u.ticket }) }
+        else if f[0] == "stale-commit" { requests = u.on(.Commit { ticket: u.ticket - 1 }) }
+        for r in requests {
+            match r {
+                .Find { ticket, path } => {
+                    let found = finder.find(path, ticket)
+                    let copy: storage.Found = match found {
+                        .Refused { why } => .Refused { why: why.clone() }
+                        .Listed { .. } => .Refused { why: "" }
+                    }
+                    let _ = u.on(.Found { ticket, found })
+                    if copy is .Refused { why } && !why.is_empty() { listed(copy, u) } else { listed(.Refused { why: "-" }, u) }
+                }
+                .Remove { ticket, choice } => {
+                    say("request remove")
+                    if ears.hear() is .Some(go) && go == "go" {
+                        let removal = finder.remove(choice, ticket)
+                        say("removed trashed=${removal.trashed} failed=${removal.failed} app=${removal.app_removed} brewed=${removal.brewed} error=${removal.error}")
+                        let _ = u.on(.Done { ticket, removal })
+                    }
+                }
+                .Say { text } => say("say $text")
+                .Close => say("request close")
+                .Removed { path } => say("request removed $path")
+                .OpenLoginItems => say("request login")
+            }
+        }
+        if f[0] == "toggle" { listed(.Refused { why: "-" }, u) }
+        say("end")
+    }
+}
+
+priv fn json(text: str) -> std.json.Value {
+    let parsed: Option<std.json.Value> = try std.json.Value.parse(text)
+    parsed ?? .Null
+}
+
+/// The receipt cases of Switchblade's own test, with the answers it asserts.
+priv fn cask_cases() needs { std.sys.Stdio } {
+    let app = "/x/Apps/Sample.app"
+    let config: Option<std.json.Value> = .Some(json("{\"explicit\":{\"appdir\":\"/x/Apps\"}}"))
+    let receipt = json("{\"source\":{\"tap\":\"homebrew/cask\",\"version\":\"2\"},\"uninstall_artifacts\":[{\"app\":[\"Sample.app\"]},{\"zap\":[]}]}")
+    let definition = json("{\"token\":\"sample-tool\",\"version\":\"2\"}")
+    let tried: Vec<(str, str, str)> = [("sample-tool", "2", "Sample.app"), ("sample-tool", "1", "Sample.app"), ("sample-tool", "2", "Other.app"), ("other", "2", "Sample.app")]
+    for (token, version, source) in tried {
+        let install = storage.Install { token: token.clone(), version: version.clone(), source: source.clone(), app: app.clone(), home: "/x" }
+        say("match $token $version $source ${storage.match_receipt(install, receipt, definition, clone_value(config)).is_some()}")
+    }
+    let install = storage.Install { token: "sample-tool", version: "2", source: "Sample.app", app: app.clone(), home: "/x" }
+    say("match noconfig ${storage.match_receipt(install, receipt, definition, .None).is_some()}")
+    for t in ["", "--force", "-a", ".", "..", ".hidden", "a..b", "a/b", "a; b", "a\n", "Sample"] { say("token ${storage.is_token(t)}") }
+    for t in ["homebrew/cask", "example/tap", "some-org/my_tap.v2", "a/b"] { say("tap ${storage.is_tap(t)}") }
+    for t in ["", "a", "homebrew", "a/", "/b", "/", "a/b/c", "-owner/tap", "--force/tap", "owner/-tap", "owner/--zap", "../tap", "owner/..", "./tap", "owner/.", ".owner/tap", "owner/.tap", "a..b/tap", "owner/a..b", "owner/tap\n", "owner/tap\t", "owner/tap;rm", "owner/tap name", "https://example.com/a/b", "Owner/Tap", "owner\\x/tap"] {
+        say("badtap ${storage.is_tap(t)}")
+    }
+    for t in ["", "--force", "example/tap", "example/tap/--force", "example/tap/a..b", "../tap/tool", "a/b/c/d", "example/tap/tool\n"] { say("badref ${storage.is_cask_ref(t)}") }
+    for t in ["sample-tool", "example/tap/tap-tool"] { say("ref ${storage.is_cask_ref(t)}") }
+}
+
+priv fn clone_value(v: Option<std.json.Value>) -> Option<std.json.Value> {
+    if v is .Some(x) { .Some(x.clone()) } else { .None }
+}

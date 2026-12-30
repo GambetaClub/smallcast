@@ -1,0 +1,149 @@
+namespace switchblade
+
+priv fn tenth(x: f32) -> i64 { (x * 100000.0 + 0.5).to_i64() }
+
+priv fn show(p: StoragePage) -> str {
+    let out = "${match p.status { .Scanning => "scan", .Ready => "done", .Failed => "error" }} t=${p.total} v=${p.visited} s=${p.skipped}:${p.skip_denied}:${p.skip_unreadable}:${p.skip_deep} f=${p.free} c=${p.count} m=${p.measuring} live=${p.live_ranks}"
+    for r in p.rows {
+        out.push(" [${r.item.name} ${r.item.bytes} ${r.item.folder} ${r.item.inode} ${r.color}")
+        for k in r.children { out.push(" (${k.name} ${k.bytes} ${k.folder})") }
+        out.push("]")
+    }
+    out.push(" vis=")
+    for v in p.visible { out.push("$v,") }
+    out.push(" arcs=")
+    for a in p.arcs { out.push("${a.target.row}.${if a.target.child is .Some(c) { "$c" } else { "-" }}:${tenth(a.start)}-${tenth(a.end)},") }
+    out
+}
+
+priv fn pages(cases: u64) needs { std.sys.Stdio } {
+    let s: u64 = 88172645463325252
+    for case: u64 in 0..cases {
+        let p = StoragePage { path: "/Users/x", title: "Home" }
+        for step: u64 in 0..1 + below(mut s, 5) {
+            let query = if below(mut s, 5) == 0 { ["a", "lib", "n1", " N ", "ü"][below(mut s, 5)].clone() } else { "" }
+            let ticket = 1 + below(mut s, 3)
+            let sent = if below(mut s, 15) == 0 { ticket + 1 } else { ticket }
+            let raw = report(mut s, sent, "\t1\t${1 + below(mut s, 9)}")
+            let st = StorageState { page: p.clone(), request: ticket }
+            let ok = st.accept(raw, query)
+            p = st.page.clone()
+            std.sys.Stdio.eprintln("accept $case.$step $ok ${show(p)}")
+            std.sys.Stdio.eprintln("note ${p.empty_note(query)}|${storage_skip_detail(p.skipped, p.skip_denied, p.skip_unreadable, p.skip_deep)}")
+            if p.rows.len() > 0 {
+                let t = StorageTarget { row: below(mut s, p.rows.len()) }
+                std.sys.Stdio.eprintln("drill ${show(storage_drill(p, t))} ${storage_target_path(p, t)}")
+            }
+        }
+    }
+}
+
+priv fn labels(cases: u64) needs { std.sys.Stdio } {
+    let s: u64 = 1234567
+    for i: u64 in 0..cases {
+        let n = amount(mut s)
+        std.sys.Stdio.eprintln("size $n ${storage_size(n)}")
+        let now = 1_000_000 + below(mut s, 100_000).to_i64()
+        let at = now - below(mut s, 20_000).to_i64() + 100
+        std.sys.Stdio.eprintln("age ${storage_age_label(at, now)} ${storage_fresh(at, now)} ${storage_stamp(at, now)}")
+        let path = a_path(mut s)
+        std.sys.Stdio.eprintln("key $path ${storage_cache_key(path)} ${storage_is_disk_path(path)} ${storage_local_path(path)}")
+    }
+}
+
+priv fn caches(cases: u64) needs { std.sys.Stdio } {
+    let s: u64 = 99991
+    let c = StorageState {}
+    let now: i64 = 100_000
+    for i: u64 in 0..cases {
+        now += below(mut s, 120).to_i64()
+        let path = a_path(mut s)
+        let kind = below(mut s, 10)
+        if kind < 4 {
+            let status: StorageStatus = if below(mut s, 5) == 0 { .Scanning } else { .Ready }
+            c.cache_put(StoragePage { path: path.clone(), title: "t$i", status, scanned_at_s: now - below(mut s, 1200).to_i64() }, true, now)
+            std.sys.Stdio.eprintln("put $path")
+        } else if kind < 8 {
+            let got = c.cache_get(path, true, now)
+            std.sys.Stdio.eprintln("get $path ${if got is .Some(p) { "${p.title} ${p.path}" } else { "-" }}")
+        } else if kind == 8 {
+            c.cache_invalidate_path(path)
+            std.sys.Stdio.eprintln("invalidate $path")
+        } else {
+            c.cache_remove(path)
+            std.sys.Stdio.eprintln("remove $path")
+        }
+    }
+}
+
+priv fn marks(cases: u64) needs { std.sys.Stdio } {
+    let s: u64 = 424242
+    let m = StorageCleanup {}
+    for i: u64 in 0..cases {
+        if below(mut s, 40) == 0 { m = StorageCleanup {} }
+        let path = a_path(mut s)
+        let item = StoragePart { name: "n", folder: true, bytes: amount(mut s), device: 1, inode: 1 + below(mut s, 5) }
+        let said = m.toggle(path, item)
+        let line = "mark $said ${m.label()} ${m.total()}"
+        for x in m.marks { line.push(" ${x.path}") }
+        std.sys.Stdio.eprintln("$line")
+    }
+}
+
+priv fn checklist(u: UninstallState) -> str {
+    let (n, bytes) = u.checked_stats()
+    let out = "rows=${u.row_count()} n=$n b=$bytes brew=${u.uses_brew()} can=${u.can_commit()} zap=${u.zap} sum=${uninstall_summary(u)} detail=${uninstall_detail(u)} label=${uninstall_commit_label(u)}"
+    for i: u64 in 0..u.row_count() {
+        let item = u.row(i)
+        out.push(" {${uninstall_row_label(u, i, item)} | ${uninstall_row_kind(u, i, item, Platform.MacOS)} | ${uninstall_row_size(u, i, item)} | ${item.checked}}")
+    }
+    if u.can_commit() {
+        let parts = std.text.split(u.encode_selection(), "\t")
+        out.push(" sel=${parts[1]}")
+        for k: u64 in 2..parts.len() { out.push(" ${parts[k]}") }
+    }
+    out
+}
+
+priv fn uninstalls(cases: u64) needs { std.sys.Stdio } {
+    let s: u64 = 31337
+    for case: u64 in 0..cases {
+        let cask = below(mut s, 2) == 0
+        let has_zap = below(mut s, 2) == 0
+        let shared = below(mut s, 4) == 0
+        let running = below(mut s, 3) == 0
+        let first = below(mut s, 900_000_000)
+        let rows = ""
+        for i: u64 in 0..below(mut s, 12) {
+            let agent = below(mut s, 3) == 0
+            let kind: str = if agent { if below(mut s, 2) == 0 { "Login item" } else { "Background item" } } else { ["App Support", "Caches", "Preferences", "Containers"][below(mut s, 4)].clone() }
+            let path = if agent { "~/Library/LaunchAgents/com.example.a$i.plist" } else { "~/Library/Caches/com.example.a$i" }
+            let bytes = below(mut s, 90_000_000)
+            rows.push("ITEM\t$kind\t$bytes\t$path\t${if agent { "1" } else { "0" }}\n")
+        }
+        let is_running = if running { "1" } else { "0" }
+        let name = if cask { "sample" } else { "-" }
+        let zap = if cask && has_zap { "1" } else { "0" }
+        let both = if shared { "1" } else { "0" }
+        let raw = "UNINSTALL_SCAN_V2\t1\nMETA\tcom.example.a\t$is_running\t$name\t$zap\t$both\nITEM\tApplication\t$first\t/Applications/A.app\t0\n$rows"
+        let u = UninstallState { status: UninstallStatus.Scanning, ticket: 1, app_name: "A", app_path: "/Applications/A.app" }
+        assert u.accept_scan(raw)
+        std.sys.Stdio.eprintln("u $case ${checklist(u)}")
+        for step: u64 in 0..below(mut s, 12) {
+            if below(mut s, 4) == 0 { u.toggle_all() } else { u.toggle_at(below(mut s, u.row_count() + 2)) }
+            std.sys.Stdio.eprintln("u $case.$step ${checklist(u)}")
+        }
+        let r = UninstallDone { trashed: below(mut s, 3), failed: below(mut s, 3), trashed_bytes: below(mut s, 5_000_000_000), app_removed: below(mut s, 2) == 0, brewed: below(mut s, 3) == 0, first_error: "why" }
+        std.sys.Stdio.eprintln("done ${uninstall_result_message(r)}")
+    }
+}
+
+test "parity" {
+    provide { std.sys.Host } {
+    pages(3000)
+    labels(4000)
+    caches(6000)
+    marks(4000)
+    uninstalls(1500)
+    }
+}

@@ -190,16 +190,16 @@ static bool sc_identifier(const char *s) {
 }
 
 // Ownership is never guessed from a display name, a shared group or a prefix of the identifier.
-static bool sc_matches_app(const char *folder, const char *name, const char *id) {
-    size_t n = strlen(name), m = strlen(id);
-    if (!sc_identifier(id)) return false;
+static bool sc_matches_app(const char *folder, const char *name, const char *ident) {
+    size_t n = strlen(name), m = strlen(ident);
+    if (!sc_identifier(ident)) return false;
     if (!strcmp(folder, "Preferences/ByHost"))
-        return n == m + 43 && !strncmp(name, id, m) && name[m] == '.' && sc_uuid(name + m + 1, 36) && !strcmp(name + m + 37, ".plist");
-    if (!strcmp(folder, "LaunchAgents")) return n >= m + 6 && !strncmp(name, id, m) && name[m] == '.' && sc_ends(name, ".plist");
+        return n == m + 43 && !strncmp(name, ident, m) && name[m] == '.' && sc_uuid(name + m + 1, 36) && !strcmp(name + m + 37, ".plist");
+    if (!strcmp(folder, "LaunchAgents")) return n >= m + 6 && !strncmp(name, ident, m) && name[m] == '.' && sc_ends(name, ".plist");
     const char *end = !strcmp(folder, "Preferences") ? ".plist"
         : !strcmp(folder, "Saved Application State") ? ".savedState"
         : !strcmp(folder, "Cookies") ? ".binarycookies" : "";
-    return n == m + strlen(end) && !strncmp(name, id, m) && !strcmp(name + m, end);
+    return n == m + strlen(end) && !strncmp(name, ident, m) && !strcmp(name + m, end);
 }
 
 static const char *const sc_app_folders[] = {
@@ -208,13 +208,13 @@ static const char *const sc_app_folders[] = {
 };
 
 // A wrapped iOS app keeps its data in a folder with a random name, which its own record ties to the app.
-static bool sc_container_of(const char *path, const char *id) {
+static bool sc_container_of(const char *path, const char *ident) {
     char meta[PATH_MAX], json[4096], want[256];
     if (snprintf(meta, sizeof meta, "%s/.com.apple.containermanagerd.metadata.plist", path) >= (int)sizeof meta) return false;
     size_t n = sc_platform_plist(meta, json, sizeof json - 1);
     if (!n || n >= sizeof json) return false;
     json[n] = 0;
-    snprintf(want, sizeof want, "\"MCMMetadataIdentifier\":\"%s\"", id);
+    snprintf(want, sizeof want, "\"MCMMetadataIdentifier\":\"%s\"", ident);
     return strstr(json, want) != NULL;
 }
 
@@ -228,7 +228,7 @@ static bool sc_app_bundle_path(const char *path) {
     return !sc_ends(path, "/smallcast.app");
 }
 
-static bool sc_uninstall_rule(const char *path, const char *home, const char *id) {
+static bool sc_uninstall_rule(const char *path, const char *home, const char *ident) {
     if (sc_app_bundle_path(path)) return true;
     size_t h = strlen(home);
     if (strncmp(path, home, h) || strncmp(path + h, "/Library/", 9)) return false;
@@ -238,8 +238,8 @@ static bool sc_uninstall_rule(const char *path, const char *home, const char *id
     name++;
     for (const char *const *f = sc_app_folders; *f; f++) {
         if (strlen(*f) != len || strncmp(below, *f, len)) continue;
-        if (sc_matches_app(*f, name, id)) return true;
-        return !strcmp(*f, "Containers") && sc_uuid(name, strlen(name)) && sc_identifier(id) && sc_container_of(path, id);
+        if (sc_matches_app(*f, name, ident)) return true;
+        return !strcmp(*f, "Containers") && sc_uuid(name, strlen(name)) && sc_identifier(ident) && sc_container_of(path, ident);
     }
     return false;
 }
@@ -281,7 +281,7 @@ static bool sc_holds_mount(const char *path) {
 }
 
 // The whole answer to "may this go to the Trash", from the disk as it is now.
-static int sc_guard(int policy, const char *path, const char *home, const char *id, ScStat *seen) {
+static int sc_guard(int policy, const char *path, const char *home, const char *ident, ScStat *seen) {
     if (!sc_plain_path(path) || !sc_plain_path(home)) return SC_BAD_PATH;
     ScStat homes, chain[PATH_MAX / 2];
     size_t depth = 0;
@@ -345,7 +345,7 @@ static int sc_guard(int policy, const char *path, const char *home, const char *
         if (item.dev != homes.dev) return SC_VOLUME;
         if (item.uid != getuid()) return SC_OWNER;
     } else if (policy == SC_UNINSTALL) {
-        if (!sc_uninstall_rule(path, home, id)) return SC_NOT_THE_APPS;
+        if (!sc_uninstall_rule(path, home, ident)) return SC_NOT_THE_APPS;
         if (sc_app_bundle_path(path)) {
             if (item.kind != SC_FOLDER) return SC_KIND;
             for (const char *const *f = sc_no_apps_under; *f; f++) {
@@ -365,16 +365,16 @@ static bool sc_copy(const uint8_t *bytes, size_t n, char *out, size_t cap) {
     return true;
 }
 
-int32_t sc_storage_guard(int32_t policy, const uint8_t *path, size_t path_len, const uint8_t *home, size_t home_len, const uint8_t *id, size_t id_len) {
+int32_t sc_storage_guard(int32_t policy, const uint8_t *path, size_t path_len, const uint8_t *home, size_t home_len, const uint8_t *ident, size_t ident_len) {
     char p[PATH_MAX], h[PATH_MAX], i[256];
-    if (!sc_copy(path, path_len, p, sizeof p) || !sc_copy(home, home_len, h, sizeof h) || !sc_copy(id, id_len, i, sizeof i)) return SC_BAD_PATH;
+    if (!sc_copy(path, path_len, p, sizeof p) || !sc_copy(home, home_len, h, sizeof h) || !sc_copy(ident, ident_len, i, sizeof i)) return SC_BAD_PATH;
     return sc_guard(policy, p, h, i, NULL);
 }
 
 // The only place that trashes. `shown` is device, file number, birth time and kind, as the person saw the item.
-int32_t sc_storage_trash(int32_t policy, const uint8_t *path, size_t path_len, const uint8_t *home, size_t home_len, const uint8_t *id, size_t id_len, const uint64_t *shown, size_t fields) {
+int32_t sc_storage_trash(int32_t policy, const uint8_t *path, size_t path_len, const uint8_t *home, size_t home_len, const uint8_t *ident, size_t ident_len, const uint64_t *shown, size_t fields) {
     char p[PATH_MAX], h[PATH_MAX], i[256];
-    if (fields != 4 || !sc_copy(path, path_len, p, sizeof p) || !sc_copy(home, home_len, h, sizeof h) || !sc_copy(id, id_len, i, sizeof i)) return SC_BAD_PATH;
+    if (fields != 4 || !sc_copy(path, path_len, p, sizeof p) || !sc_copy(home, home_len, h, sizeof h) || !sc_copy(ident, ident_len, i, sizeof i)) return SC_BAD_PATH;
     ScStat now;
     int why = sc_guard(policy, p, h, i, &now);
     if (why) return why;
@@ -990,8 +990,8 @@ int32_t sc_storage_start(const uint8_t *path, size_t path_len, const uint8_t *ho
 }
 
 // Waits for news and writes it. 0: nothing yet. -1: there will be no more.
-int64_t sc_storage_wait(uint64_t id, uint32_t ms, uint8_t *out, size_t cap) {
-    ScScan *s = sc_hold(id);
+int64_t sc_storage_wait(uint64_t ticket, uint32_t ms, uint8_t *out, size_t cap) {
+    ScScan *s = sc_hold(ticket);
     if (!s) return -1;
     struct timespec until;
     clock_gettime(CLOCK_REALTIME, &until);
@@ -1071,9 +1071,9 @@ int32_t sc_uninstall_canonical(const uint8_t *path, size_t path_len) {
     return 1;
 }
 
-int32_t sc_uninstall_matches(const uint8_t *folder, size_t folder_len, const uint8_t *name, size_t name_len, const uint8_t *id, size_t id_len) {
+int32_t sc_uninstall_matches(const uint8_t *folder, size_t folder_len, const uint8_t *name, size_t name_len, const uint8_t *ident, size_t ident_len) {
     char f[64], n[512], i[256];
-    if (!sc_copy(folder, folder_len, f, sizeof f) || !sc_copy(name, name_len, n, sizeof n) || !sc_copy(id, id_len, i, sizeof i)) return 0;
+    if (!sc_copy(folder, folder_len, f, sizeof f) || !sc_copy(name, name_len, n, sizeof n) || !sc_copy(ident, ident_len, i, sizeof i)) return 0;
     return sc_matches_app(f, n, i);
 }
 
@@ -1180,9 +1180,9 @@ size_t sc_platform_plist(const char *path, char *out, size_t cap) {
 }
 
 // "pid\tpath" for each app now running under the identifier.
-uint64_t sc_uninstall_running(const uint8_t *id, size_t id_len, uint8_t *out, size_t cap) {
+uint64_t sc_uninstall_running(const uint8_t *ident, size_t ident_len, uint8_t *out, size_t cap) {
     @autoreleasepool {
-        NSString *bundle = [[NSString alloc] initWithBytes:id length:id_len encoding:NSUTF8StringEncoding];
+        NSString *bundle = [[NSString alloc] initWithBytes:ident length:ident_len encoding:NSUTF8StringEncoding];
         NSMutableString *all = [NSMutableString new];
         for (NSRunningApplication *a in [NSRunningApplication runningApplicationsWithBundleIdentifier:bundle ?: @""])
             if (!a.terminated) [all appendFormat:@"%d\t%@\n", a.processIdentifier, a.bundleURL.path ?: @""];
@@ -1205,9 +1205,9 @@ int32_t sc_uninstall_quit(int32_t pid, uint32_t seconds) {
 }
 
 // Every app Launch Services knows under the identifier, one path per line.
-uint64_t sc_uninstall_registered(const uint8_t *id, size_t id_len, uint8_t *out, size_t cap) {
+uint64_t sc_uninstall_registered(const uint8_t *ident, size_t ident_len, uint8_t *out, size_t cap) {
     @autoreleasepool {
-        NSString *bundle = [[NSString alloc] initWithBytes:id length:id_len encoding:NSUTF8StringEncoding];
+        NSString *bundle = [[NSString alloc] initWithBytes:ident length:ident_len encoding:NSUTF8StringEncoding];
         NSMutableString *all = [NSMutableString new];
         for (NSURL *url in [NSWorkspace.sharedWorkspace URLsForApplicationsWithBundleIdentifier:bundle ?: @""])
             if ([NSFileManager.defaultManager fileExistsAtPath:url.path]) [all appendFormat:@"%@\n", url.path];

@@ -166,6 +166,8 @@ priv fn Storage.draw_row(s: Storage, mut v: ui.View<Input>, c: look.Colors, ligh
             .Wheel { dy, .. } => .Send(.Scroll { rows: if dy > 0.0 { 1 } else { -1 } }),
             _ => .Pass,
         } }
+        // The dot marks, the rest of the row opens.
+        at(mut v, "dot", 0.0, 0.0, 24.0, LINE_H) { mut v => control(mut v, "${if marked { "Unmark" } else { "Mark" }} $name", Input.Mark { at: .Some(index) }) }
     }
 }
 

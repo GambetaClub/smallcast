@@ -23,13 +23,15 @@ priv fn Uninstall.draw_body(u: Uninstall, mut v: ui.View<UninstallInput>, c: loo
         words(mut v, "‹", 22.0, 12.0, 14.0, 24.0, ui.FACE_REGULAR, c.dim, .Left)
         let title = fit(mut v, "Uninstall ${u.app_name}", 520.0, look.TYPE_HEADLINE, ui.FACE_SEMIBOLD)
         words(mut v, title, look.SEARCH_X_INSIDE, 18.0, 520.0, look.TYPE_HEADLINE, ui.FACE_SEMIBOLD, c.title, .Left)
-        at(mut v, "back", 14.0, 14.0, 28.0, 28.0) { mut v => control(mut v, "Back", UninstallInput.Close) }
         if u.items.len() == 0 {
             words(mut v, u.empty_title(), 0.0, 180.0, look.WIDTH, look.TYPE_HERO, ui.FACE_MEDIUM, c.title, .Center)
             let note = fit(mut v, u.note, width, look.TYPE_LABEL, ui.FACE_REGULAR)
             words(mut v, note, look.INSET, 208.0, width, look.TYPE_LABEL, ui.FACE_REGULAR, c.dim, .Center)
         } else {
             words(mut v, u.summary(), look.WIDTH - look.SPINE_X - 160.0, 19.0, 160.0, look.TYPE_UI, ui.FACE_REGULAR, c.dim, .Right)
+            if u.has_detail() {
+                words(mut v, u.detail(), look.SPINE_X, 390.0, look.WIDTH - look.SPINE_X * 2.0, look.TYPE_UI, ui.FACE_REGULAR, if u.uses_brew() { c.danger } else { c.dim }, .Left)
+            }
             for slot: u64 in 0..std.num.min(shown, u.row_count() - std.num.min(u.top, u.row_count())) {
                 let i = u.top + slot
                 let item = u.row(i)
@@ -59,10 +61,8 @@ priv fn Uninstall.draw_body(u: Uninstall, mut v: ui.View<UninstallInput>, c: loo
             if u.row_count() > shown {
                 scrollbar(mut v, c, ROWS_Y, look.ROW_H * shown.to_f32(), look.WIDTH - look.SCROLLBAR_INSET, u.top, shown, u.row_count())
             }
-            if u.has_detail() {
-                words(mut v, u.detail(), look.SPINE_X, 390.0, look.WIDTH - look.SPINE_X * 2.0, look.TYPE_UI, ui.FACE_REGULAR, if u.uses_brew() { c.danger } else { c.dim }, .Left)
-            }
         }
+        at(mut v, "back", 14.0, 14.0, 28.0, 28.0) { mut v => control(mut v, "Back", UninstallInput.Close) }
     }
     let hints: Vec<look.Hint> = []
     if u.phase == Phase.Ready && u.items.len() > 0 {

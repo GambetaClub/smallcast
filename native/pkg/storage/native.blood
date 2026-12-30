@@ -27,7 +27,6 @@ pub const UNINSTALL_POLICY: i32 = 2
 
 /// Why the guard refused; 0 is that it did not.
 pub const ALLOWED: i32 = 0
-pub const PROTECTED: i32 = 5
 pub const CHANGED: i32 = 9
 pub const DENIED: i32 = 12
 
