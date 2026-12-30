@@ -13,7 +13,7 @@ From the key press to the picture on the screen, in ms. The middle value comes f
 | A letter, something changes | 14 (20) | 27 (36) |
 | A letter, the final list is there | 27 (101) | 59 (230) |
 
-This app shows the final list about twice as soon while typing. Opening is not faster. Both apps wait for the file search, a separate program, and that makes the slowest letters slow.
+This app shows the final list about twice as soon while typing. Opening is not faster. In a later test the slowest letters waited mostly for the small pictures in the list. See [The slowest letters](#the-slowest-letters) for that and its fix.
 
 ## Without a screen
 
@@ -52,6 +52,21 @@ This app shows the final list about twice as soon while typing. Opening is not f
 - The keys, the clock and the words typed were those of "On the screen" below.
 - The apps searched different sets of files, so the rows about typing and processor time are not an exact comparison.
 - Switchblade released nine versions after the one that was timed. Its newer versions were not timed.
+
+## The slowest letters
+
+Measured on 30 December 2026, after the tables above and while the Mac was busy. The app ran hidden, so these times end when the finished frame is handed to macOS. On the screen a letter takes about 14 ms more. The new version has not been timed on the screen yet.
+
+| | Before | After |
+|---|---|---|
+| A letter, the final list is there | 16 to 18 ms (121 to 150) | 10 ms (34 to 51) |
+| Processor time for the whole test, `fsearch` program included, its daemon not | 2.8 to 3.1 s | 1.1 to 1.3 s |
+
+- Pictures caused most of it in this test. Each opening decoded the same files again, and one file often twice. Of 3.0 s, 1.7 s went to 135 decodes of 23 files. Now a small picture is decoded once, up to four at a time, and stays in memory until the file changes. At most 200 stay.
+- Each search started the `fsearch` program, which took about 6 ms and passed on up to 5,000 hits. Now the app asks its daemon directly for 1,000 hits, and for all 5,000 only when the first 1,000 cannot settle the list.
+- What is left of the slow letters is the first decode of a picture, and `fsearch` itself: 6 ms for the middle value, 20 ms at the slowest 5%, and at times 200 to 400 ms, on a busy Mac.
+
+The keys were those of "On the screen" below, 136 letters and 16 openings in each run, in the order before, after, after, before, done twice. The home folder was made up: 30,000 files, of which 4,500 were pictures of 6 megapixels. More pictures among the results make the difference larger, fewer make it smaller.
 
 ## How
 

@@ -90,6 +90,9 @@ priv fn prefer(desk: Desk, request: preferences.Request) -> Option<preferences.I
     }
 }
 
+// Each holds a whole decoded picture for a moment, about 50 MB for a large photo.
+const PICTURES_AT_ONCE: u64 = 4
+
 priv fn load_looks(desk: Desk) needs { Work } {
     let next = try desk.looks.recv()
     while move next is .Ok(first) {
@@ -100,9 +103,9 @@ priv fn load_looks(desk: Desk) needs { Work } {
 
 priv fn load_look(desk: Desk, look: Look) needs { Work } {
     if look.body is .Some(path) { desk.reply(.Body { path: path.clone(), text: store.skill_body(path) ?? "" }) }
-    for want in look.pictures {
-        if std.tasks.scope_cancelled() { return }
-        desk.reply(.Picture { path: want.path.clone(), large: want.large, picture: thumbnail(want.path, want.side) })
+    let _ = std.tasks.for_n_bounded(look.pictures.len(), PICTURES_AT_ONCE) { i =>
+        let want = look.pictures[i]
+        if !std.tasks.scope_cancelled() { desk.reply(.Picture { want: want.clone(), picture: thumbnail(want.path, want.side) }) }
     }
 }
 

@@ -1,0 +1,26 @@
+namespace live
+
+priv const SOCKET: str = "Library/Application Support/FSearch/fsearch.sock"
+priv const NEWLINE: u8 = 10
+
+/// The answer of the running fsearch to one query, or `.None` when there is no daemon to give a whole one.
+priv fn ask_daemon(home: str, query: str, limit: Limit) -> Option<std.bytes.Bytes> needs { Programs } {
+    let path = std.path.join(home, SOCKET)
+    let .Ok(socket) = provide { std.sys.Unix = std.sys.Unix.Live } { try std.sys.Unix.connect(path) } else { return .None }
+    let answer = converse(socket, query, limit)
+    std.sys.Net.close_quiet(move socket)
+    answer
+}
+
+priv fn converse(socket: std.os.Fd, query: str, limit: Limit) -> Option<std.bytes.Bytes> needs { Programs } {
+    let ask = std.json.object()
+    ask.push("q", .Str { value: query.clone() })
+    if (try std.sys.Net.send(socket, std.bytes.of_str("${ask.finish().encode()}\n"))).is_err() { return .None }
+    let got = std.bytes.Bytes.new()
+    while got.len() <= MAX_OUTPUT && left(limit) > 0 && !std.tasks.scope_cancelled() {
+        let wait = std.num.min(left(limit), READ_SLICE)
+        if !is_open(provide { std.os.Libc } { try std.sys.read_fd_within(socket.borrow().raw_fd(), "fsearch", mut got, wait, false) }) { return .None }
+        if got.len() > 0 && got.view_of()[got.len() - 1] == NEWLINE { return .Some(got) }
+    }
+    .None
+}
