@@ -1,0 +1,131 @@
+<h2 id="speed-title">Next to Switchblade</h2>
+<p>smallcast has the smaller download, takes less disk space, uses less memory, finishes opening sooner and reacts to a letter sooner, while <a class="vs-link" href="https://github.com/anomalyco/switchblade">Switchblade</a> shows the final list sooner, is quicker on the slowest letters and uses less processor time.</p>
+<div class="vs" data-slow="20">
+    <div class="vs-pick" hidden>
+      <fieldset class="vs-tabs">
+        <legend class="vs-vh">Choose what to compare</legend>
+        <label><input type="radio" name="versus" value="Speed" checked>Speed</label>
+        <label><input type="radio" name="versus" value="Memory">Memory</label>
+        <label><input type="radio" name="versus" value="Size">Size</label>
+      </fieldset>
+      <button class="vs-go" type="button" aria-keyshortcuts="R" hidden>Race <kbd aria-hidden="true">↵</kbd></button>
+    </div>
+    <div class="vs-panes">
+      <div class="vs-pane" data-tab="Speed">
+        <table class="vs-table vs-lanes" role="table" aria-labelledby="vs-name-speed">
+          <caption><span class="vs-name" id="vs-name-speed">Speed</span><span class="vs-hint"><span class="vs-slow">Slow motion, 20 times slower. </span>Shorter is better. All rows in ms share one scale; processor time has its own.</span></caption>
+          <thead class="vs-vh" role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Measure</th><th role="columnheader" scope="col">smallcast</th><th role="columnheader" scope="col">Switchblade</th><th role="columnheader" scope="col">Better</th></tr></thead>
+          <tbody role="rowgroup">
+          <tr role="row" data-race="1">
+            <th role="rowheader" scope="row">Panel completely drawn</th>
+            <td class="vs-lane vs-best" role="cell" data-value="35.7" data-digits="1"><span class="vs-app" aria-hidden="true">smallcast</span><span class="vs-track" aria-hidden="true"><i style="width:31.621%"></i></span><span class="vs-number"><b>35.7</b>&nbsp;ms</span></td>
+            <td class="vs-lane" role="cell" data-value="75.5" data-digits="1"><span class="vs-app" aria-hidden="true">Switchblade</span><span class="vs-track" aria-hidden="true"><i style="width:66.873%"></i></span><span class="vs-number"><b>75.5</b>&nbsp;ms</span></td>
+            <td class="vs-word" role="cell">smallcast, more than twice as fast</td>
+          </tr>
+          <tr role="row" data-race="2">
+            <th role="rowheader" scope="row">A letter, to the first change</th>
+            <td class="vs-lane vs-best" role="cell" data-value="15" data-digits="1"><span class="vs-app" aria-hidden="true">smallcast</span><span class="vs-track" aria-hidden="true"><i style="width:13.286%"></i></span><span class="vs-number"><b>15.0</b>&nbsp;ms</span></td>
+            <td class="vs-lane" role="cell" data-value="18" data-digits="1"><span class="vs-app" aria-hidden="true">Switchblade</span><span class="vs-track" aria-hidden="true"><i style="width:15.943%"></i></span><span class="vs-number"><b>18.0</b>&nbsp;ms</span></td>
+            <td class="vs-word" role="cell">smallcast, 3.0&nbsp;ms sooner</td>
+          </tr>
+          <tr role="row" data-race="2">
+            <th role="rowheader" scope="row">A letter, to the final list</th>
+            <td class="vs-lane" role="cell" data-value="21" data-digits="1"><span class="vs-app" aria-hidden="true">smallcast</span><span class="vs-track" aria-hidden="true"><i style="width:18.601%"></i></span><span class="vs-number"><b>21.0</b>&nbsp;ms</span></td>
+            <td class="vs-lane vs-best" role="cell" data-value="18.1" data-digits="1"><span class="vs-app" aria-hidden="true">Switchblade</span><span class="vs-track" aria-hidden="true"><i style="width:16.032%"></i></span><span class="vs-number"><b>18.1</b>&nbsp;ms</span></td>
+            <td class="vs-word" role="cell">Switchblade, 2.9&nbsp;ms sooner</td>
+          </tr>
+          <tr role="row" data-race="3">
+            <th role="rowheader" scope="row">Slowest 5% of letters start at</th>
+            <td class="vs-lane" role="cell" data-value="112.9" data-digits="1"><span class="vs-app" aria-hidden="true">smallcast</span><span class="vs-track" aria-hidden="true"><i style="width:100%"></i></span><span class="vs-number"><b>112.9</b>&nbsp;ms</span></td>
+            <td class="vs-lane vs-best" role="cell" data-value="40" data-digits="1"><span class="vs-app" aria-hidden="true">Switchblade</span><span class="vs-track" aria-hidden="true"><i style="width:35.43%"></i></span><span class="vs-number"><b>40.0</b>&nbsp;ms</span></td>
+            <td class="vs-word" role="cell">Switchblade, almost 3 times as fast</td>
+          </tr>
+          <tr role="row">
+            <th role="rowheader" scope="row">Processor time, whole test</th>
+            <td class="vs-lane" role="cell" data-value="2.6" data-digits="1"><span class="vs-app" aria-hidden="true">smallcast</span><span class="vs-track" aria-hidden="true"><i style="width:100%"></i></span><span class="vs-number"><b>2.6</b>&nbsp;s</span></td>
+            <td class="vs-lane vs-best" role="cell" data-value="1.1" data-digits="1"><span class="vs-app" aria-hidden="true">Switchblade</span><span class="vs-track" aria-hidden="true"><i style="width:42.308%"></i></span><span class="vs-number"><b>1.1</b>&nbsp;s</span></td>
+            <td class="vs-word" role="cell">Switchblade, less than half</td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="vs-pane" data-tab="Memory">
+        <table class="vs-table vs-grid" role="table" aria-labelledby="vs-name-memory">
+          <caption><span class="vs-name" id="vs-name-memory">Memory</span><span class="vs-hint">One block is 1 MB. Fewer is better.</span></caption>
+          <thead class="vs-vh" role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Measure</th><th role="columnheader" scope="col">smallcast</th><th role="columnheader" scope="col">Switchblade</th><th role="columnheader" scope="col">Better</th></tr></thead>
+          <tbody role="rowgroup">
+          <tr role="row">
+            <th role="rowheader" scope="row">Memory after use</th>
+            <td class="vs-lane vs-best" role="cell" data-value="73" data-digits="0"><span class="vs-app" aria-hidden="true">smallcast</span><i class="vs-blocks" aria-hidden="true" style="--lines:5;--full:4;--rest:calc(56.25% - 1px)"></i><span class="vs-number"><b>73</b>&nbsp;MB</span></td>
+            <td class="vs-lane" role="cell" data-value="84" data-digits="0"><span class="vs-app" aria-hidden="true">Switchblade</span><i class="vs-blocks" aria-hidden="true" style="--lines:6;--full:5;--rest:calc(25% - 1px)"></i><span class="vs-number"><b>84</b>&nbsp;MB</span></td>
+            <td class="vs-word" role="cell">smallcast, 13% less</td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="vs-pane" data-tab="Size">
+        <table class="vs-table vs-grid" role="table" aria-labelledby="vs-name-size">
+          <caption><span class="vs-name" id="vs-name-size">Size</span><span class="vs-hint">One block is 1 MB. Fewer is better.</span></caption>
+          <thead class="vs-vh" role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Measure</th><th role="columnheader" scope="col">smallcast</th><th role="columnheader" scope="col">Switchblade</th><th role="columnheader" scope="col">Better</th></tr></thead>
+          <tbody role="rowgroup">
+          <tr role="row">
+            <th role="rowheader" scope="row">Download</th>
+            <td class="vs-lane vs-best" role="cell" data-value="4.2" data-digits="1"><span class="vs-app" aria-hidden="true">smallcast</span><i class="vs-blocks" aria-hidden="true" style="--lines:1;--full:0;--rest:26.25%"></i><span class="vs-number"><b>4.2</b>&nbsp;MB</span></td>
+            <td class="vs-lane" role="cell" data-value="9.7" data-digits="1"><span class="vs-app" aria-hidden="true">Switchblade</span><i class="vs-blocks" aria-hidden="true" style="--lines:1;--full:0;--rest:60.625%"></i><span class="vs-number"><b>9.7</b>&nbsp;MB</span></td>
+            <td class="vs-word" role="cell">smallcast, less than half</td>
+          </tr>
+          <tr role="row">
+            <th role="rowheader" scope="row">App on disk</th>
+            <td class="vs-lane vs-best" role="cell" data-value="8.3" data-digits="1"><span class="vs-app" aria-hidden="true">smallcast</span><i class="vs-blocks" aria-hidden="true" style="--lines:1;--full:0;--rest:51.875%"></i><span class="vs-number"><b>8.3</b>&nbsp;MB</span></td>
+            <td class="vs-lane" role="cell" data-value="16" data-digits="1"><span class="vs-app" aria-hidden="true">Switchblade</span><i class="vs-blocks" aria-hidden="true" style="--lines:1;--full:1;--rest:0%"></i><span class="vs-number"><b>16.0</b>&nbsp;MB</span></td>
+            <td class="vs-word" role="cell">smallcast, about half</td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <p class="vs-vh" role="status"></p>
+    <p class="vs-fine">Measured on one Mac, an Apple M5 with 24 GB and macOS 26.6.2, on 30 December 2026. Sizes: smallcast 0.4.0 and Switchblade 0.1.21. Times, processor time and memory: smallcast 0.4.0 and Switchblade 0.1.12, the version at the time of the test. Newer versions were not timed.</p>
+    <p class="vs-fine">Switchblade does more than smallcast. The two apps searched different sets of files, so typing and processor time are not an exact comparison. The panel of Switchblade was the first to appear, 2.4&nbsp;ms sooner: 35.7&nbsp;ms for smallcast and 33.3&nbsp;ms for Switchblade. Switchblade finished drawing it after that. <a class="vs-link" href="https://github.com/GambetaClub/smallcast/blob/main/docs/speed.md#next-to-switchblade">How it was measured</a>.</p>
+
+    <div class="vs-past">
+      <h3 id="vs-past">What the rewrite changed</h3>
+      <p>smallcast used to be a <a class="vs-link" href="https://github.com/GambetaClub/smallcast-tauri">Tauri app</a>. Then it was rewritten in <a class="vs-link" href="https://github.com/anomalyco/blood">Blood</a>. It got better in four of five rows. Opening the panel got worse: 3&nbsp;ms slower.</p>
+      <table class="vs-table" role="table" aria-labelledby="vs-past">
+          <thead role="rowgroup"><tr role="row"><td role="cell"></td><th role="columnheader" scope="col">Before (Tauri)</th><th role="columnheader" scope="col">After (Blood)</th><th role="columnheader" scope="col">Change</th></tr></thead>
+          <tbody role="rowgroup">
+            <tr role="row">
+              <th role="rowheader" scope="row">Memory while hidden, after use<small>4 processes before, 1 after</small></th>
+              <td role="cell">about 423&nbsp;MB</td>
+              <td role="cell">71 to 82 MB</td>
+              <td role="cell">about 5 to 6 times less</td>
+            </tr>
+            <tr role="row">
+              <th role="rowheader" scope="row">App on disk<small>after, with the updater</small></th>
+              <td role="cell">16.4&nbsp;MB</td>
+              <td role="cell">8.3 MB</td>
+              <td role="cell">about half</td>
+            </tr>
+            <tr role="row">
+              <th role="rowheader" scope="row">A letter, to the final list</th>
+              <td role="cell">59&nbsp;ms</td>
+              <td role="cell">27 ms</td>
+              <td role="cell">more than twice as fast</td>
+            </tr>
+            <tr role="row">
+              <th role="rowheader" scope="row">A letter, to the first change</th>
+              <td role="cell">27&nbsp;ms</td>
+              <td role="cell">14 ms</td>
+              <td role="cell">almost twice as fast</td>
+            </tr>
+            <tr role="row">
+              <th role="rowheader" scope="row">Opening the panel</th>
+              <td role="cell">25&nbsp;ms</td>
+              <td role="cell">28 ms</td>
+              <td role="cell">3&nbsp;ms slower</td>
+            </tr>
+          </tbody>
+      </table>
+      <p class="vs-fine">Measured on the same Mac on 28 and 29 December 2026, in another test than the one above, so the numbers differ. <a class="vs-link" href="https://github.com/GambetaClub/smallcast/blob/main/docs/speed.md">All results</a>.</p>
+    </div>
+</div>
