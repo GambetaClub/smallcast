@@ -107,8 +107,7 @@ const letters = (texts) => texts.join("").replace(/\s+/g, "").toUpperCase();
 
 function sameDrawing({ texts, marks }, drawn) {
   assert.equal(letters(drawn.texts), letters(texts));
-  const bars = marks.filter(Array.isArray).map(([percent, what]) =>
-    / opens?$/.test(what) ? [Math.max(percent, (4 / 47) * 100), "spark"] : [percent, "accent"]);
+  const bars = marks.filter(Array.isArray).map(([percent, what]) => [percent, what || "accent"]);
   assert.equal(drawn.marks.length, bars.length);
   bars.forEach(([percent, what], i) => {
     assert.equal(drawn.marks[i][1], what);

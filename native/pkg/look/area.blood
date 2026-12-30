@@ -1,7 +1,7 @@
 namespace look
 
-pub const AREA_LINE_H: f32 = 16.0
-const AREA_PAD: ui.Insets = ui.Insets { left: FIELD_PAD_X, top: 9.0, right: FIELD_PAD_X, bottom: 9.0 }
+pub const AREA_LINE_H: f32 = 18.0
+const AREA_PAD: ui.Insets = ui.Insets { left: FIELD_PAD_X, top: 9.0, right: FIELD_PAD_X, bottom: 7.0 }
 const HIDDEN: str = "•"
 
 /// A text field of many lines. `ui.View.editor` paints text and takes focus but ignores keys and shows no caret.
@@ -309,14 +309,14 @@ pub fn area<Msg>(mut v: ui.View<Msg>, key: str, hint: str, a: Area, spec: AreaSp
     let first = (top / AREA_LINE_H).to_u64()
     let end = std.num.min(((top + room) / AREA_LINE_H).to_u64() + 1, count)
 
-    let ink = text_style_in(mut v, c.ink)
-    let faint = text_style_in(mut v, c.faint)
+    let ink = v.style(ui.Style { font: LETTERS, color: .Some(c.ink) })
+    let faint = text_style(mut v, TYPE_LABEL, ui.FACE_REGULAR, c.faint)
     let box_style = v.style(ui.Style {
-        bg: .Some(if a.focused { c.fill_4 } else { c.fill_2 }), radius: FIELD_RADIUS, border_w: 1.0, border: .Some(if a.focused { c.accent_rim } else { c.line }), clip_children: true,
+        bg: .Some(if a.focused { c.fill_4 } else { c.fill_3 }), radius: FIELD_RADIUS, border_w: 1.0, border: .Some(if a.focused { c.accent_rim } else { ui.Color.clear() }), clip_children: true,
     })
     v.stack(key, ui.Box { w: .Fixed(spec.w), h: .Fixed(spec.h), style: box_style, pad: AREA_PAD }) { mut v =>
         v.describe(0, if spec.hidden { "" } else { page.text })
-        if page.text.is_empty() { v.text("hint", hint, faint) }
+        if page.text.is_empty() { v.text_box("hint", hint, .Fill, .Fixed(AREA_LINE_H), faint) }
         let at = ui.ListAt { first, end, anchor: first, top: first.to_f32() * AREA_LINE_H - top, sticky: .None, count }
         v.list("lines", ui.Box { h: .Fixed(room), style: v.style(ui.Style { clip_children: true }) }, at) { mut v =>
             for row in first..end {
@@ -325,7 +325,7 @@ pub fn area<Msg>(mut v: ui.View<Msg>, key: str, hint: str, a: Area, spec: AreaSp
                     let to = page.x_of(row, marked.caret)
                     if to > from { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(from, 0.0, to - from, AREA_LINE_H), fill: c.selection }) }
                     if a.focused && row == caret_row {
-                        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(page.x_of(row, caret), 0.0, 1.5, AREA_LINE_H), fill: c.caret })
+                        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(page.x_of(row, caret), (AREA_LINE_H - FIELD_CARET_H) / 2.0, SEARCH_CARET_W, FIELD_CARET_H), fill: c.caret })
                     }
                     v.text_box("text", page.shown(row), .Fill, .Fixed(AREA_LINE_H), ink)
                 }
@@ -352,8 +352,4 @@ pub fn area<Msg>(mut v: ui.View<Msg>, key: str, hint: str, a: Area, spec: AreaSp
             .None => .Pass
         }
     }
-}
-
-priv fn text_style_in<Msg>(mut v: ui.View<Msg>, color: ui.Color) -> ui.StyleId {
-    v.style(ui.Style { font: LETTERS, color: .Some(color) })
 }

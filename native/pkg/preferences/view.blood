@@ -60,7 +60,7 @@ priv fn content_h(rows: Vec<Shown>) -> f32 {
     rows[rows.len() - 1].top + height(rows[rows.len() - 1].row)
 }
 
-priv fn list_room(p: Preferences) -> f32 { p.height - LIST_Y - HELP_H - look.FOOTER_H - 2.0 }
+priv fn list_room(p: Preferences) -> f32 { p.height - LIST_Y - HELP_H - look.FOOTER_H }
 
 fn Preferences.most_scroll(p: Preferences, rows: Vec<Shown>) -> f32 { std.num.max(content_h(rows) - list_room(p), 0.0) }
 

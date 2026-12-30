@@ -260,7 +260,10 @@ pub fn update(mut f: Form, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Escape => if f.confirming { f.confirming = false } else { f.requests.push(.Cancel) }
         .Disarm { number } => if number == f.confirm_number { f.confirming = false }
         .Prefill { text } => f.prefill(text)
-        .Paste { text } => if f.stop is .Text { f.text.insert(move text) }
+        .Paste { text } => if f.stop is .Text {
+            f.error = ""
+            f.text.insert(move text)
+        }
         .SaveFailed { why } => {
             f.saving = false
             f.error = move why

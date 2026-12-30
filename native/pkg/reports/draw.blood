@@ -5,7 +5,9 @@ priv const BAND_GAP: f32 = 28.0
 priv const EMPTY_TOP: f32 = 150.0
 priv const TRACK_H: f32 = 4.0
 priv const META_ROW_H: f32 = 23.0
-priv const PLOT_H: f32 = 136.0
+pub const PLOT_H: f32 = 136.0
+// The busiest day stays a ninth below the top, as Switchblade's network chart does.
+pub const PLOT_TOP: f32 = 112.5
 priv const PLOT_W: f32 = look.WIDTH - 2.0 * (look.SPINE_X + look.BORDER)
 priv const HERO_PT: f32 = 28.0
 
@@ -155,10 +157,9 @@ priv fn draw_line(days: Vec<DayBar>, mut v: ui.View<Msg>, c: look.Colors) {
     }
 }
 
-// The busiest day stays a ninth below the top, as Switchblade's network chart does.
 priv fn point_y(days: Vec<DayBar>, i: u64) -> f32 {
     let day = std.num.min(i, days.len() - 1)
-    PLOT_H - PLOT_H * days[day].percent.to_f32() / 112.5
+    PLOT_H - PLOT_H * days[day].percent.to_f32() / PLOT_TOP
 }
 
 priv fn draw_list(l: BarList, mut v: ui.View<Msg>, c: look.Colors) {

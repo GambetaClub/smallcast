@@ -36,11 +36,21 @@ pub fn label<Msg>(mut v: ui.View<Msg>, key: str, text: str, c: Colors) {
 pub fn field<Msg>(mut v: ui.View<Msg>, key: str, hint: str, f: ui.TextField, c: Colors, send: |move ui.FieldChange| -> Msg from {}) {
     let style = v.style(ui.Style {
         font: ui.Font.sized(TYPE_LABEL, ui.FACE_REGULAR), color: .Some(if f.value.is_empty() { c.faint } else { c.title }), caret_ink: .Some(c.caret),
-        bg: .Some(c.fill_2), hover_bg: .Some(c.fill_2), pressed_bg: .Some(c.fill_4),
-        radius: FIELD_RADIUS, border_w: 1.0, border: .Some(c.line), hover_border: .Some(c.line), pressed_border: .Some(c.accent_rim),
-        pad: ui.Insets.xy(FIELD_PAD_X, 9.0),
+        bg: .Some(c.fill_3), hover_bg: .Some(c.fill_4), pressed_bg: .Some(c.fill_4),
+        radius: FIELD_RADIUS, border_w: 1.0, border: .Some(ui.Color.clear()), hover_border: .Some(ui.Color.clear()), pressed_border: .Some(c.accent_rim),
+        pad: ui.Insets.xy(FIELD_PAD_X, (FIELD_H - FIELD_CARET_H) / 2.0),
     })
     v.text_field(key, hint, f, ui.FieldSpec { h: .Fixed(FIELD_H), style }) { move change => send(move change) }
+}
+
+/// The large field at the top of a list.
+pub fn search_field<Msg>(mut v: ui.View<Msg>, key: str, hint: str, f: ui.TextField, c: Colors, send: |move ui.FieldChange| -> Msg from {}) {
+    let clear = ui.Color.clear()
+    let style = v.style(ui.Style {
+        font: ui.Font.sized(TYPE_SEARCH, WEIGHT_SEARCH), color: .Some(if f.value.is_empty() { c.faint } else { c.title_selected }), caret_ink: .Some(c.caret),
+        bg: .Some(clear), hover_bg: .Some(clear), pressed_bg: .Some(clear), pad: ui.Insets.xy(0.0, (SEARCH_FIELD_H - SEARCH_CARET_H) / 2.0),
+    })
+    v.text_field(key, hint, f, ui.FieldSpec { h: .Fixed(SEARCH_FIELD_H), style }) { move change => send(move change) }
 }
 
 priv fn row_text<Msg>(mut v: ui.View<Msg>, title: str, detail: str, c: Colors) {
@@ -78,7 +88,8 @@ pub fn switch_row<Msg>(mut v: ui.View<Msg>, key: str, title: str, detail: str, o
     }
 }
 
-priv fn track<Msg>(mut v: ui.View<Msg>, on: bool, c: Colors, owner: ui.Id) {
+/// The knob of a switch. `owner` is the button that flips it.
+pub fn track<Msg>(mut v: ui.View<Msg>, on: bool, c: Colors, owner: ui.Id) {
     let knob = SWITCH_H - SWITCH_INSET * 2.0
     let left = if on { SWITCH_W - SWITCH_INSET - knob } else { SWITCH_INSET }
     let back = v.style(ui.Style {

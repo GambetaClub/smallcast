@@ -1,11 +1,11 @@
 namespace preferences
 
-const BACK_SIZE: f32 = 28.0
 const COUNT_W: f32 = 66.0
 const PAGE_W: f32 = 560.0
 const PAGE_FIELD_Y: f32 = 72.0
 const PAGE_NOTE_Y: f32 = 114.0
 const VALUE_W: f32 = 520.0
+const ROW_GAP: f32 = 8.0
 const CMD: ui.Mods = ui.Mods { cmd: true }
 
 pub fn draw(p: Preferences, mut v: ui.View<Input>) {
@@ -23,7 +23,8 @@ priv fn list(p: Preferences, mut v: ui.View<Input>, c: look.Colors) {
     v.key(.Tab, ui.Mods { shift: true }, .Section { forward: false })
     v.key(.Char(']'), CMD, .Section { forward: true })
     v.key(.Char('['), CMD, .Section { forward: false })
-    if controls.len() > 1 || (controls.get_view(0) is .Some(.Themes { .. })) {
+    let cycles = has_choice(controls)
+    if cycles {
         v.key(.Left, ui.Mods {}, .Cycle { forward: false })
         v.key(.Right, ui.Mods {}, .Cycle { forward: true })
     }
@@ -36,17 +37,16 @@ priv fn list(p: Preferences, mut v: ui.View<Input>, c: look.Colors) {
     v.col("settings", outer) { mut v =>
         let inner = look.rim_box(mut v, c)
         v.col("rim", inner) { mut v =>
-            v.row("header", header_box()) { mut v =>
-                back_button(mut v, c, .Close)
+            v.row("header", look.header_box()) { mut v =>
+                look.back(mut v, c, .Close)
                 v.col("search", ui.Box { w: .Fill }) { mut v =>
-                    let style = v.style(ui.Style {
-                        font: ui.Font.sized(look.TYPE_SEARCH, look.WEIGHT_SEARCH), color: .Some(if p.at.filter.value.is_empty() { c.faint } else { c.title }),
-                        caret_ink: .Some(c.caret), bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()),
-                        pad: ui.Insets.zero(),
-                    })
-                    v.text_field("filter", "Filter preferences…", p.at.filter, ui.FieldSpec { style }) { move change => .Filter(change) }
+                    look.search_field(mut v, "filter", "Filter preferences…", p.at.filter, c) { move change => .Filter(change) }
                     arrows(mut v, rows)
                     if p.at.filter.value.is_empty() { v.on_key(.Backspace, ui.Mods {}, .Close) }
+                    if cycles {
+                        v.on_key(.Left, ui.Mods {}, .Cycle { forward: false })
+                        v.on_key(.Right, ui.Mods {}, .Cycle { forward: true })
+                    }
                 }
                 if !p.at.filter.value.is_empty() {
                     let count = v.style(ui.Style { font: ui.Font.aligned(look.TYPE_MICRO, ui.FACE_REGULAR, .Right), color: .Some(c.faint) })
@@ -55,33 +55,18 @@ priv fn list(p: Preferences, mut v: ui.View<Input>, c: look.Colors) {
                 }
             }
             tabs(p, mut v, c)
-            v.spacer("under tabs", .Fill, .Fixed(LIST_Y - TABS_Y - look.TAB_H))
+            v.spacer("under tabs", .Fill, .Fixed(LIST_Y - look.SEARCH_H - look.TAB_H))
             if rows.is_empty() {
-                look.empty(mut v, "none", "No matching preferences", "Try another word, like backup or theme", c)
+                look.empty(mut v, "none", SYMBOL, "No matching preferences", "Try another word, like backup or theme", p.height - LIST_Y - look.FOOTER_H, c)
             } else {
                 rows_of(p, mut v, c, rows, at)
                 if at is .Some(i) { help(mut v, rows[i].row, c) }
             }
             if !rows.is_empty() { v.spacer("rest", .Fill, .Fill) }
             // A result takes the footer's place for the name, as a toast does.
-            look.footer(mut v, c, hints(controls, p.at.pill), if p.imported.is_empty() { TITLE } else { "✓ ${p.imported}" })
+            look.footer(mut v, c, hints(controls, p.at.pill), SYMBOL, if p.imported.is_empty() { TITLE } else { "✓ ${p.imported}" })
         }
     }
-}
-
-priv fn header_box() -> ui.Box {
-    ui.Box {
-        h: .Fixed(look.SEARCH_H), gap: look.SEARCH_X_INSIDE - look.HEADER_INSET - BACK_SIZE, align: .Center,
-        pad: ui.Insets { left: look.HEADER_INSET, top: 0.0, right: look.HEADER_INSET, bottom: 0.0 },
-    }
-}
-
-priv fn back_button(mut v: ui.View<Input>, c: look.Colors, move press: Input) {
-    let back = v.style(ui.Style {
-        font: ui.Font.aligned(look.TYPE_SEARCH, ui.FACE_REGULAR, .Center), color: .Some(c.dim), hover_color: .Some(c.title),
-        bg: .Some(ui.Color.clear()), hover_bg: .Some(c.fill_3), radius: BACK_SIZE / 2.0, pad: ui.Insets.zero(),
-    })
-    v.button_box("back", "‹", .Fixed(BACK_SIZE), .Fixed(BACK_SIZE), back, move press)
 }
 
 /// Also on the node with the focus: there they come before the app's keys that scroll.
@@ -133,27 +118,37 @@ priv fn rows_of(p: Preferences, mut v: ui.View<Input>, c: look.Colors, rows: Vec
 
 priv fn draw_row(p: Preferences, mut v: ui.View<Input>, c: look.Colors, rows: Vec<Shown>, number: u64, on: bool, r: Row) {
     v.stack("row", ui.Box { style: v.style(look.row_style(c, on)) }) { mut v =>
-        if r.controls.get_view(0) is .Some(.Switch { on: checked, .. }) {
-            look.switch_row(mut v, "switch", r.title, "", checked, c, .Press { row: number, pill: 0 })
-            return
-        }
+        let owner = v.scope_id().child("press")
         // Size zero paints nothing and still names the row for a screen reader.
         v.button_box("press", r.title, .Fill, .Fill, v.style(ui.Style { font: ui.Font.sized(0.0, ui.FACE_REGULAR), bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() }), .Press { row: number, pill: 0 })
+        if r.controls.get_view(0) is .Some(.Switch { on: checked, .. }) { v.describe_switch(checked) }
         arrows(mut v, rows)
-        v.row("content", ui.Box { h: .Fixed(look.ROW_H), gap: 8.0, align: .Center, pad: ui.Insets.xy(look.ROW_PAD, 0.0) }) { mut v =>
-            let name = look.text_style(mut v, look.TYPE_ROW, look.WEIGHT_ROW, if r.tone is .Danger { c.danger } else if on { c.title } else { c.ink })
+        v.row("content", ui.Box { h: .Fixed(look.ROW_H), gap: ROW_GAP, align: .Center, pad: ui.Insets.xy(look.ROW_PAD, 0.0) }) { mut v =>
+            v.row("left", ui.Box { w: .Fixed(look.ROW_TEXT_X - look.SPINE_X - ROW_GAP) }) { mut v => tile(mut v, r.symbol, on, c) }
+            let name = look.text_style(mut v, look.TYPE_ROW, look.WEIGHT_ROW, if r.tone is .Danger { c.danger } else if on { c.title_selected } else { c.ink })
             v.text_box("title", r.title, .Fill, .Hug, name)
-            let quiet = v.style(ui.Style { font: ui.Font.aligned(look.TYPE_LABEL, ui.FACE_REGULAR, .Right), color: .Some(if on { c.title } else { c.dim }) })
+            let ink = if on { c.title_selected } else { c.dim }
+            let quiet = v.style(ui.Style { font: ui.Font.aligned(look.TYPE_LABEL, ui.FACE_REGULAR, .Right), color: .Some(ink) })
             if !r.value.is_empty() { v.col("value", ui.Box { w: .Hug, max_w: VALUE_W }) { mut v => v.text_box("text", r.value, .Hug, .Hug, quiet) } }
             for i in 0..r.controls.len() {
                 match r.controls[i] {
-                    .Switch { .. } => {},
+                    .Switch { on: checked, .. } => look.track(mut v, checked, c, owner),
                     .Themes { chosen } => v.text_box("theme", look.THEME_NAMES[look.THEMES.find_index { t => t == chosen } ?? 0], .Hug, .Hug, quiet),
-                    .Field { .. } => v.text_box("open", "›", .Hug, .Hug, quiet),
+                    .Field { .. } => {
+                        let style = v.style(ui.Style { color: .Some(ink) })
+                        v.icon_styled("open", "chevron.right", ui.Size { w: 12.0, h: 13.0 }, ui.IconSpec { pt_size: 11.0, weight: 2 }, style)
+                    }
                     .Button { label, kind, enabled, hint, .. } => pill(mut v, c, i, label, kind, enabled, on && i == p.at.pill, hint, .Press { row: number, pill: i }),
                 }
             }
         }
+    }
+}
+
+priv fn tile(mut v: ui.View<Input>, symbol: str, on: bool, c: look.Colors) {
+    let style = v.style(ui.Style { corners: .Circle, bg: .Some(if on { c.fill_4 } else { c.card_active }), border_w: look.RULE_W, border: .Some(c.chip_rim) })
+    v.row("tile", ui.Box { w: .Fixed(look.ROW_ICON), h: .Fixed(look.ROW_ICON), align: .Center, justify: .Center, style }) { mut v =>
+        look.symbol(mut v, "symbol", symbol, look.ROW_SYMBOL, look.ROW_SYMBOL_SPEC, if on { c.title_selected } else { c.ink })
     }
 }
 
@@ -177,9 +172,12 @@ priv fn help(mut v: ui.View<Input>, r: Row, c: look.Colors) {
     }
 }
 
+/// Whether Left and Right go through something in the chosen row.
+priv fn has_choice(controls: Vec<Control>) -> bool { controls.len() > 1 || (controls.get_view(0) is .Some(.Themes { .. })) }
+
 priv fn hints(controls: Vec<Control>, at: u64) -> Vec<look.Hint> {
     let out: Vec<look.Hint> = [look.Hint { keys: "⇥", what: "Section" }]
-    if controls.len() > 1 || (controls.get_view(0) is .Some(.Themes { .. })) { out.push(look.Hint { keys: "←→", what: "Change" }) }
+    if has_choice(controls) { out.push(look.Hint { keys: "←→", what: "Change" }) }
     let what: str = match controls.get_view(std.num.min(at, controls.len().saturating_sub(1))) {
         .Some(.Switch { .. }) => "Toggle"
         .Some(.Themes { .. }) => "Next"
@@ -205,10 +203,10 @@ priv fn page(p: Preferences, mut v: ui.View<Input>, c: look.Colors, field: Field
     v.col("settings", outer) { mut v =>
         let inner = look.rim_box(mut v, c)
         v.col("rim", inner) { mut v =>
-            v.col("header", ui.Box { h: .Fixed(PAGE_NOTE_Y - 8.0) }) { mut v =>
-                v.row("bar", header_box()) { mut v =>
-                    back_button(mut v, c, .Cancel)
-                    let name = look.text_style(mut v, look.TYPE_HEADLINE, look.WEIGHT_HEADLINE, c.title)
+            v.col("header", ui.Box { h: .Fixed(PAGE_NOTE_Y - 8.0 - look.BORDER) }) { mut v =>
+                v.row("bar", look.header_box()) { mut v =>
+                    look.back(mut v, c, .Cancel)
+                    let name = look.text_style(mut v, look.TYPE_HEADLINE, look.WEIGHT_HEADLINE, c.title_selected)
                     v.text_box("title", title, .Fill, .Hug, name)
                 }
                 v.col("search", ui.Box { pad: ui.Insets { left: side, top: PAGE_FIELD_Y - look.SEARCH_H, right: side, bottom: 0.0 } }) { mut v =>
@@ -220,7 +218,7 @@ priv fn page(p: Preferences, mut v: ui.View<Input>, c: look.Colors, field: Field
             let note = look.text_style(mut v, look.TYPE_MICRO, ui.FACE_REGULAR, c.faint)
             v.col("note", ui.Box { pad: ui.Insets { left: side + look.FIELD_PAD_X, top: 0.0, right: side + look.FIELD_PAD_X, bottom: 0.0 } }) { mut v => v.text("text", tip, note) }
             v.spacer("rest", .Fill, .Fill)
-            look.footer(mut v, c, [look.Hint { keys: "⎋", what: "Cancel" }, look.Hint { keys: "↵", what: "Save" }], TITLE)
+            look.footer(mut v, c, [look.Hint { keys: "⎋", what: "Cancel" }, look.Hint { keys: "↵", what: "Save" }], SYMBOL, TITLE)
         }
     }
 }

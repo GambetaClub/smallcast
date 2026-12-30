@@ -12,41 +12,97 @@ const trimmed = {
 };
 /** Says more in the native app: it installs what it finds. */
 const RENAMED = { "Check for updates on launch": "Update automatically" };
-/** Decided in docs/adr/0003: the settings of the removed lists, each with its title, help and switch, and the section of the repositories. */
+/** Decided in docs/adr/0003: the settings of the removed lists, and the section of the repositories. */
 const REMOVED = ["Show Vite ports inline", "Show Docker containers inline"];
-const REMOVED_SECTION = ["GITHUB", "BACKUP (GIT)"];
-/** Only on the native screen: the old app took its colours from files. It stands ahead of the row for updates. */
-const ADDED = [["text", "Theme", ""], ["text", "System follows the light or dark look of macOS. Light and Dark stay that way. Blood is always dark, with red.", ""], ["button", "System", "", true, ""], ["button", "Light", "", true, ""], ["button", "Dark", "", true, ""], ["button", "Blood", "", true, ""]];
+const REMOVED_SECTION = "GITHUB";
+const SECTIONS = ["GENERAL", "SEARCH", "PLUGINS", "RECOMMENDATIONS", "BACKUP (GIT)", "IMPORT"];
+const PLACEHOLDERS = { "git@github.com:you/smallcast-backup.git": "Remote URL", "/Users/you/Desktop, /Users/you/Pictures/Screenshots": "Screenshot folders", Branch: "Branch" };
+const ROWS = ["Global hotkey", "Model status", "Status", "Looking for Raycast…", "Import from JSON", "Raycast detected", "Pick export file(s)"];
+const HEADINGS = { "What the model thinks you'll want now": "Likely to be wanted now", "Learned weights": "Learned weights" };
+const FORGETS = { "Delete the model file. Doesn't touch your analytics log.": "Forgets what was learned. The usage log stays.", "": "" };
+/** Decided: the new app explains its rows in its own words, and only the chosen one. */
+const EXPLANATIONS = [
+  "Start smallcast automatically", "Pings the GitHub Releases", "When off, snippets only show", "When off, quicklinks only show", "Running Vite dev servers", "Running containers appear", "Trains a small on-device model", "Where Find Screenshots looks", "These are the items most likely", "Top picks at this exact moment",
+  "Each weight is what the model", "Pushes the contents of", "e.g. git@github.com", "Defaults to main.", "Off by default", "Drop in a JSON array", "Raycast's data lives in",
+  "You can pick more than one",
+];
+/** What changes on the screen, in the words of each app. */
+const WORDS = [
+  [/^Press (⌘ Space) anywhere.*/, "$1"],
+  [/^Trained (.+) on (\d+) events across (\d+) items\.$/, "Last training: $1, with $2 uses of $3 items."],
+  [/^Not enough data yet — (\d+) events recorded so far\..*/, "Nothing learned yet: $1 uses in the log, and 20 are needed."],
+  [/^Not connected\. .*/, "No repository yet."],
+  [/^⚠ Diverged: (\d+) ahead \/ (\d+) behind\..*/, "⚠ This Mac has $1 new commit(s) and the remote $2. Pull joins them. Force push keeps only those of this Mac."],
+  [/^Most-executed items so far: /, "Used most among these: "],
+  [/^Force-push will OVERWRITE .*/, "This replaces everything in the remote repository with the data of this Mac. What other Macs pushed there is lost. Go on?"],
+];
+const worded = (text) => WORDS.reduce((said, [old, ours]) => said.replace(old, ours), text);
 
-/** The old screen as the native one draws it: the same words in capitals, a switch ahead of its title, one row renamed, one added, and without what was removed. */
+/** The old screen as the rows of the native one: each row, then what it shows and its buttons. */
 export function drawn(screen) {
   const out = [];
+  let section = "";
+  const switches = screen.filter((t) => t[0] === "switch").map((t) => t[1]);
+  let store;
   for (const [what, name, ...rest] of screen) {
-    const before = out.at(-1);
-    if (what === "section") out.push(["text", name.toUpperCase(), ""]);
-    else if (name === "esc to close") out.push(["button", name, "", true, ""]);
-    else if (what === "text" && /^\d\. /.test(name)) before[1] += `\n${name}`;
-    else if (what === "text") out.push([what, name, rest[0] === "badge-clipboard" ? "warning" : rest[0]]);
-    else if (what === "line") out.push(["text", name, ""], ["text", rest[0], ""]);
-    else if (what === "field") out.push([what, rest[1] || name, rest[0]]);
-    else if (what === "button") out.push([what, name, rest[0], rest[1], rest[1] ? rest[2] : ""]);
-    else out.splice(out.findLastIndex((t) => t[1] === name), 0, [what, name, ...rest]);
+    if (what === "section") {
+      if (section === "GENERAL") out.push(store);
+      section = name.toUpperCase();
+      if (section !== REMOVED_SECTION) out.push(["section", section]);
+      if (section === "GENERAL") store = ["row", screen.find((t) => t[0] === "text" && t[1].startsWith("Store: "))[1], ""];
+    } else if (!section || section === REMOVED_SECTION) continue;
+    else if (what === "switch") {
+      if (REMOVED.includes(name)) continue;
+      // Only on the native screen: the old app took its colours from files.
+      if (name === "Check for updates on launch") out.push(["row", "Theme", ""], ["text", "System", ""]);
+      out.push(["switch", RENAMED[name] ?? name, rest[0]]);
+    } else if (what === "field") out.push(["field", name, rest[0]]);
+    else if (what === "line") out.push(["row", name, ""], ["text", rest[0], ""]);
+    else if (what === "button") {
+      if (section === "BACKUP (GIT)" && out.at(-1)[0] !== "button") out.push(["row", "Repository", ""]);
+      out.push(["button", name, rest[0], rest[1], rest[1] ? FORGETS[rest[2]] : ""]);
+    } else if (switches.includes(name) || name in FIELDS || name.startsWith("Store: ") || /^\d\. /.test(name) || EXPLANATIONS.some((start) => name.startsWith(start))) continue;
+    else if (ROWS.includes(name)) out.push(["row", name, ""]);
+    else if (name in HEADINGS) out.push(["heading", HEADINGS[name]]);
+    else if (name.startsWith("Last error: ")) out.push(["row", name, rest[0]]);
+    else if (name.startsWith("✓ Imported ")) out.push(["text", name, ""]);
+    else out.push(["text", worded(name), rest[0] === "badge-clipboard" ? "warning" : rest[0]]);
   }
-  if (out.length) {
-    for (const title of REMOVED) {
-      const at = out.findIndex((t) => t[0] === "switch" && t[1] === title);
-      assert.deepEqual(out.splice(at, 3).map((t) => t[0]), ["switch", "text", "text"]);
-    }
-    const [from, to] = REMOVED_SECTION.map((title) => out.findIndex((t) => t[1] === title));
-    assert.ok(from >= 0 && to > from);
-    out.splice(from, to - from);
+  return out;
+}
+
+/** What the native screen showed, in the same form; one field alone while its page is open. */
+export function shown(screen) {
+  const out = [];
+  let row = [];
+  let last = [];
+  const results = screen.filter((t) => t[0] === "footer").map((t) => t[1]);
+  for (const t of [...screen, ["section"]]) {
+    const [what, name, ...rest] = t;
+    if (what === "text") {
+      row.push(t);
+      if (row.length === 2) assert.equal(name, last[1]);
+      if (row.length === 2 && last[0] === "row") last[2] = rest[0];
+      if (row.length <= 2 || name === "chevron.right") continue;
+      if (Object.values(HEADINGS).includes(name)) out.push(["heading", name]);
+      else if (last[0] === "field") last[2] = name;
+      else out.push(t);
+    } else if (what === "help") {
+      const [, text, color] = rest[0];
+      if (text.startsWith("⚠")) out.splice(out.findLastIndex((r) => r[1] === name) + 1, 0, ["text", text, color]);
+      if (text.startsWith("Used most")) out.push(["text", text, color]);
+    } else if (what === "section") {
+      if (name) out.push(["section", SECTIONS[name]]);
+    } else if (what === "footer") continue;
+    else if (what === "row" || what === "switch") {
+      row = [];
+      last = what === "switch" ? t : name in FIELDS ? ["field", name, ""] : ["row", name, ""];
+      out.push(last);
+    } else out.push(what === "field" ? ["field", PLACEHOLDERS[name], ...rest] : t);
   }
-  for (const [title, ours] of Object.entries(RENAMED)) {
-    const at = out.findIndex((t) => t[0] === "switch" && t[1] === title);
-    if (at >= 0) {
-      [out[at][1], out[at + 1][1]] = [ours, ours];
-      out.splice(at, 0, ...structuredClone(ADDED));
-    }
+  if (results.length) {
+    assert.deepEqual(results, SECTIONS.map(() => results[0]));
+    out.push(["text", results[0], ""]);
   }
   return out;
 }
@@ -117,7 +173,7 @@ export class Session {
     if (!native) return;
     this.steps.push({ ...native, now: Date.now() });
     const calls = this.calls();
-    this.seen.push({ calls: calls.slice(this.#reported).map((c) => [c.name, c.args]), screen: this.old.screen() && this.#expected() });
+    this.seen.push({ calls: calls.slice(this.#reported).map((c) => [c.name, c.args]), screen: this.old.screen() && this.#expected(), typing: this.typing });
     this.#reported = calls.length;
   }
 
@@ -184,7 +240,7 @@ export class Session {
     await this.old.render();
     const calls = this.calls().slice(this.#reported);
     this.#reported += calls.length;
-    const seen = calls.map((c) => [c.name, c.args]);
+    const seen = calls.map((c) => [c.name, c.name === "confirm" ? worded(c.args) : c.args]);
     const cut = seen.findIndex((c) => c[0] === "confirm") + 1;
     this.steps.push({ do: "press", label: "Force push", row: "", now: Date.now() }, { do: "answer", name: "confirm", nth: asked, value: yes, now: Date.now() });
     this.seen.push({ calls: seen.slice(0, cut), screen: null }, { calls: seen.slice(cut), screen: this.#expected() });

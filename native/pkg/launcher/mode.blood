@@ -41,7 +41,7 @@ pub struct Hint { pub keys: str, pub label: str }
 pub struct Footer { pub left: Vec<Hint>, pub right: Vec<Hint> }
 
 pub fn Mode.footer(m: Mode) -> Footer {
-    let close = Hint { keys: "esc", label: "Close" }
+    let close = Hint { keys: "Esc", label: "Close" }
     match m {
         .Screenshots | .Skills => Footer {
             left: [

@@ -23,44 +23,74 @@ priv fn focused(p: smallcast.Panel) -> str {
     ""
 }
 
-/// Where the control called `label` is, below the last place that says `after`.
-priv fn place(p: smallcast.Panel, label: str, after: str) -> Option<ui.Rect> {
+/// Where the control called `label` is.
+priv fn place(p: smallcast.Panel, label: str) -> Option<ui.Rect> {
     let tree = p.scene.slab.v.decl
-    let past = after.is_empty()
     for i in 0..tree.len() {
         let name = name_at(p, i)
         let is_field = tree.marks.any { m => m.node == i.to_u32() && m.field_label.is_some() }
-        if past && name == label && (is_field || tree.kind[i] is .Button) { return p.scene.rect_of(tree.id[i]) }
-        if name == after { past = true }
+        if name == label && (is_field || tree.kind[i] is .Button) { return p.scene.rect_of(tree.id[i]) }
     }
     .None
 }
 
-/// Goes to a control with the keys alone: the arrows bring it into view and Tab stops at it.
-priv fn reach(mut r: Rig, desk: smallcast.Desk, label: str) needs { App } {
-    r.expect(desk, "\"$label\" is on the screen") { p => place(p, label, "").is_some() }
-    let size = r.panel.palette.size()
-    for _ in 0..80 {
-        let .Some(at) = place(r.panel, label, "") else { break }
-        if at.y > 60.0 && at.y + at.h < size.h - 60.0 { break }
-        tap(if at.y <= 60.0 { UP } else { DOWN })
-        settle(mut r, desk, 20)
+/// The rows of Preferences on the screen, from the top. The button of a row fills it.
+priv fn row_names(p: smallcast.Panel) -> Vec<str> {
+    let tree = p.scene.slab.v.decl
+    let out: Vec<str> = []
+    for i in 0..tree.len() {
+        if tree.kind[i] is .Button && p.scene.rect_of(tree.id[i]) is .Some(at) && at.w > p.palette.size().w * 0.9 { out.push(name_at(p, i)) }
     }
-    for _ in 0..12 {
-        if focused(r.panel) == label { break }
-        tap(TAB)
-        settle(mut r, desk, 20)
-    }
-    note(mut r, focused(r.panel) == label, "the arrows and Tab reach \"$label\" (at \"${focused(r.panel)}\")")
+    out
 }
 
-priv fn press(mut r: Rig, desk: smallcast.Desk, label: str) needs { App } {
-    reach(mut r, desk, label)
-    tap(SPACE)
+priv fn filter(mut r: Rig, desk: smallcast.Desk, text: str) needs { App } {
+    r.expect(desk, "the filter has the focus") { p => focused(p) == "Filter preferences…" }
+    // The first text finds nothing, so the second starts at its first match also when it stood there already.
+    for part in ["~", text.clone()] {
+        command(A)
+        settle(mut r, desk, 30)
+        typed(part)
+    }
 }
 
-priv fn retype(mut r: Rig, desk: smallcast.Desk, label: str, text: str) needs { App } {
-    reach(mut r, desk, label)
+/// Finds a row of Preferences with the keys alone: the filter has the focus, and the arrows go on from the first match.
+priv fn reach(mut r: Rig, desk: smallcast.Desk, row: str) needs { App } {
+    filter(mut r, desk, row)
+    r.expect(desk, "the filter finds \"$row\"") { p => row_names(p).contains(row) && says(p, " match") }
+    for name in row_names(r.panel) {
+        if name == row { break }
+        tap(DOWN)
+    }
+}
+
+/// Presses what Return does in the row, or its button `label`.
+priv fn press(mut r: Rig, desk: smallcast.Desk, row: str, label: str) needs { App } {
+    reach(mut r, desk, row)
+    if !label.is_empty() {
+        for _ in 0..6 {
+            if hinted(r.panel, label) { break }
+            Keys.press(124, 0, 0xF703)
+            settle(mut r, desk, 20)
+        }
+        note(mut r, hinted(r.panel, label), "the arrows reach \"$label\"")
+    }
+    tap(ENTER)
+}
+
+/// Whether the footer says that Return does this.
+priv fn hinted(p: smallcast.Panel, label: str) -> bool {
+    let tree = p.scene.slab.v.decl
+    for i in 0..tree.len() {
+        if name_at(p, i) == label && p.scene.rect_of(tree.id[i]) is .Some(at) && at.y > p.palette.size().h - look.FOOTER_H { return true }
+    }
+    false
+}
+
+/// Opens the page of a row that holds a text and types over that. Nothing is saved yet.
+priv fn retype(mut r: Rig, desk: smallcast.Desk, row: str, text: str) needs { App } {
+    press(mut r, desk, row, "Edit")
+    r.expect(desk, "\"$row\" opens its page") { p => hinted(p, "Save") }
     command(A)
     settle(mut r, desk, 50)
     typed(text)
@@ -72,6 +102,10 @@ priv fn preferences_open(mut r: Rig, desk: smallcast.Desk) needs { App } {
 }
 
 priv fn escape(mut r: Rig, desk: smallcast.Desk) needs { App } {
+    if says(r.panel, " match") {
+        tap(ESCAPE)
+        r.expect(desk, "Escape empties the filter first") { p => p.palette.launcher.view is .Preferences && !says(p, " match") }
+    }
     tap(ESCAPE)
     r.expect(desk, "Escape goes back to the list") { p => is_list(p) }
 }
@@ -131,16 +165,16 @@ priv fn preferences_screen(mut r: Rig, desk: smallcast.Desk) needs { App, std.sy
     old_agent(mut r, home, "smallcast", INSTALLED)
     preferences_open(mut r, desk)
     note(mut r, says(r.panel, "Store: ~/Library/Application Support/smallcast-blood/"), "it names the folder of this app")
-    press(mut r, desk, "Launch at login")
+    press(mut r, desk, "Launch at login", "Toggle")
     r.expect(desk, "with the old agent the switch was on, and turning it off removes the agent") { _ => !agent_left(home) && Mac.login() == 0 }
-    tap(SPACE)
+    tap(ENTER)
     r.expect(desk, "turning it on registers the app") { _ => Mac.login() == 1 }
     Mac.refuse_login(1)
-    tap(SPACE)
+    tap(ENTER)
     r.expect(desk, "why macOS refused is shown") { p => p.palette.launcher.error == "Autostart: Not allowed – ask someone" }
     Mac.refuse_login(0)
 
-    press(mut r, desk, "Include snippets in search")
+    press(mut r, desk, "Include snippets in search", "Toggle")
     r.expect(desk, "the setting is on disk") { _ => has(home, "\"show_snippets_inline\": false") }
     note(mut r, !["Check for updates on launch", "Show Vite ports inline", "Show Docker containers inline", "GitHub"].any { title => says(r.panel, title) }, "no switch is shown that does nothing")
     note(mut r, ["show_vite_inline", "show_docker_inline", "check_updates_on_launch"].all { field => has(home, "\"$field\": false") } && has(home, "\"acme/blue\""), "and their settings stay on disk")
@@ -149,13 +183,16 @@ priv fn preferences_screen(mut r: Rig, desk: smallcast.Desk) needs { App, std.sy
     r.expect(desk, "and the snippets leave the list at once") { p => p.palette.query.value == "quokka" && find_row(p, "Quokka notebook").is_none() }
     close(mut r, desk)
     preferences_open(mut r, desk)
-    press(mut r, desk, "Include snippets in search")
+    press(mut r, desk, "Include snippets in search", "Toggle")
     r.expect(desk, "it is on again") { _ => has(home, "\"show_snippets_inline\": true") }
 
-    reach(mut r, desk, "/Users/you/Desktop, /Users/you/Pictures/Screenshots")
-    typed(std.path.join(home, "Greenshots"))
+    retype(mut r, desk, "Screenshot folders", "/not/this")
+    tap(ESCAPE)
+    r.expect(desk, "Escape leaves the page of the folders") { p => !hinted(p, "Save") && p.palette.launcher.view is .Preferences }
+    retype(mut r, desk, "Screenshot folders", std.path.join(home, "Greenshots"))
+    tap(ENTER)
+    r.expect(desk, "Return saves the folder that was being typed") { _ => has(home, "/Greenshots\"") && !has(home, "/not/this") }
     escape(mut r, desk)
-    r.expect(desk, "Escape saves the folder that was being typed") { _ => has(home, "/Greenshots\"") }
     close(mut r, desk)
     enter(mut r, desk, "find screenshots", "Find Screenshots")
     r.expect(desk, "the new folder is searched for screenshots") { p => title_of(p, 0) == "green.png" }
@@ -175,7 +212,11 @@ priv fn themes(mut r: Rig, desk: smallcast.Desk) needs { App } {
     preferences_open(mut r, desk)
     settle(mut r, desk, 300)
     let taken = Keys.picture(EMPTY)
-    press(mut r, desk, "Blood")
+    press(mut r, desk, "Theme", "Next")
+    r.expect(desk, "Return goes to the next theme") { p => p.palette.shade == .Light && has(home, "\"theme\": \"light\"") }
+    Keys.press(124, 0, 0xF703)
+    r.expect(desk, "Right goes to Dark") { p => p.palette.shade == .Dark && has(home, "\"theme\": \"dark\"") }
+    Keys.press(124, 0, 0xF703)
     r.expect(desk, "Blood is there at once, with Preferences open, and on disk") { p => p.palette.shade == .Blood && p.shown && p.palette.launcher.view is .Preferences && has(home, "\"theme\": \"blood\"") }
     settle(mut r, desk, 300)
     taken += Keys.picture(TYPED)
@@ -183,7 +224,7 @@ priv fn themes(mut r: Rig, desk: smallcast.Desk) needs { App } {
     settle(mut r, desk, 300)
     taken += Keys.picture(NOW)
     note(mut r, taken == 3 && Keys.difference(EMPTY, TYPED) > 500_000 && Keys.difference(TYPED, NOW) == 0, "it looks different, and the same after macOS turns dark")
-    press(mut r, desk, "System")
+    Keys.press(124, 0, 0xF703)
     r.expect(desk, "System is dark while macOS is dark, and on disk") { p => p.palette.shade == .Dark && has(home, "\"theme\": \"simple\"") }
     Mac.look(1)
     r.expect(desk, "and follows macOS again") { p => p.palette.shade == .Light }
@@ -200,8 +241,8 @@ priv fn leaving_a_field(mut r: Rig, desk: smallcast.Desk) needs { App } {
     preferences_open(mut r, desk)
     retype(mut r, desk, "Branch", "")
     tap(BACKSPACE)
-    tap(TAB)
-    r.expect(desk, "an emptied branch becomes main when Tab leaves it") { _ => has(home, "\"branch\": \"main\"") }
+    tap(ENTER)
+    r.expect(desk, "an emptied branch becomes main when Return leaves it") { _ => has(home, "\"branch\": \"main\"") }
     escape(mut r, desk)
     close(mut r, desk)
 }
@@ -209,14 +250,17 @@ priv fn leaving_a_field(mut r: Rig, desk: smallcast.Desk) needs { App } {
 priv fn learning(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host } {
     let home = r.home.clone()
     preferences_open(mut r, desk)
+    reach(mut r, desk, "Model status")
     r.expect(desk, "the state of the model is read") { p => says(p, "Nothing learned yet") || says(p, "Last training: ") }
-    press(mut r, desk, "Retrain now")
-    r.expect(desk, "training writes the model") { p => on_disk(home, "recommender_state.json").contains("train_examples") && place(p, "Retrain now", "").is_some() }
-    press(mut r, desk, "Reset model")
-    r.expect(desk, "resetting removes it") { p => on_disk(home, "recommender_state.json").is_empty() && place(p, "Reset model", "").is_some() }
-    press(mut r, desk, "Smart palette ranking")
-    r.expect(desk, "ranking is off") { p => has(home, "\"enable_recommendations\": false") && place(p, "Retrain now", "").is_none() }
-    tap(SPACE)
+    press(mut r, desk, "Model status", "Retrain now")
+    r.expect(desk, "training writes the model") { p => on_disk(home, "recommender_state.json").contains("train_examples") && place(p, "Retrain now").is_some() }
+    press(mut r, desk, "Model status", "Reset model")
+    r.expect(desk, "resetting removes it") { p => on_disk(home, "recommender_state.json").is_empty() && place(p, "Reset model").is_some() }
+    press(mut r, desk, "Smart palette ranking", "Toggle")
+    r.expect(desk, "ranking is off") { _ => has(home, "\"enable_recommendations\": false") }
+    filter(mut r, desk, "Model status")
+    r.expect(desk, "and the row of the model is gone") { p => says(p, "No matching preferences") }
+    press(mut r, desk, "Smart palette ranking", "Toggle")
     r.expect(desk, "turning it on trains the model") { _ => has(home, "\"enable_recommendations\": true") && !on_disk(home, "recommender_state.json").is_empty() }
     escape(mut r, desk)
     close(mut r, desk)
@@ -227,12 +271,12 @@ priv fn importing(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host } 
     let (one, two) = (std.path.join(home, "one, two.json"), std.path.join(home, "links.json"))
     let written = (try std.sys.write_text(one, "[{\"name\":\"Walrus reply\",\"text\":\"tusks\"},{\"other\":1}]")).is_ok() && (try std.sys.write_text(two, "[{\"name\":\"Walrus site\",\"link\":\"https://example.com/walrus\"}]")).is_ok()
     preferences_open(mut r, desk)
-    r.expect(desk, "Preferences opens at its top again") { p => place(p, "Launch at login", "") is .Some(at) && at.y > 60.0 && at.y < 120.0 }
-    press(mut r, desk, "Choose files…")
+    r.expect(desk, "Preferences opens at its top again") { p => place(p, "Launch at login") is .Some(at) && at.y > 80.0 && at.y < 120.0 }
+    press(mut r, desk, "Pick export file(s)", "Choose files…")
     r.expect(desk, "the panel makes room for the file chooser") { p => written && !p.shown && Mac.is_choosing(std.bytes.of_str("Pick Raycast export file(s)|json")) == 1 }
     Mac.choose(std.bytes.of_str(""))
-    r.expect(desk, "after a cancel Preferences is back at the same place and nothing is imported") { p => p.shown && place(p, "Choose files…", "") is .Some(at) && at.y < p.palette.size().h && p.palette.launcher.view is .Preferences && !says(p, "✓ Imported") }
-    press(mut r, desk, "Choose files…")
+    r.expect(desk, "after a cancel Preferences is back at the same place and nothing is imported") { p => p.shown && place(p, "Choose files…") is .Some(at) && at.y < p.palette.size().h && p.palette.launcher.view is .Preferences && !says(p, "✓ Imported") }
+    press(mut r, desk, "Pick export file(s)", "Choose files…")
     r.expect(desk, "it can be pressed again") { p => !p.shown && Mac.is_choosing(std.bytes.of_str("Pick Raycast export file(s)|json")) == 1 }
     Mac.choose(std.bytes.of_str("$one\n$two"))
     r.expect(desk, "both files are imported and counted") { p => p.shown && says(p, "✓ Imported 1 snippet(s), 1 quicklink(s), skipped 1.") }
@@ -241,10 +285,10 @@ priv fn importing(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host } 
     r.expect(desk, "what was imported is in the list") { p => find_row(p, "Walrus reply").is_some() && find_row(p, "Walrus site").is_some() }
     close(mut r, desk)
     preferences_open(mut r, desk)
-    press(mut r, desk, "Choose files…")
+    press(mut r, desk, "Pick export file(s)", "Choose files…")
     r.expect(desk, "the chooser is there once more") { p => !p.shown && Mac.is_choosing(std.bytes.of_str("Pick Raycast export file(s)|json")) == 1 }
     Mac.choose(std.bytes.of_str(std.path.join(home, "Documents/red-plan.txt")))
-    r.expect(desk, "a file that is no export is refused by name") { p => p.shown && p.palette.launcher.error.contains("red-plan.txt") && place(p, "Choose files…", "").is_some() }
+    r.expect(desk, "a file that is no export is refused by name") { p => p.shown && p.palette.launcher.error.contains("red-plan.txt") && place(p, "Choose files…").is_some() }
     escape(mut r, desk)
     close(mut r, desk)
 }
@@ -269,24 +313,27 @@ priv fn backing_up(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host }
     let remote = std.path.join(home, "remote.git")
     preferences_open(mut r, desk)
     note(mut r, has(home, "\"enabled\": false"), "the automatic backup is off")
+    reach(mut r, desk, "Status")
     r.expect(desk, "the backup is not connected") { p => says(p, "No repository yet.") }
-    retype(mut r, desk, "git@github.com:you/smallcast-backup.git", remote)
-    press(mut r, desk, "Connect")
-    r.expect(desk, "Connect pushes a first commit") { p => place(p, "Sync now", "").is_some() && commits(home) == 1 }
+    retype(mut r, desk, "Remote URL", remote)
+    tap(ENTER)
+    press(mut r, desk, "Repository", "Connect")
+    r.expect(desk, "Connect pushes a first commit") { p => place(p, "Sync now").is_some() && commits(home) == 1 }
     note(mut r, synced(home, "\"last_synced_ms\": 1") && synced(home, "\"last_error\": null"), "and the time is on disk")
     note(mut r, has(home, "\"last_synced_ms\": null"), "but not among the settings, which are backed up")
+    reach(mut r, desk, "Status")
     note(mut r, says(r.panel, "last pushed just now"), "and on the screen")
 
     note(mut r, elsewhere(home, "no quicklinks") == "done", "another machine takes the quicklinks out of the search and picks Blood")
-    press(mut r, desk, "Pull")
-    r.expect(desk, "Pull brings both here") { p => p.palette.shade == .Blood && p.config is .Some(c) && !c.show_quicklinks_inline && has(home, "\"show_quicklinks_inline\": false") && place(p, "Pull", "").is_some() }
-    press(mut r, desk, "Include quicklinks in search")
+    press(mut r, desk, "Repository", "Pull")
+    r.expect(desk, "Pull brings both here") { p => p.palette.shade == .Blood && p.config is .Some(c) && !c.show_quicklinks_inline && has(home, "\"show_quicklinks_inline\": false") && place(p, "Pull").is_some() }
+    press(mut r, desk, "Include quicklinks in search", "Toggle")
     r.expect(desk, "they are switched on again") { _ => has(home, "\"show_quicklinks_inline\": true") }
-    press(mut r, desk, "Sync now")
-    r.expect(desk, "Sync pushes") { p => place(p, "Sync now", "").is_some() && commits(home) > 2 }
+    press(mut r, desk, "Repository", "Sync now")
+    r.expect(desk, "Sync pushes") { p => place(p, "Sync now").is_some() && commits(home) > 2 }
 
     note(mut r, elsewhere(home, "long ago") == "done", "the last backup was long ago")
-    press(mut r, desk, "Include analytics.jsonl")
+    press(mut r, desk, "Include analytics.jsonl", "Toggle")
     r.expect(desk, "a change makes the app read that") { _ => has(home, "\"include_analytics\": true") }
     let before = git_runs(home)
     r.panel.next_backup_ms = 0
@@ -294,24 +341,27 @@ priv fn backing_up(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host }
     note(mut r, git_runs(home) == before, "while the automatic backup is off, git is not even asked")
 
     note(mut r, elsewhere(home, "overwrite") == "done", "another machine overwrites the remote")
-    press(mut r, desk, "Force push")
+    press(mut r, desk, "Repository", "Force push")
     r.expect(desk, "Force push hides the panel and asks first") { p => !p.shown && Mac.is_asking() == 1 }
     Mac.type_answer(53, 27)
-    r.expect(desk, "after no, Preferences is back") { p => p.shown && p.palette.launcher.view is .Preferences && place(p, "Force push", "").is_some() }
+    r.expect(desk, "after no, Preferences is back") { p => p.shown && p.palette.launcher.view is .Preferences && place(p, "Force push").is_some() }
     note(mut r, commits(home) == 1, "and the remote is as it was")
     escape(mut r, desk)
     close(mut r, desk)
 
     preferences_open(mut r, desk)
-    press(mut r, desk, "Force push")
+    press(mut r, desk, "Repository", "Force push")
     r.expect(desk, "it asks again") { p => !p.shown && Mac.is_asking() == 1 }
     note(mut r, Mac.click(std.bytes.of_str("Force push")) == 1, "the button says Force push")
-    r.expect(desk, "after yes it is tried, and git's refusal is shown") { p => p.shown && p.palette.launcher.error.contains("git push --force-with-lease") && place(p, "Force push", "").is_some() }
+    r.expect(desk, "after yes it is tried, and git's refusal is shown") { p => p.shown && p.palette.launcher.error.contains("git push --force-with-lease") && place(p, "Force push").is_some() }
+    filter(mut r, desk, "Last error")
     r.expect(desk, "also in the status, from the disk") { p => says(p, "Last error: git push") && synced(home, "\"last_error\": \"git push") && has(home, "\"last_error\": null") }
-    press(mut r, desk, "Pull")
-    r.expect(desk, "Pull takes in the new remote") { p => says(p, "Status") && !says(p, "Last error") && place(p, "Pull", "").is_some() }
+    press(mut r, desk, "Repository", "Pull")
+    r.expect(desk, "Pull takes in the new remote") { p => place(p, "Pull").is_some() && !synced(home, "\"last_error\": \"git push") }
+    filter(mut r, desk, "Last error")
+    r.expect(desk, "and the error is gone from the status") { p => says(p, "No matching preferences") }
     note(mut r, elsewhere(home, "long ago") == "done", "the last backup was long ago")
-    press(mut r, desk, "Enable git backup")
+    press(mut r, desk, "Enable git backup", "Toggle")
     r.expect(desk, "the automatic backup is on") { _ => has(home, "\"enabled\": true") }
     r.panel.next_backup_ms = 0
     r.expect(desk, "now it pushes by itself") { _ => commits(home) > 1 && !synced(home, "\"last_synced_ms\": 1000,") }
@@ -328,11 +378,12 @@ priv fn hung_backup(mut r: Rig, desk: smallcast.Desk) needs { App } {
     let home = r.home.clone()
     let before = hung(home)
     preferences_open(mut r, desk)
-    r.expect(desk, "the backup is connected") { p => place(p, "Sync now", "").is_some() }
-    press(mut r, desk, "Sync now")
+    reach(mut r, desk, "Repository")
+    r.expect(desk, "the backup is connected") { p => place(p, "Sync now").is_some() }
+    press(mut r, desk, "Repository", "Sync now")
     r.expect(desk, "the remote hangs") { p => hung(home) > before && says(p, "Syncing…") }
     let began = std.sys.Clock.now()
-    press(mut r, desk, "Include quicklinks in search")
+    press(mut r, desk, "Include quicklinks in search", "Toggle")
     r.expect(desk, "a setting is saved meanwhile") { _ => has(home, "\"show_quicklinks_inline\": false") }
     escape(mut r, desk)
     typed("red-plan")

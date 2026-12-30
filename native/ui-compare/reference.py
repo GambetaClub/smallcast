@@ -42,9 +42,17 @@ def row(at, r):
     return f"DisplayRow {{ kind: DisplayRowKind.{kind}, {body} }}"
 
 
+def caps(keys):
+    """One cap for each key of a chord, as every footer of Switchblade has it."""
+    if "/" in keys:
+        return [keys]
+    held = len(keys) - len(keys.lstrip("⌃⌥⇧⌘"))
+    return [*keys[:held], keys[held:]]
+
+
 def hint(h, primary):
-    keys = h["keys"].replace("esc", "Esc")
-    return f"FooterHint {{ label: {quoted(h['label'])}, keys: [{quoted(keys)}], primary: {str(primary).lower()} }}"
+    keys = ", ".join(quoted(key) for key in caps(h["keys"]))
+    return f"FooterHint {{ label: {quoted(h['label'])}, keys: [{keys}], primary: {str(primary).lower()} }}"
 
 
 def module(screens):
@@ -97,7 +105,8 @@ def main(dumps, checkout):
 
     anchor = "    if st.query.len() > 0 || !(st.mode is ViewMode.Root) || !(st.scope is SearchScope.Root) || (st.input.active_arg is .Some) {"
     swap(src, "app/app_actions.blood", anchor,
-         "    if st.mode is ViewMode.Root && ref_rows(st.query) is .Some(rows) { st.rows = move rows }\n" + anchor)
+         f"    if st.query == {quoted(screens['files']['query'])} {{ st.scope = SearchScope.Files }}\n"
+         "    if st.mode is ViewMode.Root && ref_rows(st.query) is .Some(rows) { st.rows = move rows }\n" + anchor.replace("st.query.len() > 0", "ref_rows(st.query).is_some() || st.query.len() > 0"))
     swap(src, "views/view.blood",
          '    let hints_l = view_emit_footer_hints(mut vs, hints, full_clip)\n\n    let label = if opts.knobs_open { "" } else { root_footer_label(query, opts, rows.len()) }',
          '    let hints_l = view_emit_footer_hints(mut vs, ref_footer(query) ?? move hints, full_clip)\n\n    let label = if ref_footer(query).is_some() { "" } else { root_footer_label(query, opts, rows.len()) }')
@@ -106,9 +115,8 @@ def main(dumps, checkout):
     swap(src, "clipboard/view_clipboard.blood", 'CLIP_SEARCH_PLACEHOLDER: str = "Search clipboard…"',
          f"CLIP_SEARCH_PLACEHOLDER: str = {quoted(screens['clipboard']['hint'])}")
     swap(src, "clipboard/clipboard.blood", "pub fn ClipboardHistory.demo(now_s: i64)", "priv fn ClipboardHistory.demo_theirs(now_s: i64)")
-    swap(src, "main.blood", "    let opts = FrameOptions {\n        mode: st.mode,",
-         f"    if st.query == {quoted(screens['files']['query'])} {{ ql_name = {quoted(screens['files']['label'])} }}\n"
-         "    let opts = FrameOptions {\n        mode: st.mode,")
+    # Only a picture without a window gets the opaque ground, so without this the two sheets could not be compared.
+    swap(src, "views/view.blood", "let backed = options.headless || (", "let backed = (")
     toast = "    if missed_toast.len() > 0 { app_set_toast(mut st, missed_toast, std.sys.Clock.now()) }\n"
     swap(src, "boot.blood", toast, toast +
          '    let ref_toast = std.os.env("UI_COMPARE_TOAST") ?? ""\n'

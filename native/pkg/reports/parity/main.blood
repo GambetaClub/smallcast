@@ -210,7 +210,7 @@ priv fn drawn(w: Window) -> std.json.Value {
         if d.id[i] == d.id[parent.to_u64()].child("fill") {
             marks.push(list([std.json.Value.from_f64((size.w / around.w * 100.0).to_f64()), string(tone(d.style_of(i).bg, w.colors))]))
         }
-        if d.style_of(i).radii.is_some() { marks.push(list([std.json.Value.from_f64((size.h / around.h * 100.0).to_f64()), string("spark")])) }
+        if d.id[i] == d.id[parent.to_u64()].child("hover") { days(d, i, mut marks) }
     }
     let faults: Vec<std.json.Value> = []
     for f in ui.lint_layout(w.scene, ui.LayoutLintConfig {}) {
@@ -222,6 +222,21 @@ priv fn drawn(w: Window) -> std.json.Value {
     let last = w.scene.slab.shown.presented[d.len() - 1]
     if last.y + last.h < 50.0 { faults.push(string("scrolled out of the window")) }
     object([("texts", list(texts)), ("marks", list(marks)), ("faults", list(faults))])
+}
+
+/// The points of the line of the opens, each with what the pointer reads over it.
+priv fn days(d: ui.engine.Decl, hover: u64, mut marks: Vec<std.json.Value>) {
+    let labels = [m for m in d.marks if d.parent[m.node.to_u64()] == hover.to_u32()]
+    let first = d.canvases[0].from.to_u64()
+    for i in 0..labels.len() {
+        let stroke = d.strokes[first + i]
+        let curve = std.simd.f32x4.to_array(stroke.ctrl)
+        // A curve bends towards its day; the first and the last one start and end there.
+        let y = if i == 0 { curve[1] } else if i + 1 == labels.len() { std.simd.f32x4.to_array(stroke.end_w)[1] } else { curve[3] }
+        let at = labels[i].value_at.to_u64()
+        let label = std.text.from_utf8_slice(d.bytes.view_of()[at..at + labels[i].value_len.to_u64()]) ?? ""
+        marks.push(list([std.json.Value.from_f64(((reports.PLOT_H - y) / reports.PLOT_H * reports.PLOT_TOP).to_f64()), string(label)]))
+    }
 }
 
 priv fn tone(bg: Option<ui.Color>, c: look.Colors) -> str {

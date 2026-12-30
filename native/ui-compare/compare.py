@@ -18,9 +18,18 @@ SCREENS = [("first", "first screen"), ("selected-top", "search results, selectio
 EDGES = ["field rule", "field bottom", "first row top", "row height", "row pitch", "icon left", "title left", "footer top", "footer rule"]
 
 
+# A difference of so many steps of 255 can be seen; fewer are the rounding of two colour spaces.
+CLEAR = 8
+# A grey desktop as the blur leaves it, for both apps the same.
+DESKTOP = {"dark": 0x2A, "light": 0xE0}
+# Switchblade lays its tint in a layer of its own under the picture (`tint_view` in its shell_mac.m, `tint_alpha` of its glass); smallcast has it in the picture.
+TINT = {"dark": (0x0E, 0.52), "light": (0xEA, 0.40)}
+P3_TO_SRGB = ((1.2249402, -0.2249402, 0.0), (-0.0420569, 1.0420569, 0.0), (-0.0196376, -0.0786361, 1.0982737))
+
+
 class Picture:
-    def __init__(self, width, height, rows):
-        self.width, self.height, self.rows = width, height, rows
+    def __init__(self, width, height, rows, wide=False):
+        self.width, self.height, self.rows, self.wide = width, height, rows, wide
 
     def at(self, x, y):
         return self.rows[y][4 * x:4 * x + 4]
@@ -30,7 +39,7 @@ def read_png(path):
     data = pathlib.Path(path).read_bytes()
     if data[:8] != b"\x89PNG\r\n\x1a\n":
         sys.exit(f"compare.py: {path} is no PNG")
-    at, packed = 8, []
+    at, packed, wide = 8, [], False
     while at < len(data):
         length, kind = struct.unpack(">I4s", data[at:at + 8])
         body = data[at + 8:at + 8 + length]
@@ -39,6 +48,8 @@ def read_png(path):
             width, height, depth, colour, _, _, interlace = struct.unpack(">IIBBBBB", body)
             if depth != 8 or colour not in (2, 6) or interlace:
                 sys.exit(f"compare.py: {path} is not a plain 8-bit RGB or RGBA picture")
+        elif kind == b"iCCP":
+            wide = body.startswith(b"kCGColorSpaceDisplayP3")
         elif kind == b"IDAT":
             packed.append(body)
     step = 4 if colour == 6 else 3
@@ -72,7 +83,49 @@ def read_png(path):
             rows.append(bytes(full))
         else:
             rows.append(bytes(line))
-    return Picture(width, height, rows)
+    return Picture(width, height, rows, wide)
+
+
+def linear(byte):
+    part = byte / 255
+    return part / 12.92 if part <= 0.04045 else ((part + 0.055) / 1.055) ** 2.4
+
+
+def encoded(part):
+    part = min(max(part, 0.0), 1.0)
+    return 255 * (part * 12.92 if part <= 0.0031308 else 1.055 * part ** (1 / 2.4) - 0.055)
+
+
+def in_window(picture, ground):
+    """The picture as macOS shows it in a window over `ground`. The app's layer holds light times alpha, encoded; macOS adds what is behind to those bytes."""
+    known = {}
+
+    def shown(pixel):
+        alpha = pixel[3] / 255
+        parts = [linear(byte) for byte in pixel[:3]]
+        if picture.wide:
+            parts = [sum(k * part for k, part in zip(line, parts)) for line in P3_TO_SRGB]
+        return bytes([*(min(255, round(encoded(part * alpha) + (1 - alpha) * ground)) for part in parts), 255])
+
+    rows = []
+    for row in picture.rows:
+        out = bytearray(len(row))
+        for x in range(0, len(row), 4):
+            pixel = row[x:x + 4]
+            if pixel not in known:
+                known[pixel] = shown(pixel)
+            out[x:x + 4] = known[pixel]
+        rows.append(bytes(out))
+    return Picture(picture.width, picture.height, rows)
+
+
+def smallcast_window(path, look):
+    return in_window(read_png(path), DESKTOP[look])
+
+
+def switchblade_window(path, look):
+    tint, alpha = TINT[look]
+    return in_window(read_png(path), tint * alpha + DESKTOP[look] * (1 - alpha))
 
 
 def write_png(path, picture):
@@ -87,7 +140,7 @@ def write_png(path, picture):
 def compare(one, other, rects):
     """The share of unmasked pixels that differ, the largest difference of a channel, and a picture of where."""
     width, height = max(one.width, other.width), max(one.height, other.height)
-    differ, masked, largest, out = 0, 0, 0, []
+    differ, clearly, masked, largest, out = 0, 0, 0, 0, []
     for y in range(height):
         hidden = bytearray(width)
         for x0, y0, w, h in rects:
@@ -108,12 +161,13 @@ def compare(one, other, rects):
                 differ += 1
                 far = max(abs(i - j) for i, j in zip(p, q)) if p and q else 255
                 largest = max(largest, far)
+                clearly += far > CLEAR
                 line[4 * x:4 * x + 4] = (255, 40, 40, 255)
             else:
                 line[4 * x:4 * x + 4] = (grey, grey, grey, 255)
         out.append(bytes(line))
     area = width * height - masked
-    return {"share": differ / area, "pixels": differ, "largest": largest, "masked": masked / (width * height)}, Picture(width, height, out)
+    return {"share": differ / area, "clear": clearly / area, "pixels": differ, "largest": largest, "masked": masked / (width * height)}, Picture(width, height, out)
 
 
 def apart(p, q, by):
@@ -230,15 +284,15 @@ def shown(value):
 
 def one_screen(job):
     look, name, ours, theirs, out, rects = job
-    a, b = read_png(ours / f"{name}.png"), read_png(theirs / f"{name}.png")
+    a, b = smallcast_window(ours / f"{name}.png", look), switchblade_window(theirs / f"{name}.png", look)
     result, picture = compare(a, b, rects)
     following = [d / f"{name}-next.png" for d in (ours, theirs)]
-    result["edges"] = {"smallcast": measure(a, read_png(following[0]) if following[0].exists() else None),
-                       "Switchblade": measure(b, read_png(following[1]) if following[1].exists() else None)}
+    result["edges"] = {"smallcast": measure(a, smallcast_window(following[0], look) if following[0].exists() else None),
+                       "Switchblade": measure(b, switchblade_window(following[1], look) if following[1].exists() else None)}
     result["sizes"] = [f"{a.width // SCALE}×{a.height // SCALE}", f"{b.width // SCALE}×{b.height // SCALE}"]
     write_png(out / f"{name}-diff.png", picture)
-    (out / f"{name}-smallcast.png").write_bytes((ours / f"{name}.png").read_bytes())
-    (out / f"{name}-switchblade.png").write_bytes((theirs / f"{name}.png").read_bytes())
+    write_png(out / f"{name}-smallcast.png", a)
+    write_png(out / f"{name}-switchblade.png", b)
     return look, name, result
 
 
@@ -256,7 +310,7 @@ def report(args):
     with multiprocessing.Pool() as pool:
         results = {(look, name): result for look, name, result in pool.map(one_screen, jobs)}
     lines = ["# smallcast against Switchblade", "", "Sizes in points. A pixel differs if any of its four channels differs at all.", "",
-             "| Screen | Look | Size smallcast / Switchblade | Pixels that differ | Largest difference | Masked |", "|---|---|---|---|---|---|"]
+             f"| Screen | Look | Size smallcast / Switchblade | Pixels that differ | By more than {CLEAR} | Largest difference | Masked |", "|---|---|---|---|---|---|---|"]
     missing = []
     for name, title in SCREENS:
         for look in args.looks:
@@ -267,7 +321,7 @@ def report(args):
                 if have != ["smallcast"] or name != "help":
                     args.failed = True
                 continue
-            lines.append(f"| {title} | {look} | {r['sizes'][0]} / {r['sizes'][1]} | {100 * r['share']:.2f} % | {r['largest']} | {100 * r['masked']:.2f} % |")
+            lines.append(f"| {title} | {look} | {r['sizes'][0]} / {r['sizes'][1]} | {100 * r['share']:.2f} % | {100 * r['clear']:.2f} % | {r['largest']} | {100 * r['masked']:.2f} % |")
     lines += ["", "## Edges, smallcast / Switchblade", "", "| Screen | Look | " + " | ".join(EDGES) + " |", "|---|---|" + "---|" * len(EDGES)]
     for name, title in SCREENS:
         for look in args.looks:

@@ -36,10 +36,12 @@ priv fn starts(mut r: Rig, desk: smallcast.Desk, board: smallcast.Pasteboard, wh
             }
             finds_old_data(mut r, desk, what)
             pick(mut r, desk, "open preferences", "Open Preferences")
+            for _ in 0..3 { tap(TAB) }
             r.expect(desk, "older: Preferences shows what was learned, without what is gone") { p => learned_only_what_is_left(p, 32) }
-            press(mut r, desk, "Retrain now")
+            press(mut r, desk, "Model status", "Retrain now")
+            tap(ESCAPE)
             r.expect(desk, "older: and so after a new training on the old log") { p => learned_only_what_is_left(p, 32) && says(p, "just now") && on_disk(home, "recommender_state.json").contains("docker:blue-db") }
-            press(mut r, desk, "Include snippets in search")
+            press(mut r, desk, "Include snippets in search", "Toggle")
             r.expect(desk, "older: a setting is changed") { _ => has(home, "\"show_snippets_inline\": false") }
             escape(mut r, desk)
             pick(mut r, desk, "show analytics", "Show Analytics")
@@ -48,12 +50,12 @@ priv fn starts(mut r: Rig, desk: smallcast.Desk, board: smallcast.Pasteboard, wh
         }
         "restored" => {
             pick(mut r, desk, "open preferences", "Open Preferences")
-            press(mut r, desk, "Include snippets in search")
+            press(mut r, desk, "Include snippets in search", "Toggle")
             r.expect(desk, "restored: the settings are saved once") { _ => has(home, "\"show_snippets_inline\": false") }
-            press(mut r, desk, "Connect")
-            r.expect(desk, "restored: Connect pushes a first commit") { p => place(p, "Sync now", "").is_some() && commits(home) == 1 }
+            press(mut r, desk, "Repository", "Connect")
+            r.expect(desk, "restored: Connect pushes a first commit") { p => place(p, "Sync now").is_some() && commits(home) == 1 }
             note(mut r, elsewhere(home, "older version") == "done", "restored: a machine with an older version backs up its files")
-            press(mut r, desk, "Pull")
+            press(mut r, desk, "Repository", "Pull")
             r.expect(desk, "restored: Pull brings the backup of an older version") { p => p.config is .Some(c) && c.screenshot_dirs.contains("/made/up") && p.palette.launcher.lists.snippets.len() == 1 }
             escape(mut r, desk)
             finds_old_data(mut r, desk, what)
@@ -68,14 +70,15 @@ priv fn starts(mut r: Rig, desk: smallcast.Desk, board: smallcast.Pasteboard, wh
             let home = r.home.clone()
             let saved = on_disk(home, "config.json")
             preferences_open(mut r, desk)
-            press(mut r, desk, "Include snippets in search")
+            press(mut r, desk, "Include snippets in search", "Toggle")
             r.expect(desk, "$what: another setting is saved") { _ => on_disk(home, "config.json") != saved }
             escape(mut r, desk)
         }
         "picking" => {
             let home = r.home.clone()
             preferences_open(mut r, desk)
-            press(mut r, desk, "Blood")
+            press(mut r, desk, "Theme", "Next")
+            for _ in 0..2 { Keys.press(124, 0, 0xF703) }
             r.expect(desk, "picking: Blood is on disk") { _ => has(home, "\"theme\": \"blood\"") }
             escape(mut r, desk)
         }
@@ -90,11 +93,12 @@ priv fn starts(mut r: Rig, desk: smallcast.Desk, board: smallcast.Pasteboard, wh
         "spoiled" => {
             note(mut r, error.is_empty(), "spoiled: at first all is well: \"$error\"")
             pick(mut r, desk, "open preferences", "Open Preferences")
-            r.expect(desk, "spoiled: Preferences shows") { p => place(p, "Connect", "").is_some() }
+            reach(mut r, desk, "Repository")
+            r.expect(desk, "spoiled: Preferences shows") { p => place(p, "Connect").is_some() }
             let config = std.path.join(r.home, "${smallcast.DATA}/config.json")
             note(mut r, (try std.sys.write_text(config, "{\"active")).is_ok(), "spoiled: the config is damaged meanwhile")
-            press(mut r, desk, "Connect")
-            r.expect(desk, "spoiled: the backup cannot note its end, and Preferences says why nothing is saved") { p => p.palette.launcher.error.contains("config.json could not be read") && says(p, "config.json could not be read") && place(p, "Connect", "").is_none() }
+            press(mut r, desk, "Repository", "Connect")
+            r.expect(desk, "spoiled: the backup cannot note its end, and Preferences says why nothing is saved") { p => p.palette.launcher.error.contains("config.json could not be read") && says(p, "config.json could not be read") && place(p, "Connect").is_none() }
             escape(mut r, desk)
             refuses(mut r, desk, what, "config.json could not be read")
         }
@@ -132,6 +136,7 @@ priv fn refuses(mut r: Rig, desk: smallcast.Desk, what: str, why: str) needs { A
     command(N)
     r.expect(desk, "$what: a form opens") { p => p.palette.form.is_some() }
     typed("Not to be saved")
+    tab_to(mut r, desk, .Keyword, "the keyword")
     tab_to(mut r, desk, .Text, "the text")
     typed("a text")
     command(ENTER)
@@ -139,7 +144,7 @@ priv fn refuses(mut r: Rig, desk: smallcast.Desk, what: str, why: str) needs { A
     tap(ESCAPE)
     r.expect(desk, "$what: Escape goes back") { p => is_list(p) }
     pick(mut r, desk, "open preferences", "Open Preferences")
-    r.expect(desk, "$what: Preferences says why it can save nothing") { p => says(p, why) && place(p, "Include snippets in search", "").is_none() }
+    r.expect(desk, "$what: Preferences says why it can save nothing") { p => says(p, why) && row_names(p).is_empty() }
     note(mut r, times_said(r.panel, why) == 1, "$what: and says it once")
     tap(ESCAPE)
     r.expect(desk, "$what: Escape goes back from there too") { p => is_list(p) }

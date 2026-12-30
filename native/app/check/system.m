@@ -43,6 +43,7 @@ static BOOL set_login(NSInteger to, NSError **error) {
 @property BOOL allowsMultipleSelection;
 @property(copy) NSArray<UTType *> *allowedContentTypes;
 @property NSInteger level;
+@property(strong) NSAppearance *appearance;
 @property NSWindowCollectionBehavior collectionBehavior;
 @property(copy) NSArray<NSURL *> *URLs;
 @property(copy) void (^answer)(NSModalResponse);
