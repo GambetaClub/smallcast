@@ -67,6 +67,8 @@ pub const SWITCH_INSET: f32 = 2.0
 pub const SCROLLBAR_W: f32 = 2.5
 pub const SCROLLBAR_INSET: f32 = 6.0
 pub const SCROLLBAR_MIN_H: f32 = 22.0
+pub const SCROLLBAR_END: f32 = 4.0
+pub const SCROLLBAR_MIN_TRACK: f32 = 20.0
 
 pub const CARD_RADIUS: f32 = 10.0
 pub const SHEET_RADIUS: f32 = 20.0
