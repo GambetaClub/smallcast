@@ -167,7 +167,7 @@ priv fn draw_row(a: Action, at: u64, selected: bool, mut v: ui.View<Msg>, c: loo
     let tint = if a.dangerous { c.danger } else if selected { c.title } else { c.dim }
     v.col("row", ui.Box { pad: ui.Insets.xy(look.POPOVER_PAD, 0.0) }) { mut v =>
         let pill = v.style(ui.Style {
-            bg: .Some(if selected { c.active } else { clear() }), radius: look.POPOVER_ROW_RADIUS,
+            bg: .Some(if selected { c.popover_active } else { clear() }), radius: look.POPOVER_ROW_RADIUS,
             border_w: 0.5, border: .Some(if selected { c.active_rim } else { clear() }),
         })
         v.row("pill", ui.Box { h: .Fixed(look.POPOVER_ROW_H), gap: 8.0, align: .Center, style: pill, pad: ui.Insets.xy(SPINE - look.POPOVER_PAD, 0.0) }) { mut v =>

@@ -276,11 +276,10 @@ priv fn row_back(p: Palette, mut v: ui.View<Msg>, c: look.Colors, at: u64) -> ui
 priv fn draw_sum(p: Palette, mut v: ui.View<Msg>, c: look.Colors, s: Shown, at: u64) {
     let half = (p.list_w() - 2.0 * (look.INSET - look.BORDER)) / 2.0
     let title = s.row.title
-    let asked = s.row.subtitle.len().saturating_sub(launcher.CALC_HINT.len())
     let pad = ui.Insets.xy(look.SPINE_X, 0.0)
     v.stack("row", ui.Box { h: .Fixed(SUM_H), style: row_back(p, mut v, c, at) }) { mut v =>
         v.row("sides", ui.Box { h: .Fill }) { mut v =>
-            v.col("from", ui.Box { w: .Fixed(half), h: .Fill, justify: .Center, pad }) { mut v => fitted(mut v, s.row.subtitle[0..asked], ui.FACE_TABULAR_MONO, c.ink_selected, half - 2.0 * look.SPINE_X) }
+            v.col("from", ui.Box { w: .Fixed(half), h: .Fill, justify: .Center, pad }) { mut v => fitted(mut v, p.launcher.query.trim(), ui.FACE_TABULAR_MONO, c.ink_selected, half - 2.0 * look.SPINE_X) }
             v.col("name", ui.Box { w: .Fixed(half), h: .Fill, justify: .Center, pad }) { mut v => fitted(mut v, if title.starts_with("= ") { title[2..title.len()] } else { title }, ui.FACE_MEDIUM, c.title_selected, half - 2.0 * look.SPINE_X) }
         }
         v.row("middle", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => look.symbol(mut v, "equals", "equal", look.ROW_ICON, ui.IconSpec { pt_size: look.TYPE_SEARCH, weight: 1 }, c.dim_selected) }
