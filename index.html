@@ -18,6 +18,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/png" href="favicon.png">
   <link rel="stylesheet" href="style.css">
+  <script type="module" src="demo/start.js"></script>
 </head>
 <body>
   <header>
@@ -49,11 +50,14 @@
         </div>
         <p>Simple follows the light or dark look of macOS. Blood is always dark, with red.</p>
       </fieldset>
+      <div class="frame">
         <img class="blood" src="pictures/all-blood.webp" width="1520" height="1000" fetchpriority="high" alt="The smallcast panel with the results for the word notes: an app, files, a quicklink and snippets, in the Blood theme">
         <picture class="simple">
           <source media="(prefers-color-scheme: light)" srcset="pictures/all-light.webp">
           <img src="pictures/all-dark.webp" width="1520" height="1000" loading="lazy" alt="The smallcast panel with the results for the word notes: an app, files, a quicklink and snippets, in the Simple theme">
         </picture>
+      </div>
+      <div class="below"><p>The real app, on invented data.</p></div>
     </div>
 
     <section>
@@ -98,7 +102,6 @@
           <tr role="row"><td role="cell"></td><th role="columnheader" scope="col">Before (Tauri)</th><th role="columnheader" scope="col">After (Blood)</th><th role="columnheader" scope="col">Change</th></tr>
         </thead>
         <tbody role="rowgroup">
-          <tr role="row"><th role="rowheader" scope="row">Processor time per key</th><td role="cell">8 to 9 ms</td><td role="cell">0.85 ms</td><td role="cell">about 10 times less</td></tr>
           <tr role="row"><th role="rowheader" scope="row">Memory while hidden, after use</th><td role="cell">about 423 MB, 4 processes</td><td role="cell">71 to 82 MB, 1 process</td><td role="cell">5 to 6 times less</td></tr>
           <tr role="row"><th role="rowheader" scope="row">App on disk</th><td role="cell">16.4 MB</td><td role="cell">8.3 MB, updater included</td><td role="cell">about half</td></tr>
           <tr role="row"><th role="rowheader" scope="row">Typing a letter: the final list is on the screen</th><td role="cell">59 ms</td><td role="cell">27 ms</td><td role="cell">about twice as fast</td></tr>
@@ -106,7 +109,7 @@
           <tr role="row"><th role="rowheader" scope="row">Opening the panel</th><td role="cell">25 ms</td><td role="cell">28 ms</td><td role="cell">not faster</td></tr>
         </tbody>
       </table>
-      <p>The goal was ten times faster, lighter and smaller. Only the processor time got there.</p>
+      <p>The goal was ten times faster, lighter and smaller. It got to about half the size, twice the speed while typing and a fifth of the memory.</p>
       <p class="small">Measured on 28 and 29 December 2026 on one Mac: Apple M5, 24 GB, macOS 26.6.2. <a href="https://github.com/GambetaClub/smallcast/blob/main/docs/speed.md">All results, and how they were measured</a>.</p>
     </section>
 
