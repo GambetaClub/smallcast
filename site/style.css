@@ -112,7 +112,7 @@ table { width: 100%; margin-top: 36px; border-collapse: collapse; text-align: le
 th, td { padding: 15px 20px 15px 0; border-bottom: 1px solid var(--line); vertical-align: baseline; font-weight: 400; }
 thead th { color: var(--dim); font-size: 0.9375rem; }
 td { color: var(--dim); }
-td:nth-of-type(2) { color: var(--ink); font-weight: 620; }
+table:not(.versus) td:nth-of-type(2), .best { color: var(--ink); font-weight: 620; }
 td:last-child, th:last-child { padding-right: 0; }
 table + p { margin-top: 28px; color: var(--ink); font-size: 1.1875rem; }
 .small { max-width: 52em; margin-top: 12px; font-size: 0.9375rem; }

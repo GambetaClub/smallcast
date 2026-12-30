@@ -94,6 +94,27 @@
       </dl>
     </section>
 
+    <section id="switchblade">
+      <h2>Next to Switchblade</h2>
+      <p><a href="https://github.com/anomalyco/switchblade">Switchblade</a> is another launcher written in Blood. It does more than smallcast, which is part of why it is larger.</p>
+      <table class="versus" role="table">
+        <thead role="rowgroup">
+          <tr role="row"><td role="cell"></td><th role="columnheader" scope="col">smallcast</th><th role="columnheader" scope="col">Switchblade</th><th role="columnheader" scope="col">Better</th></tr>
+        </thead>
+        <tbody role="rowgroup">
+          <tr role="row"><th role="rowheader" scope="row">Download</th><td class="best" role="cell">4.2 MB</td><td role="cell">9.7 MB</td><td role="cell">smallcast, less than half</td></tr>
+          <tr role="row"><th role="rowheader" scope="row">App on disk</th><td class="best" role="cell">8.3 MB</td><td role="cell">16.0 MB</td><td role="cell">smallcast, about half</td></tr>
+          <tr role="row"><th role="rowheader" scope="row">Panel completely drawn</th><td class="best" role="cell">36 ms</td><td role="cell">76 ms</td><td role="cell">smallcast, twice as fast</td></tr>
+          <tr role="row"><th role="rowheader" scope="row">Typing a letter: something changes on the screen</th><td class="best" role="cell">15 ms</td><td role="cell">18 ms</td><td role="cell">smallcast, by 3 ms</td></tr>
+          <tr role="row"><th role="rowheader" scope="row">Typing a letter: the final list is on the screen</th><td role="cell">21 ms</td><td class="best" role="cell">18 ms</td><td role="cell">Switchblade, by 3 ms</td></tr>
+          <tr role="row"><th role="rowheader" scope="row">The slowest 5% of letters start at</th><td role="cell">113 ms</td><td class="best" role="cell">40 ms</td><td role="cell">Switchblade, almost 3 times as fast</td></tr>
+          <tr role="row"><th role="rowheader" scope="row">Processor time for the whole test</th><td role="cell">2.6 s</td><td class="best" role="cell">1.1 s</td><td role="cell">Switchblade, less than half</td></tr>
+          <tr role="row"><th role="rowheader" scope="row">Memory after use</th><td class="best" role="cell">73 MB</td><td role="cell">84 MB</td><td role="cell">smallcast, 13% less</td></tr>
+        </tbody>
+      </table>
+      <p class="small">30 December 2026, on one Mac. Sizes are of smallcast 0.4.0 and Switchblade 0.1.21. Times, processor and memory are of Switchblade 0.1.12, the version at the time of the test. The two apps searched different sets of files. <a href="https://github.com/GambetaClub/smallcast/blob/main/docs/speed.md#next-to-switchblade">How it was measured</a>.</p>
+    </section>
+
     <section>
       <h2>What the rewrite changed</h2>
       <p>smallcast used to be a <a href="https://github.com/GambetaClub/smallcast-tauri">Tauri app</a>. Then it was rewritten in <a href="https://github.com/anomalyco/blood">Blood</a>.</p>
