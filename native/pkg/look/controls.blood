@@ -4,40 +4,48 @@ namespace look
 pub enum ButtonKind { Normal, Primary, Dangerous }
 
 pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, kind: ButtonKind, enabled: bool, c: Colors, move msg: Msg) {
-    let (back, hover, ink, face) = match kind {
-        .Normal => (c.fill_3, c.fill_4, c.ink, ui.FACE_REGULAR)
-        .Primary => (c.accent, ui.Color.over_srgb(c.accent, ui.Color.from_rgb(0x000000, 1.0), 0.08), c.back, ui.FACE_MEDIUM)
-        .Dangerous => (c.fill_3, c.tint(c.danger, 0.12), c.danger, ui.FACE_REGULAR)
+    let (back, rim, hover, hover_rim, ink, over) = match kind {
+        .Normal => (c.fill_3, c.chip_rim, c.fill_4, c.line_strong, c.ink, c.title)
+        .Primary => (c.accent_fill, c.accent_rim, c.accent_fill, c.accent_rim, c.on_accent, c.on_accent)
+        .Dangerous => (c.fill_3, c.chip_rim, c.fill_4, c.line_strong, c.danger, c.danger)
     }
-    let style = ui.Style { font: ui.Font.sized(12.0, face), color: .Some(ink), bg: .Some(back), radius: 6.0, pad: ui.Insets.xy(12.0, 6.0), focus_for: v.scope_id().child(key) }
+    let face = if kind == .Primary { WEIGHT_PRIMARY } else { WEIGHT_PILL }
+    let style = ui.Style {
+        font: ui.Font.sized(TYPE_CHIP, face), color: .Some(ink), bg: .Some(back), radius: ROW_CONTROL_RADIUS,
+        border_w: RULE_W, border: .Some(rim), pad: ui.Insets.xy(PILL_PAD_X, 0.0), focus_for: v.scope_id().child(key),
+    }
     if enabled {
-        let live = v.style(ui.Style { hover_bg: .Some(hover), ..style })
-        v.button_box(key, label, .Hug, .Hug, live, move msg)
+        let live = v.style(ui.Style {
+            hover_bg: .Some(hover), hover_border: .Some(hover_rim), hover_color: .Some(over),
+            pressed_bg: .Some(hover), pressed_border: .Some(c.accent), ..style
+        })
+        v.button_box(key, label, .Hug, .Fixed(ROW_CONTROL_H), live, move msg)
     } else {
         let _ = move msg
-        plate(mut v, key, label, ui.Style { opacity: 0.5, ..style }, ui.DISABLED)
+        plate(mut v, key, label, ROW_CONTROL_H, ui.Style { opacity: 0.5, ..style }, ui.DISABLED)
     }
 }
 
+/// The small name over a field.
 pub fn label<Msg>(mut v: ui.View<Msg>, key: str, text: str, c: Colors) {
-    let style = text_style(mut v, 11.0, ui.FACE_REGULAR, c.dim)
-    v.text_box(key, std.text.upper(text), .Hug, .Hug, style)
+    let style = text_style(mut v, TYPE_MICRO, WEIGHT_SECTION, c.faint)
+    v.text_box(key, text, .Hug, .Hug, style)
 }
 
 /// `hint` is the grey text of an empty field and what a screen reader calls it.
 pub fn field<Msg>(mut v: ui.View<Msg>, key: str, hint: str, f: ui.TextField, c: Colors, send: |move ui.FieldChange| -> Msg from {}) {
     let style = v.style(ui.Style {
-        font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(if f.value.is_empty() { c.dim } else { c.ink }), caret_ink: .Some(c.caret),
-        bg: .Some(c.fill_1), hover_bg: .Some(c.fill_1), pressed_bg: .Some(c.fill_2),
-        radius: 6.0, border_w: 1.0, border: .Some(c.line), hover_border: .Some(c.line), pressed_border: .Some(c.accent),
-        pad: ui.Insets.xy(11.0, 9.0),
+        font: ui.Font.sized(TYPE_LABEL, ui.FACE_REGULAR), color: .Some(if f.value.is_empty() { c.faint } else { c.title }), caret_ink: .Some(c.caret),
+        bg: .Some(c.fill_2), hover_bg: .Some(c.fill_2), pressed_bg: .Some(c.fill_4),
+        radius: FIELD_RADIUS, border_w: 1.0, border: .Some(c.line), hover_border: .Some(c.line), pressed_border: .Some(c.accent_rim),
+        pad: ui.Insets.xy(FIELD_PAD_X, 9.0),
     })
-    v.text_field(key, hint, f, ui.FieldSpec { h: .Fixed(34.0), style }) { move change => send(move change) }
+    v.text_field(key, hint, f, ui.FieldSpec { h: .Fixed(FIELD_H), style }) { move change => send(move change) }
 }
 
 priv fn row_text<Msg>(mut v: ui.View<Msg>, title: str, detail: str, c: Colors) {
-    let name = text_style(mut v, 14.0, ui.FACE_REGULAR, c.ink)
-    let small = text_style(mut v, 12.0, ui.FACE_REGULAR, c.dim)
+    let name = text_style(mut v, TYPE_ROW, WEIGHT_ROW, c.ink)
+    let small = text_style(mut v, TYPE_UI, ui.FACE_REGULAR, c.faint)
     v.col("words", ui.Box { gap: 2.0 }) { mut v =>
         v.text("title", title, name)
         if !detail.is_empty() { v.text("detail", detail, small) }
@@ -46,10 +54,17 @@ priv fn row_text<Msg>(mut v: ui.View<Msg>, title: str, detail: str, c: Colors) {
 
 @inline
 pub fn row<Msg>(mut v: ui.View<Msg>, key: str, title: str, detail: str, c: Colors, control: |mut ui.View<Msg>| -> ()) {
-    v.row(key, ui.Box { gap: 12.0, align: .Center, pad: ui.Insets.xy(0.0, 12.0) }) { mut v =>
+    v.row(key, ui.Box { gap: 10.0, align: .Center, pad: ui.Insets.xy(ROW_PAD, ROW_PAD) }) { mut v =>
         row_text(mut v, title, detail, c)
         control(mut v)
     }
+}
+
+/// The surface of a list row, selected or not.
+pub fn row_style(c: Colors, selected: bool) -> ui.Style {
+    if !selected { return ui.Style { radius: ROW_RADIUS, squircle: true, hover_bg: .Some(c.hover), border_w: RULE_W, border: .Some(ui.Color.clear()) } }
+    let plain = ui.Style { radius: ROW_RADIUS, squircle: true, border_w: RULE_W, border: .Some(c.active_rim) }
+    if c.shine is .Some(shine) { ui.Style { gradient: .Some(shine.surface), ..plain } } else { ui.Style { bg: .Some(c.active), ..plain } }
 }
 
 pub fn switch_row<Msg>(mut v: ui.View<Msg>, key: str, title: str, detail: str, on: bool, c: Colors, move msg: Msg) {
@@ -59,35 +74,66 @@ pub fn switch_row<Msg>(mut v: ui.View<Msg>, key: str, title: str, detail: str, o
         let unseen = v.style(ui.Style { font: ui.Font.sized(0.0, ui.FACE_REGULAR), bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
         v.button_box("switch", title, .Fill, .Fill, unseen, move msg)
         v.describe_switch(on)
-        row(mut v, "row", title, detail, c) { mut v =>
-            let track = v.style(ui.Style {
-                corners: .Capsule, bg: .Some(if on { c.accent } else { c.line_strong }), focus_for: owner,
-                pad: ui.Insets { left: if on { 18.0 } else { 2.0 }, top: 2.0, right: 0.0, bottom: 0.0 },
-            })
-            let thumb = v.style(ui.Style { corners: .Circle, bg: .Some(ui.Color.from_rgb(0xffffff, 1.0)) })
-            v.col("track", ui.Box { w: .Fixed(38.0), h: .Fixed(22.0), style: track }) { mut v =>
-                v.rect("thumb", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), style: thumb })
-            }
-        }
+        row(mut v, "row", title, detail, c) { mut v => track(mut v, on, c, owner) }
+    }
+}
+
+priv fn track<Msg>(mut v: ui.View<Msg>, on: bool, c: Colors, owner: ui.Id) {
+    let knob = SWITCH_H - SWITCH_INSET * 2.0
+    let left = if on { SWITCH_W - SWITCH_INSET - knob } else { SWITCH_INSET }
+    let back = v.style(ui.Style {
+        corners: .Capsule, bg: .Some(if on { c.accent_fill } else { c.fill_2 }), border_w: RULE_W,
+        border: .Some(if on { c.accent_rim } else { c.line }), focus_for: owner,
+        pad: ui.Insets { left, top: SWITCH_INSET, right: 0.0, bottom: 0.0 },
+    })
+    let thumb = v.style(ui.Style { corners: .Circle, bg: .Some(if on { c.knob_on } else { c.knob_off }) })
+    v.col("track", ui.Box { w: .Fixed(SWITCH_W), h: .Fixed(SWITCH_H), style: back }) { mut v =>
+        v.rect("thumb", ui.Box { w: .Fixed(knob), h: .Fixed(knob), style: thumb })
     }
 }
 
 pub fn choice<Msg>(mut v: ui.View<Msg>, key: str, labels: [str], chosen: u64, c: Colors, pick: |u64| -> Msg from {}) {
-    let back = v.style(ui.Style { bg: .Some(c.fill_2), radius: 6.0 })
-    v.row(key, ui.Box { w: .Hug, style: back, pad: ui.Insets.all(2.0) }) { mut v =>
+    v.row(key, ui.Box { w: .Hug, gap: TAB_GAP }) { mut v =>
         for i in 0..labels.len() {
+            let on = i == chosen
+            let back = if on { c.fill_4 } else { ui.Color.clear() }
             let style = v.style(ui.Style {
-                font: ui.Font.sized(12.0, ui.FACE_REGULAR), radius: 4.0, pad: ui.Insets.xy(10.0, 3.0),
-                color: .Some(if i == chosen { c.ink } else { c.dim }), bg: .Some(if i == chosen { c.fill_4 } else { ui.Color.clear() }), focus_for: v.scope_id().child(labels[i]),
+                font: ui.Font.sized(TYPE_CHIP, WEIGHT_PILL), radius: PILL_RADIUS, pad: ui.Insets.xy(TAB_PAD_X, 0.0),
+                color: .Some(if on { c.title } else { c.dim }), hover_color: .Some(c.title),
+                bg: .Some(back), hover_bg: .Some(c.fill_4), pressed_bg: .Some(c.fill_4),
+                border_w: RULE_W, border: .Some(ui.Color.clear()), pressed_border: .Some(c.accent), focus_for: v.scope_id().child(labels[i]),
             })
-            v.button_box(labels[i], labels[i], .Hug, .Hug, style, pick(i))
-            v.describe(if i == chosen { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
-            if i > 0 { for back in [ui.KeyIn.Left, ui.KeyIn.Up] { v.on_key(back, ui.Mods {}, pick(i - 1)) } }
-            if i + 1 < labels.len() { for on in [ui.KeyIn.Right, ui.KeyIn.Down] { v.on_key(on, ui.Mods {}, pick(i + 1)) } }
+            v.button_box(labels[i], labels[i], .Hug, .Fixed(TAB_H), style, pick(i))
+            v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+            if i > 0 { for to in [ui.KeyIn.Left, ui.KeyIn.Up] { v.on_key(to, ui.Mods {}, pick(i - 1)) } }
+            if i + 1 < labels.len() { for to in [ui.KeyIn.Right, ui.KeyIn.Down] { v.on_key(to, ui.Mods {}, pick(i + 1)) } }
         }
     }
 }
 
 pub fn choice_row<Msg>(mut v: ui.View<Msg>, key: str, title: str, detail: str, labels: [str], chosen: u64, c: Colors, pick: |u64| -> Msg from {}) {
     row(mut v, key, title, detail, c) { mut v => choice(mut v, "choice", labels, chosen, c) { i => pick(i) } }
+}
+
+@derive(Copy)
+pub struct Thumb { pub y: f32, pub h: f32 }
+
+/// Where the thumb of a list `content_h` high stands, scrolled by `offset` under a view `view_h` high.
+pub fn scrollbar_thumb(view_h: f32, content_h: f32, offset: f32) -> Thumb {
+    let track_h = view_h - SCROLLBAR_END * 2.0
+    let shown = if content_h > 0.0 { view_h / content_h } else { 1.0 }
+    let h = std.num.clamp(track_h * shown, std.num.min(SCROLLBAR_MIN_H, track_h), track_h)
+    let most = content_h - view_h
+    let at = if most > 0.0 { std.num.clamp(offset / most, 0.0, 1.0) } else { 0.0 }
+    Thumb { y: SCROLLBAR_END + at * (track_h - h), h }
+}
+
+/// Nothing is drawn when all of the list shows. `alpha` is from `scrollbar_alpha`.
+pub fn scrollbar<Msg>(mut v: ui.View<Msg>, key: str, view_h: f32, content_h: f32, offset: f32, alpha: f32, c: Colors) {
+    if content_h <= view_h || alpha <= 0.0 || view_h - SCROLLBAR_END * 2.0 <= SCROLLBAR_MIN_TRACK { return }
+    let thumb = scrollbar_thumb(view_h, content_h, offset)
+    let style = v.style(ui.Style { corners: .Capsule, bg: .Some(c.scrollbar), opacity: alpha })
+    v.col(key, ui.Box { w: .Fixed(SCROLLBAR_W), h: .Fixed(view_h), pad: ui.Insets { left: 0.0, top: thumb.y, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.rect("thumb", ui.Box { w: .Fixed(SCROLLBAR_W), h: .Fixed(thumb.h), style })
+    }
 }
