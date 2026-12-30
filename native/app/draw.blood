@@ -228,7 +228,8 @@ priv fn draw_fade(mut v: ui.View<Msg>, key: str, c: look.Colors, end: ui.Justify
 priv fn draw_row(p: Palette, mut v: ui.View<Msg>, c: look.Colors, at: u64, s: Shown) {
     let chosen = at == p.launcher.selected
     let split = p.preview.is_some()
-    let back = v.style(ui.Style { clip_children: true, ..look.row_style(c, chosen) })
+    // The other rows draw nothing: the shared style would give each a border that cannot be seen.
+    let back = v.style(if chosen { look.row_style(c, true) } else { ui.Style {} })
     let width = p.list_w() - 2.0 * (look.INSET - look.BORDER)
     let left = if split { look.SPINE_X - look.INSET } else { (ROW_H - APP_ICON) / 2.0 }
     let title_x = if split { SPLIT_TITLE_X } else { TITLE_X }
