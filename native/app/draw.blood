@@ -20,8 +20,9 @@ const NOTE_FONT: ui.Font = ui.Font.sized(look.TYPE_BODY, ui.FACE_REGULAR)
 const VALUE_FONT: ui.Font = ui.Font.sized(look.TYPE_ROW, ui.FACE_MEDIUM)
 const SIDE_FONT: ui.Font = ui.Font.sized(look.TYPE_UI, ui.FACE_REGULAR)
 const HINT_FONT: ui.Font = ui.Font.sized(look.TYPE_UI, look.WEIGHT_HINT)
-// The size and padding of `look.key_cap`, to measure it.
-const CAP_FONT: ui.Font = ui.Font.sized(11.0, ui.FACE_REGULAR)
+// The fonts of `look.key_cap` and `look.small_key_cap`, to measure them.
+const CAP_FONT: ui.Font = ui.Font.sized(look.TYPE_CHIP, look.WEIGHT_KEY)
+const SMALL_CAP_FONT: ui.Font = ui.Font.sized(look.TYPE_KEY_SMALL, look.WEIGHT_KEY)
 const PILL_FONT: ui.Font = ui.Font.sized(look.TYPE_LABEL, look.WEIGHT_PILL)
 
 priv fn ink(mut v: ui.View<Msg>, font: ui.Font, color: ui.Color) -> ui.StyleId { v.style(ui.Style { font, color: .Some(color) }) }
@@ -179,19 +180,15 @@ priv fn draw_scope(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
 
 priv fn draw_empty(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
     let empty = p.launcher.empty()
-    let title = v.style(ui.Style { color: .Some(c.ink), font: ui.Font.aligned(look.TYPE_ROW, look.WEIGHT_HEADLINE, .Center) })
-    let hint = v.style(ui.Style { color: .Some(c.faint_selected), font: ui.Font.aligned(look.TYPE_LABEL, ui.FACE_REGULAR, .Center) })
-    let stack = look.EMPTY_TILE + look.EMPTY_GAP + 2.0 * look.EMPTY_LINE_H + 5.0
-    let top = std.num.max((p.list_h() + 2.0 * LIST_GAP) * 0.47 - stack / 2.0, 12.0)
-    v.col("empty", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: 40.0, top, right: 40.0, bottom: 0.0 } }) { mut v =>
+    let words = 2.0 * look.EMPTY_LINE_H + 5.0
+    let top = std.num.max((p.list_h() + 2.0 * LIST_GAP) * 0.47 - (look.EMPTY_TILE + look.EMPTY_GAP + words) / 2.0, 12.0)
+    v.col("empty", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: 0.0, top, right: 0.0, bottom: 0.0 } }) { mut v =>
         let tile = v.style(ui.Style { bg: .Some(c.fill_2), radius: look.CARD_RADIUS, squircle: true, border_w: look.RULE_W, border: .Some(c.line) })
         v.row("tile", ui.Box { w: .Fixed(look.EMPTY_TILE), h: .Fixed(look.EMPTY_TILE), align: .Center, justify: .Center, style: tile }) { mut v =>
             symbol(mut v, "symbol", if p.launcher.mode == .Clipboard && p.query.value.is_empty() { "doc.on.clipboard" } else { "magnifyingglass" }, 18.0, c.dim)
         }
         v.spacer("under tile", .Fixed(1.0), .Fixed(look.EMPTY_GAP))
-        v.text_box("title", empty.title, .Fill, .Hug, title)
-        v.spacer("under title", .Fixed(1.0), .Fixed(5.0))
-        v.text_box("hint", empty.hint, .Fill, .Hug, hint)
+        v.col("words", ui.Box { h: .Fixed(words) }) { mut v => look.empty(mut v, "said", empty.title, empty.hint, c) }
     }
 }
 
@@ -231,13 +228,7 @@ priv fn draw_fade(mut v: ui.View<Msg>, key: str, c: look.Colors, end: ui.Justify
 priv fn draw_row(p: Palette, mut v: ui.View<Msg>, c: look.Colors, at: u64, s: Shown) {
     let chosen = at == p.launcher.selected
     let split = p.preview.is_some()
-    let plain = ui.Style { radius: look.ROW_RADIUS, clip_children: true }
-    let selected = if c.shine is .Some(shine) {
-        ui.Style { radius: look.ROW_RADIUS, clip_children: true, gradient: .Some(shine.surface), border_w: 1.0, border: .Some(shine.edge) }
-    } else {
-        ui.Style { radius: look.ROW_RADIUS, clip_children: true, bg: .Some(c.active), border_w: look.RULE_W, border: .Some(c.active_rim) }
-    }
-    let back = v.style(if chosen { selected } else { plain })
+    let back = v.style(ui.Style { clip_children: true, ..look.row_style(c, chosen) })
     let width = p.list_w() - 2.0 * (look.INSET - look.BORDER)
     let left = if split { look.SPINE_X - look.INSET } else { (ROW_H - APP_ICON) / 2.0 }
     let title_x = if split { SPLIT_TITLE_X } else { TITLE_X }
@@ -270,7 +261,7 @@ priv fn says_kind(mark: launcher.Mark) -> bool { mark is .Calc | .Sensitive }
 priv fn draw_side(mut v: ui.View<Msg>, c: look.Colors, s: Shown, chosen: bool) -> f32 {
     let taken = 0.0
     if says_kind(s.row.mark) { taken += v.measure_text(s.row.badge, SIDE_FONT).ceil() + 10.0 }
-    if !s.row.keyword.is_empty() { taken += v.measure_text(s.row.keyword, CAP_FONT).ceil() + 12.0 + 10.0 }
+    if !s.row.keyword.is_empty() { taken += cap_w(mut v, s.row.keyword, SMALL_CAP_FONT, look.KEY_SMALL_H) + 10.0 }
     taken
 }
 
@@ -280,7 +271,7 @@ priv fn draw_accessories(mut v: ui.View<Msg>, c: look.Colors, s: Shown, chosen: 
             let style = ink(mut v, SIDE_FONT, if chosen { c.dim } else { c.faint })
             v.text("keyword", s.row.keyword, style)
         } else {
-            look.key_cap(mut v, "keyword", s.row.keyword, c.dim_selected, c.fill_2)
+            look.small_key_cap(mut v, "keyword", s.row.keyword, chosen, c)
         }
     }
     if says_kind(s.row.mark) {
@@ -400,7 +391,10 @@ priv fn caps(keys: str, whole: bool) -> [(u64, u64); 4] {
     out
 }
 
-priv fn cap_w(mut v: ui.View<Msg>, key: str) -> f32 { v.measure_text(key, CAP_FONT).ceil() + 12.0 }
+// As `look` sizes a cap: one key is as wide as it is high.
+priv fn cap_w(mut v: ui.View<Msg>, key: str, font: ui.Font, h: f32) -> f32 {
+    if key.len() <= 4 && (key.len() == 1 || key.byte(0) >= 128) { h } else { v.measure_text(key, font).ceil() + 2.0 * look.KEY_PAD_X }
+}
 
 // Text wraps when its row runs out of room, so each hint gets the width of its one line.
 priv fn hint_w(mut v: ui.View<Msg>, hint: launcher.Hint, whole: bool) -> f32 {
@@ -408,7 +402,7 @@ priv fn hint_w(mut v: ui.View<Msg>, hint: launcher.Hint, whole: bool) -> f32 {
     let first = true
     for (from, to) in caps(hint.keys, whole) {
         if to == from { continue }
-        w += cap_w(mut v, hint.keys[from..to]) + (if first { 0.0 } else { look.KEY_GAP })
+        w += cap_w(mut v, hint.keys[from..to], CAP_FONT, look.KEY_H) + (if first { 0.0 } else { look.KEY_GAP })
         first = false
     }
     w
