@@ -18,6 +18,8 @@ priv struct Session {
     calls: Vec<std.json.Value> = [],
 }
 
+priv const SECTIONS: u64 = 6
+
 // Tall enough to show the whole screen without scrolling.
 priv const TALL: f32 = 9000.0
 
@@ -34,6 +36,7 @@ priv fn scores(model: std.json.Value) -> std.json.Value needs { rank.Libm } fail
 priv fn replay(steps: std.json.Value) -> std.json.Value needs { rank.Libm } fails { std.NotFound } {
     let s = Session { p: preferences.Preferences.new(config(steps.at(0)?.get("config")?)?, "~/Library/Application Support/smallcast/") }
     s.p.shade = if steps.len() % 2 == 1 { .Light } else { .Dark }
+    s.p.height = TALL
     s.scene.prefer(.Instant)
     let out: Vec<std.json.Value> = []
     for i in 0..steps.len() {
@@ -78,18 +81,55 @@ priv fn Session.note(mut s: Session) {
 
 priv fn Session.take(mut s: Session, step: std.json.Value) -> bool needs { rank.Libm } fails { std.NotFound } {
     let what = said(step, "do")?
+    // The old screen saved a field when something else was pressed; the new one saves it with Return.
+    if (what == "press" || what == "close" || (what == "type" && !s.has_field(said(step, "label")?))) && s.on_page() {
+        // A field that was left has saved already, or could not.
+        if s.editing() { s.input(.Key { key: .Enter }) } else { s.send(.ShowSection(0)) }
+    }
     if what == "open" { s.send(.Open(config(step.get("config")?)?)) }
     if what == "close" { s.input(.Key { key: .Escape }) }
     if what == "answer" { s.send(s.answer(step)?) }
     if what == "leave" { return s.click(.Label, "Preferences", "") }
-    if what == "press" { return s.click(.Control, said(step, "label")?, said(step, "row")?) }
+    if what == "press" {
+        let label = said(step, "label")?
+        if label == "Simple" || label == "Blood" { return s.choose(label) }
+        return s.reach(label) && s.click(.Control, label, said(step, "row")?)
+    }
     if what == "type" {
-        if !s.click(.Field, said(step, "label")?, "") { return false }
+        let label = said(step, "label")?
+        if !s.has_field(label) {
+            let row: str = if label == "Branch" { "Branch" } else if label.starts_with("git@") { "Remote URL" } else { "Screenshot folders" }
+            if !s.reach(row) || !s.click(.Control, row, "") { return false }
+        }
+        if !s.click(.Field, label, "") { return false }
         s.input(.Key { key: .Char('a'), mods: ui.Mods { cmd: true } })
         let typed = said(step, "text")?
         if typed.is_empty() { s.input(.Key { key: .Backspace }) } else { s.input(.Commit { text: typed }) }
     }
     true
+}
+
+priv fn Session.has_field(s: Session, label: str) -> bool { s.nodes().any { n => n.kind == .Field && n.name == label } }
+
+priv fn Session.editing(s: Session) -> bool { s.nodes().any { n => n.kind == .Field && n.id == s.scene.focused() } }
+
+priv fn Session.on_page(s: Session) -> bool { s.nodes().any { n => n.kind == .Field && n.name != "Filter preferences…" } }
+
+/// Opens the section that has what is called `label`.
+priv fn Session.reach(mut s: Session, label: str) -> bool {
+    let there = s.nodes().any { n => n.kind == .Control && n.name == label }
+    if there { return true }
+    for tab in 0u64..SECTIONS {
+        s.send(.ShowSection(tab))
+        if s.nodes().any({ n => n.kind == .Control && n.name == label }) { return true }
+    }
+    false
+}
+
+priv fn Session.choose(mut s: Session, theme: str) -> bool {
+    if !s.reach("Theme") { return false }
+    if s.nodes().any({ n => n.name == theme }) { return true }
+    s.click(.Control, "Theme", "")
 }
 
 /// Presses what is called `label`, or the first such thing after the text `row`.
@@ -217,8 +257,15 @@ priv fn Session.nodes(s: Session) -> Vec<Node> {
     out
 }
 
-priv fn Session.seen(s: Session) -> Vec<std.json.Value> {
-    let out = [n.shown.clone() for n in s.nodes()]
+/// Every section in turn, as the old screen showed all of them at once.
+priv fn Session.seen(mut s: Session) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if s.on_page() { out = [n.shown.clone() for n in s.nodes()] } else {
+        for tab in 0u64..SECTIONS {
+            s.send(.ShowSection(tab))
+            for n in s.nodes() { out.push(n.shown.clone()) }
+        }
+    }
     let tree = s.scene.slab.v.decl
     for i in 0..tree.len() {
         let r = s.scene.slab.shown.presented[i]

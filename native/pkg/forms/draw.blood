@@ -10,6 +10,7 @@ const INPUT_H: f32 = 30.0
 const SNIPPET_X: f32 = 130.0
 const SNIPPET_RIGHT: f32 = 68.0
 const SNIPPET_GAP: f32 = 10.0
+const SNIPPET_TOP: f32 = 66.0
 const TEXT_H: f32 = 162.0
 const TEXT_GAP: f32 = 8.0
 const SENSITIVE_H: f32 = 64.0
@@ -97,6 +98,7 @@ priv fn gap(mut v: ui.View<Msg>, key: str, h: f32) { v.spacer(key, .Fill, .Fixed
 
 priv fn snippet_fields(f: Form, mut v: ui.View<Msg>, c: look.Colors) {
     let w = f.width - SNIPPET_X - SNIPPET_RIGHT
+    gap(mut v, "top", SNIPPET_TOP - look.SEARCH_H - look.BORDER)
     line(mut v, "name", "Name", "e.g. Email signature", f.name, .Name, f.stop == .Name, SNIPPET_X, w, 0.0, c) { move change => .Name { change: move change } }
     gap(mut v, "under name", SNIPPET_GAP)
     line(mut v, "keyword", "Keyword", "Optional, e.g. sig", f.keyword, .Keyword, f.stop == .Keyword, SNIPPET_X, w, 0.0, c) { move change => .Keyword { change: move change } }
@@ -121,7 +123,7 @@ priv fn snippet_fields(f: Form, mut v: ui.View<Msg>, c: look.Colors) {
 }
 
 priv fn quicklink_fields(f: Form, mut v: ui.View<Msg>, c: look.Colors) {
-    gap(mut v, "top", LINK_TOP - look.SEARCH_H)
+    gap(mut v, "top", LINK_TOP - look.SEARCH_H - look.BORDER)
     line(mut v, "keyword", "Keyword", "Optional, e.g. sig", f.keyword, .Keyword, f.stop == .Keyword, LINK_X, LINK_KEYWORD_W, LINK_LABEL_X, c) { move change => .Keyword { change: move change } }
     gap(mut v, "under keyword", LINK_GAP)
     line(mut v, "name", "Name", "e.g. GitHub search", f.name, .Name, f.stop == .Name, LINK_X, LINK_W, LINK_LABEL_X, c) { move change => .Name { change: move change } }
