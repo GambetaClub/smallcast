@@ -1,0 +1,80 @@
+namespace smallcast.web
+
+/// Answers what the launcher asks for, until it asks for nothing more.
+fn Session.carry(mut s: Session) needs { rank.Libm } {
+    while !s.out.is_empty() {
+        for request in move std.mem.take(mut s.out) { s.answer(move request) }
+    }
+}
+
+fn Session.send(mut s: Session, move input: launcher.Input) needs { rank.Libm } { s.launcher.step(move input, s.now, mut s.out) }
+
+fn Session.finish(mut s: Session, number: u64, outcome: str) needs { rank.Libm } {
+    if !outcome.is_empty() { s.outcome = outcome.clone() }
+    s.send(.Done(number))
+}
+
+priv fn file_name(path: str) -> str { std.path.file_name(path) ?? path.clone() }
+
+fn Session.answer(mut s: Session, move request: launcher.Request) needs { rank.Libm } {
+    match move request {
+        .LoadLists { number } => s.send(.Lists {
+            number, snippets: s.world.snippets.clone(), quicklinks: s.world.quicklinks.clone(), apps: s.world.apps.clone(), settings: launcher.Settings {}
+        })
+        .LoadUsage { number } => s.send(.Usage { number, scores: Map.new<str, f32>() })
+        .LoadClipboard { number } => s.send(.Clipboard { number, entries: s.world.clipboard.clone() })
+        .SearchFiles { number, search } => s.send(.Files { number, files: s.world.find(search) })
+        .LoadScreenshots { number, limit } => s.send(.Files { number, files: s.world.find(live.FileSearch { category: .Screenshot, roots: ["${s.world.home}/Screenshots"], newest_first: true, limit }) })
+        .LoadSkills { number } => s.send(.Skills { number, skills: [] })
+        .Hide => s.hidden = true
+        .RunApp { number, path } => s.finish(number, "Opens ${file_name(path).replace(".app", "")}")
+        .OpenQuicklink { number, url, .. } => s.finish(number, "Opens $url")
+        .OpenPane { number, pane } => s.finish(number, "Opens ${s.pane_name(pane)} in System Settings")
+        .OpenFile { number, path } => s.finish(number, "Opens ${file_name(path)}")
+        .RevealFile { number, path } => s.finish(number, "Shows ${file_name(path)} in Finder")
+        .CopyText { number, .. } | .CopyImage { number, .. } | .CopySkill { number, .. } => s.finish(number, "")
+        .Paste { number } => s.finish(number, "Pastes it into the app you came from")
+        .Confirm { number, title, .. } => {
+            s.outcome = "Asks first: $title"
+            s.send(.Declined(number))
+        }
+        .System { number, action } => s.finish(number, match action { .Sleep => "Puts the Mac to sleep", _ => "Locks the screen" })
+        .DeleteSnippet { number, id } => {
+            s.world.snippets.retain { x => x.id != id }
+            s.finish(number, "")
+        }
+        .DeleteQuicklink { number, id } => {
+            s.world.quicklinks.retain { x => x.id != id }
+            s.finish(number, "")
+        }
+        .DeleteClipboard { number, id } => {
+            s.world.clipboard.retain { x => x.id != id }
+            s.finish(number, "")
+        }
+        .CheckUpdates { number } => s.finish(number, "Looks for an update")
+        .Record { .. } | .SaveRecents => {}
+    }
+}
+
+fn Session.pane_name(s: Session, pane: str) -> str {
+    for c in s.launcher.lists.commands { if c.id == "settings:$pane" { return c.name.clone() } }
+    pane.clone()
+}
+
+/// The website has only the list, so a screen of its own is named and closed again.
+fn Session.leave_screen(mut s: Session) needs { rank.Libm } {
+    let outcome = match s.launcher.view {
+        .Palette => return
+        .CreateSnippet => "Opens the form for a new snippet"
+        .CreateQuicklink => "Opens the form for a new quicklink"
+        .EditSnippet { snippet } => "Opens ${snippet.name} to edit it"
+        .EditQuicklink { quicklink } => "Opens ${quicklink.name} to edit it"
+        .Placeholder { name } => "Asks for the $name, then opens the link"
+        .Preferences => "Opens Preferences"
+        .Help => "Opens the list of commands and shortcuts"
+        .Analytics => "Opens the numbers of your own use"
+    }
+    s.outcome = outcome
+    s.send(if s.launcher.view is .Placeholder { .. } { .Key { key: .Escape, mods: launcher.Mods {} } } else { .Back })
+    s.carry()
+}

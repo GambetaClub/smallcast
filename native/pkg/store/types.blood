@@ -113,7 +113,7 @@ priv fn Fields.count(mut f: Fields, key: str, fallback: u64) -> u64 fails { Shap
     as_count(v, key)?
 }
 
-priv fn snippet_of(v: std.json.Value) -> Snippet fails { Shape } {
+pub fn snippet_of(v: std.json.Value) -> Snippet fails { Shape } {
     let f = Fields.of(v, "snippet")?
     let id = f.text("id")?
     let name = f.text("name")?
@@ -141,7 +141,7 @@ pub fn Snippet.to_json(s: Snippet) -> std.json.Value {
     finish(move o, s.extra)
 }
 
-priv fn quicklink_of(v: std.json.Value) -> Quicklink fails { Shape } {
+pub fn quicklink_of(v: std.json.Value) -> Quicklink fails { Shape } {
     let f = Fields.of(v, "quicklink")?
     let id = f.text("id")?
     let name = f.text("name")?
@@ -169,7 +169,7 @@ pub fn Quicklink.to_json(q: Quicklink) -> std.json.Value {
     finish(move o, q.extra)
 }
 
-priv fn clipboard_entry_of(v: std.json.Value) -> ClipboardEntry fails { Shape } {
+pub fn clipboard_entry_of(v: std.json.Value) -> ClipboardEntry fails { Shape } {
     let f = Fields.of(v, "clipboard entry")?
     let id = f.text("id")?
     let text = f.text("text")?

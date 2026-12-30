@@ -1,0 +1,82 @@
+/// The launcher as the Mac runs it, on the files that home.sh wrote: a line in for each step, a line out for the list after it.
+namespace smallcast.web.parity
+
+bundle Host = { live.Programs, rank.Libm, std.sys.Fs, std.sys.Env, std.sys.Stdio }
+
+struct Session { launcher: launcher.Launcher, out: Vec<launcher.Request>, home: str, root: str, apps: Vec<launcher.App>, now: u64 }
+
+/// home, the time in milliseconds, then the names of the apps
+pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, store.Corrupt } {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.sys.ProcSys, rank.Libm } { follow()? }
+}
+
+priv fn follow() needs { Host } fails { std.sys.IoError, std.Malformed, std.Overflow, store.Corrupt } {
+    let args = std.os.args()
+    let now = std.num.parse_u64(args[1])?
+    let input = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut input)? > 0 {}
+    let session: Option<Session> = .None
+    for line in input.to_str()?.lines() {
+        let s = std.mem.take(mut session) ?? Session.new(args, now)
+        if line == "start" { s = Session.new(args, now) } else { s.step(line) }
+        s.carry()?
+        std.sys.Stdio.write_out(s.describe())?
+        session = .Some(move s)
+    }
+}
+
+fn Session.new(args: Vec<str>, now: u64) -> Session needs { rank.Libm } {
+    let out: Vec<launcher.Request> = []
+    let l = launcher.Launcher.new("parity", rank.Recents {}, now, mut out)
+    l.step(.Opened { session: "parity", clipboard: false }, now, mut out)
+    let apps = [launcher.App { name: args[i].clone(), path: "/System/Applications/${args[i]}.app" } for i in 2..args.len()]
+    Session { launcher: move l, out: move out, home: args[0].clone(), root: std.path.join(args[0], "Library/Application Support/smallcast-blood"), apps, now }
+}
+
+fn Session.step(mut s: Session, line: str) needs { rank.Libm } {
+    let key: Option<launcher.Key> = match line { "<down>" => .Some(.Down), "<up>" => .Some(.Up), "<enter>" => .Some(.Enter), _ => .None }
+    let input: launcher.Input = if key is .Some(k) { .Key { key: k, mods: launcher.Mods {} } } else { .Query(line.clone()) }
+    s.launcher.step(move input, s.now, mut s.out)
+}
+
+fn Session.carry(mut s: Session) needs { Host } fails { std.sys.IoError, store.Corrupt } {
+    let hidden = false
+    while !s.out.is_empty() {
+        for request in move std.mem.take(mut s.out) {
+            let answer: Option<launcher.Input> = match move request {
+                .LoadLists { number } => {
+                    let saved = store.open(s.root, s.home)?
+                    .Some(.Lists { number, snippets: saved.snippets()?, quicklinks: saved.quicklinks()?, apps: s.apps.clone(), settings: launcher.Settings {} })
+                }
+                .LoadClipboard { number } => .Some(.Clipboard { number, entries: store.open_clipboard(s.root)?.entries()? })
+                .SearchFiles { number, search } => .Some(.Files { number, files: live.search_files(s.home, search) })
+                .LoadScreenshots { number, limit } => .Some(.Files { number, files: live.search_files(s.home, live.FileSearch { category: .Screenshot, roots: ["${s.home}/Screenshots"], newest_first: true, limit }) })
+                .LoadSkills { number } => .Some(.Skills { number, skills: store.list_skills(s.home) })
+                .CopyText { number, .. } | .Paste { number } => .Some(.Done(number))
+                .Hide => {
+                    hidden = true
+                    .None
+                }
+                _ => .None
+            }
+            if move answer is .Some(input) { s.launcher.step(move input, s.now, mut s.out) }
+        }
+    }
+    if !hidden { return }
+    s.launcher.step(.Hidden, s.now, mut s.out)
+    s.launcher.step(.Opened { session: "parity", clipboard: false }, s.now, mut s.out)
+    s.carry()?
+}
+
+fn Session.describe(s: Session) -> std.bytes.Bytes {
+    let l = s.launcher
+    let out = std.bytes.Bytes.new()
+    let first: Vec<str> = [l.query.clone(), l.mode.label(), l.message.clone(), "${l.selected}"]
+    let lines: Vec<Vec<str>> = [first]
+    for i in 0..l.len() {
+        if l.row(i, s.now) is .Some(r) { lines.push([r.title, r.subtitle, r.badge, r.keyword]) }
+    }
+    out.push_str(std.json.encode(lines))
+    out.push_byte('\n')
+    out
+}

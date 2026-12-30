@@ -1,0 +1,101 @@
+/// smallcast's own lists, search, keys and actions for the website, on the invented data of docs/readme/home.sh.
+/// The page only draws what `sc_state` says and passes on what the visitor does.
+namespace smallcast.web
+
+priv shareable extern service Page {
+    /// Text for the page. It is only valid during the call.
+    fn take(text: [u8]) = "sc_take"
+}
+
+struct Session {
+    launcher: launcher.Launcher
+    out: Vec<launcher.Request> = []
+    world: World
+    now: u64
+    hidden: bool = false
+    /// What the real app would have done outside its panel.
+    outcome: str = ""
+}
+
+priv const DOWN: u32 = 1
+priv const UP: u32 = 2
+priv const ENTER: u32 = 3
+priv const ESCAPE: u32 = 4
+priv const DELETE: u32 = 5
+priv const CMD: u32 = 1
+priv const CTRL: u32 = 2
+
+@export("sc_start")
+fn start(world: [u8]) -> u64 {
+    let w = World.read(world) catch { Unreadable { .. } => { return 0 } }
+    provide { rank.Libm } {
+        let out: Vec<launcher.Request> = []
+        let l = launcher.Launcher.new("web", rank.Recents {}, w.made_ms, mut out)
+        let s = Session { launcher: move l, out: move out, now: w.made_ms, world: move w }
+        s.launcher.step(.Opened { session: "web", clipboard: false }, s.now, mut s.out)
+        s.carry()
+        std.hot.box_new<Session>(move s)
+    }
+}
+
+/// `at` is the time since the start, in milliseconds.
+priv fn step(id: u64, at: f64, move input: launcher.Input) needs { rank.Libm } {
+    let s = std.hot.box_take<Session>(id)
+    s.now = s.world.made_ms + at.to_u64()
+    s.hidden = false
+    s.outcome = ""
+    s.send(move input)
+    s.carry()
+    s.leave_screen()
+    if s.hidden {
+        s.send(.Hidden)
+        s.send(.Opened { session: "web", clipboard: false })
+        s.carry()
+    }
+    std.hot.box_put<Session>(id, move s)
+}
+
+@export("sc_open")
+fn open(id: u64, at: f64, clipboard: u32) { provide { rank.Libm } { step(id, at, .Opened { session: "web", clipboard: clipboard != 0 }) } }
+
+@export("sc_query")
+fn query(id: u64, at: f64, text: [u8]) { provide { rank.Libm } { step(id, at, .Query(std.text.from_utf8_lossy(text))) } }
+
+@export("sc_key")
+fn key(id: u64, at: f64, code: u32, mods: u32) {
+    let key: launcher.Key = match code {
+        DOWN => .Down
+        UP => .Up
+        ENTER => .Enter
+        ESCAPE => .Escape
+        DELETE => .Delete
+        _ => .Char(std.text.Char(code))
+    }
+    provide { rank.Libm } { step(id, at, .Key { key, mods: launcher.Mods { cmd: mods & CMD != 0, ctrl: mods & CTRL != 0 } }) }
+}
+
+@export("sc_point")
+fn point(id: u64, at: f64, row: u32) { provide { rank.Libm } { step(id, at, .Pointed(row.to_u64())) } }
+
+@export("sc_click")
+fn click(id: u64, at: f64, row: u32) { provide { rank.Libm } { step(id, at, .Clicked(row.to_u64())) } }
+
+@export("sc_leave_list")
+fn leave_list(id: u64, at: f64) { provide { rank.Libm } { step(id, at, .ChipClosed) } }
+
+@export("sc_tick")
+fn tick(id: u64, at: f64) { provide { rank.Libm } { step(id, at, .Tick) } }
+
+@export("sc_state")
+fn state(id: u64) {
+    let s = std.hot.box_take<Session>(id)
+    let text = s.describe().encode()
+    std.hot.box_put<Session>(id, move s)
+    provide { Page } { Page.take(std.bytes.of_str(text)) }
+}
+
+@export("sc_look")
+fn appearance() {
+    let text = look_of_all().encode()
+    provide { Page } { Page.take(std.bytes.of_str(text)) }
+}

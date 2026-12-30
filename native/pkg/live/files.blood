@@ -39,12 +39,22 @@ priv const NOISE_BUNDLES: [str; 6] = [".app", ".bundle", ".framework", ".photosl
 priv const WINDOWS: [str; 6] = ["1h", "6h", "1d", "7d", "30d", "365d"]
 priv const MAX_HITS: u64 = 5000
 
-priv struct Hit { path: str, score: f64, mtime: u64 }
+/// A file that fsearch found. `mtime` is in Unix seconds.
+pub struct Hit { pub path: str, pub score: f64, pub mtime: u64 }
 
-pub fn search_files(home: str, search: FileSearch) -> Vec<FileEntry> needs { Programs, std.sys.Fs } {
+/// What to ask of fsearch for a search, once in each of the `roots`.
+pub struct Asked {
+    pub home: str,
+    pub query: str,
+    pub extensions: Vec<str>,
+    pub folders: bool,
+    pub roots: Vec<str>,
+    pub newest_first: bool,
+}
+
+pub fn FileSearch.ask(search: FileSearch, home: str) -> Asked {
     let query = trim(search.query).to_owned()
     if query == "." { query = "" }
-    let asked = Asked { home: home.clone(), query, extensions: wanted_extensions(search), folders: search.folders }
     let roots = search.roots.clone()
     if roots.is_empty() {
         roots = if search.newest_first && trim(search.query).is_empty() {
@@ -53,25 +63,35 @@ pub fn search_files(home: str, search: FileSearch) -> Vec<FileEntry> needs { Pro
             [home.clone()]
         }
     }
-    roots.retain { root => exists(root) }
-    let request = within(6)
-    let found = std.tasks.for_n_bounded(roots.len(), AT_ONCE) { i =>
-        let root = roots[i]
-        if search.newest_first { newest(asked, root, search.limit, request) ?? [] } else { fsearch(asked, root, "", request) ?? [] }
-    }
+    Asked { home: home.clone(), query, extensions: wanted_extensions(search), folders: search.folders, roots, newest_first: search.newest_first }
+}
+
+/// Each file once, without the lookalikes, in the order of the list.
+pub fn Asked.order(asked: Asked, move found: Vec<Hit>) -> Vec<Hit> {
     let hits: Vec<Hit> = []
     let seen = Set.new<str>()
-    for some in move found {
-        for hit in move some { if seen.insert(hit.path.clone()) { hits.push(hit) } }
-    }
+    for hit in move found { if seen.insert(hit.path.clone()) { hits.push(hit) } }
     drop_lookalikes(mut hits, asked.query)
-    if search.newest_first {
+    if asked.newest_first {
         hits.sort_by { a, b => b.mtime.cmp(a.mtime) }
     } else {
         hits.sort_by { a, b => b.score.cmp(a.score).then(b.mtime.cmp(a.mtime)) }
     }
+    hits
+}
+
+pub fn search_files(home: str, search: FileSearch) -> Vec<FileEntry> needs { Programs, std.sys.Fs } {
+    let asked = search.ask(home)
+    asked.roots.retain { root => exists(root) }
+    let request = within(6)
+    let found = std.tasks.for_n_bounded(asked.roots.len(), AT_ONCE) { i =>
+        let root = asked.roots[i]
+        if search.newest_first { newest(asked, root, search.limit, request) ?? [] } else { fsearch(asked, root, "", request) ?? [] }
+    }
+    let hits: Vec<Hit> = []
+    for some in move found { hits.append_move(some) }
     let out: Vec<FileEntry> = []
-    for hit in hits {
+    for hit in asked.order(move hits) {
         if out.len() == search.limit { break }
         if describe(home, hit.path, search.folders) is .Some(entry) { out.push(entry) }
     }
@@ -112,8 +132,6 @@ priv fn wanted_extensions(search: FileSearch) -> Vec<str> {
     }
     out
 }
-
-priv struct Asked { home: str, query: str, extensions: Vec<str>, folders: bool }
 
 // fsearch cannot sort by time, so the window grows until it holds `limit` files.
 priv fn newest(asked: Asked, root: str, limit: u64, request: Limit) -> Option<Vec<Hit>> needs { Programs } {
@@ -199,12 +217,15 @@ priv fn describe(home: str, path: str, folders: bool) -> Option<FileEntry> needs
     let .Ok(st) = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) else { return .None }
     let is_dir = st.kind is .Dir
     if folders != is_dir || !(is_dir || st.kind is .File) { return .None }
+    let ms = st.modified.ns / 1_000_000
+    FileEntry.of(home, path, st.len, if ms < 0 { 0 } else { ms.to_u64() }, is_dir)
+}
+
+pub fn FileEntry.of(home: str, path: str, size: u64, modified_at: u64, is_dir: bool) -> Option<FileEntry> {
     let .Ok(name) = try std.path.file_name(path) else { return .None }
     let ext = std.text.lower(std.path.extension(path) ?? "")
-    let ms = st.modified.ns / 1_000_000
     .Some(FileEntry {
-        path: path.clone(), name, parent: short(home, std.path.parent(path) ?? ""), size: st.len,
-        modified_at: if ms < 0 { 0 } else { ms.to_u64() }, is_image: one_of(IMAGE_EXTS, ext), is_dir, ext,
+        path: path.clone(), name, parent: short(home, std.path.parent(path) ?? ""), size, modified_at, is_image: one_of(IMAGE_EXTS, ext), is_dir, ext,
     })
 }
 

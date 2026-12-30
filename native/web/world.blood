@@ -1,0 +1,64 @@
+namespace smallcast.web
+
+priv struct Thing { path: str, size: u64, modified_ms: u64, is_dir: bool }
+
+/// The invented Mac: what home.sh wrote at `made_ms`.
+struct World {
+    made_ms: u64
+    home: str
+    snippets: Vec<store.Snippet>
+    quicklinks: Vec<store.Quicklink>
+    clipboard: Vec<store.ClipboardEntry>
+    apps: Vec<launcher.App>
+    things: Vec<Thing>
+}
+
+@derive(Copy)
+priv struct Unreadable {}
+
+fn World.read(bytes: [u8]) -> World fails { Unreadable } {
+    try {
+        let v = std.json.Value.parse_bytes(bytes)?
+        World {
+            made_ms: whole(v, "made_ms")?, home: text(v, "home")?
+            snippets: [store.snippet_of(x)? for x in items(v, "snippets")?]
+            quicklinks: [store.quicklink_of(x)? for x in items(v, "quicklinks")?]
+            clipboard: [store.clipboard_entry_of(x)? for x in items(v, "clipboard")?]
+            apps: [launcher.App { name: text(a, "name")?, path: text(a, "path")? } for a in items(v, "apps")?]
+            things: [Thing { path: text(t, "path")?, size: whole(t, "size")?, modified_ms: whole(t, "modified_ms")?, is_dir: text(t, "kind")? == "dir" } for t in items(v, "things")?]
+        }
+    } catch { _ => fail Unreadable {} }
+}
+
+priv fn text(v: std.json.Value, key: str) -> str fails { std.NotFound } { v.get(key)?.as_str() ?? "" }
+
+priv fn whole(v: std.json.Value, key: str) -> u64 fails { std.NotFound } { v.get(key)?.as_u64() ?? 0 }
+
+priv fn items(v: std.json.Value, key: str) -> Vec<std.json.Value> fails { std.NotFound } {
+    match v.get(key)? {
+        .List { items } => [items[i].clone() for i in 0..items.len()]
+        _ => []
+    }
+}
+
+/// Stands in for fsearch, which is another program: each word has to be in the name. The order and the rest are smallcast's.
+fn World.find(w: World, search: live.FileSearch) -> Vec<live.FileEntry> {
+    let asked = search.ask(w.home)
+    let words: Vec<str> = []
+    for word in std.text.lower(asked.query).split(" ") { if !word.is_empty() { words.push(word.clone()) } }
+    let hits: Vec<live.Hit> = []
+    for t in w.things {
+        if t.is_dir != asked.folders || !(asked.roots.any { root => t.path.starts_with("$root/") }) { continue }
+        let name = std.text.lower(std.path.file_name(t.path) ?? "")
+        if !asked.extensions.is_empty() && !asked.extensions.contains(std.path.extension(name) ?? "") { continue }
+        if (words.all { word => name.contains(word) }) { hits.push(live.Hit { path: t.path.clone(), score: 1.0, mtime: t.modified_ms / 1000 }) }
+    }
+    let out: Vec<live.FileEntry> = []
+    for hit in asked.order(move hits) {
+        if out.len() == search.limit { break }
+        for t in w.things {
+            if t.path == hit.path && live.FileEntry.of(w.home, t.path, t.size, t.modified_ms, t.is_dir) is .Some(entry) { out.push(entry) }
+        }
+    }
+    out
+}
