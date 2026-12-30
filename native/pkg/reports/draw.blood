@@ -1,54 +1,58 @@
 namespace reports
 
-priv const SPARK_H: f32 = 47.0
-priv const LINE_H: f32 = 16.0
+// Switchblade's sizes, from its 750 by 460 panel.
+priv const SPINE_X: f32 = 19.0
+priv const ROW_H: f32 = 36.0
+priv const SECTION_GAP: f32 = 10.0
+priv const BAND_GAP: f32 = 28.0
+priv const EMPTY_TOP: f32 = 150.0
+priv const EMPTY_TILE: f32 = 42.0
+priv const HERO_PT: f32 = 28.0
+priv const HERO_LEAST_PT: f32 = 16.0
+priv const TRACK_H: f32 = 4.0
+priv const META_ROW_H: f32 = 23.0
+priv const PLOT_H: f32 = 136.0
+priv const PLOT_W: f32 = look.WIDTH - 2.0 * (SPINE_X + look.BORDER)
 
 pub fn draw(page: Page, mut v: ui.View<Msg>, c: look.Colors) {
     let asking = page.body is .Analytics { page: a } && a.question.is_some()
     look.screen(mut v, "${page.title} ${page.visit}", page.title, c, if asking { Msg.CancelClear } else { Msg.Close }) { mut v =>
-        v.col("report", ui.Box { gap: 18.0 }) { mut v =>
+        let gap = if page.body is .Analytics { BAND_GAP } else { SECTION_GAP }
+        v.col("report", ui.Box { gap }) { mut v =>
             match page.body {
                 .Help { groups, footer } => draw_help(groups, footer, mut v, c)
                 .Analytics { page: p } => draw_analytics(p, mut v, c)
-                .Notice { text, path, rest, buttons } => {
-                    look.note(mut v, "notice", "$text$path$rest", c)
-                    draw_buttons(buttons, mut v, c)
-                }
+                .Notice { text, path, rest, buttons } => draw_notice("$text$path$rest", !path.is_empty(), buttons, mut v, c)
             }
         }
     }
 }
 
 priv fn draw_help(groups: Vec<HelpGroup>, footer: str, mut v: ui.View<Msg>, c: look.Colors) {
-    let name = look.text_style(mut v, 13.0, ui.FACE_MEDIUM, c.ink)
-    let between = look.text_style(mut v, 11.0, ui.FACE_REGULAR, c.dim)
-    let command = v.style(ui.Style {
-        font: ui.Font.sized(10.5, ui.FACE_MONO), color: .Some(c.accent), bg: .Some(c.tint(c.accent, 0.10)), radius: 4.0, pad: ui.Insets.xy(5.0, 1.0),
-    })
+    let name = look.text_style(mut v, 14.0, ui.FACE_REGULAR, c.ink)
+    let between = look.text_style(mut v, 10.5, ui.FACE_REGULAR, c.faint)
+    let command = look.text_style(mut v, 13.0, ui.FACE_REGULAR, c.faint)
+    let body = look.text_style(mut v, 12.5, ui.FACE_REGULAR, c.dim)
     for g in groups {
         section(mut v, g.title, c) { mut v =>
-            if !g.blurb.is_empty() { look.note(mut v, "blurb", g.blurb, c) }
-            look.card(mut v, "features", c) { mut v =>
-                for i in 0..g.features.len() {
-                    let f = g.features[i]
-                    if i > 0 { look.rule(mut v, "over ${f.name}", c) }
-                    v.col(f.name, ui.Box { gap: 3.0, pad: ui.Insets.xy(0.0, 10.0) }) { mut v =>
-                        v.row("head", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                            v.text("name", f.name, name)
-                            if !f.shortcut.is_empty() {
-                                v.row("shortcut", ui.Box { w: .Hug, align: .Center }) { mut v =>
-                                    for k in 0..f.shortcut.len() {
-                                        match f.shortcut[k] {
-                                            .Key { label } => look.key_cap(mut v, "$k", label, c.dim, c.fill_3)
-                                            .Text { text } => v.text("$k", text, between)
-                                        }
+            if !g.blurb.is_empty() { v.text("blurb", g.blurb, body) }
+            for f in g.features {
+                v.col(f.name, ui.Box { pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 7.0 } }) { mut v =>
+                    v.row("head", ui.Box { h: .Fixed(ROW_H), gap: 8.0, align: .Center }) { mut v =>
+                        v.text_box("name", f.name, .Fill, .Hug, name)
+                        if !f.shortcut.is_empty() {
+                            v.row("shortcut", ui.Box { w: .Hug, gap: 3.0, align: .Center }) { mut v =>
+                                for k in 0..f.shortcut.len() {
+                                    match f.shortcut[k] {
+                                        .Key { label } => look.key_cap(mut v, "$k", label, c.dim, c.fill_3)
+                                        .Text { text } => v.text("$k", text, between)
                                     }
                                 }
                             }
-                            if !f.command.is_empty() { v.text("command", f.command, command) }
                         }
-                        look.note(mut v, "description", f.description, c)
+                        if !f.command.is_empty() { v.text_box("command", f.command, .Hug, .Hug, command) }
                     }
+                    v.text("description", f.description, body)
                 }
             }
         }
@@ -57,85 +61,170 @@ priv fn draw_help(groups: Vec<HelpGroup>, footer: str, mut v: ui.View<Msg>, c: l
 }
 
 priv fn draw_analytics(p: AnalyticsPage, mut v: ui.View<Msg>, c: look.Colors) {
-    let big = look.text_style(mut v, 20.0, ui.FACE_MEDIUM, c.ink)
-    v.grid("tiles", ui.Box { gap: 8.0 }, [.Fr(1.0), .Fr(1.0), .Fr(1.0)]) { mut v =>
+    let reading = look.text_style(mut v, 14.0, ui.FACE_MEDIUM, c.dim)
+    v.grid("tiles", ui.Box { gap: BAND_GAP }, [.Fr(1.0), .Fr(1.0), .Fr(1.0)]) { mut v =>
         for t in p.tiles {
-            look.card(mut v, t.label, c) { mut v =>
-                v.col("tile", ui.Box { gap: 4.0, pad: ui.Insets.xy(0.0, 5.0) }) { mut v =>
-                    look.label(mut v, "label", t.label, c)
-                    v.text("value", t.value, big)
-                }
+            v.col(t.label, ui.Box { gap: 4.0 }) { mut v =>
+                v.text_box("label", capitalized(t.label), .Fill, .Fixed(20.0), reading)
+                let hero = hero_style(t.value, mut v, c)
+                v.text_box("value", t.value, .Fill, .Fixed(ROW_H), hero)
             }
         }
     }
     if p.opens is .Some(o) {
         section(mut v, o.title, c) { mut v =>
-            v.row("days", ui.Box { h: .Fixed(SPARK_H), gap: 2.0, align: .End }) { mut v =>
-                let bar = v.style(ui.Style { bg: .Some(c.tint(c.accent, 0.85)), radii: .Some(ui.CornerRadii { tl: 2.0, tr: 2.0, br: 0.0, bl: 0.0 }) })
-                for d in o.bars {
-                    v.rect(d.label, ui.Box { h: .Fixed(std.num.max(4.0, SPARK_H * d.percent.to_f32() / 100.0)), style: bar })
-                    v.describe(0, d.label)
+            v.stack("days", ui.Box { h: .Fixed(PLOT_H) }) { mut v =>
+                draw_line(o.bars, mut v, c)
+                v.row("hover", ui.Box { h: .Fixed(PLOT_H) }) { mut v =>
+                    for d in o.bars {
+                        v.rect(d.label, ui.Box { w: .Fill, h: .Fill })
+                        v.describe(0, d.label)
+                    }
                 }
             }
             look.rule(mut v, "under days", c)
         }
     }
-    for l in p.lists { section(mut v, l.title, c) { mut v => draw_list(l, mut v, c) } }
-    look.rule(mut v, "over facts", c)
-    v.col("facts", ui.Box { gap: 6.0 }) { mut v =>
-        let value = look.text_style(mut v, 11.0, ui.FACE_MONO, c.dim)
+    if !p.lists.is_empty() {
+        v.col("lists", ui.Box { gap: SECTION_GAP }) { mut v =>
+            for l in p.lists { section(mut v, l.title, c) { mut v => draw_list(l, mut v, c) } }
+        }
+    }
+    v.col("facts", ui.Box {}) { mut v =>
+        look.rule(mut v, "over facts", c)
+        let label = look.text_style(mut v, 11.0, ui.FACE_MEDIUM, c.faint)
+        let value = v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_REGULAR, .Right), color: .Some(c.ink) })
         for f in p.facts {
-            v.row(f.label, ui.Box { gap: 10.0 }) { mut v =>
-                v.col("label", ui.Box { w: .Fixed(90.0) }) { mut v => look.label(mut v, "text", f.label, c) }
+            v.row(f.label, ui.Box { gap: 14.0, align: .Center, pad: ui.Insets.xy(0.0, 3.0) }) { mut v =>
+                v.text_box("label", capitalized(f.label), .Hug, .Fixed(META_ROW_H - 6.0), label)
                 v.text_box("value", f.value, .Fill, .Hug, value)
             }
         }
     }
     if p.question is .Some(q) {
         look.error(mut v, "question", q.text, c)
-        draw_buttons(q.buttons, mut v, c)
-    } else { draw_buttons(p.buttons, mut v, c) }
+        draw_buttons(q.buttons, .Start, mut v, c)
+    } else { draw_buttons(p.buttons, .Start, mut v, c) }
     draw_footer(p.footer, mut v, c)
 }
 
+priv fn hero_style(value: str, mut v: ui.View<Msg>, c: look.Colors) -> ui.StyleId {
+    let column = (PLOT_W - 2.0 * BAND_GAP) / 3.0
+    let size = HERO_PT
+    while size > HERO_LEAST_PT && v.measure_text(value, ui.Font.sized(size, ui.FACE_LIGHT)) > column - 2.0 { size -= 1.0 }
+    look.text_style(mut v, size, ui.FACE_LIGHT, c.ink)
+}
+
+priv fn draw_line(days: Vec<DayBar>, mut v: ui.View<Msg>, c: look.Colors) {
+    let n = days.len()
+    if n == 0 { return }
+    let ink = c.accent
+    let alpha: f32 = if c.back.r > 0.5 { 0.18 } else { 0.24 }
+    v.canvas_static("line", ui.Size { w: PLOT_W, h: PLOT_H }) { mut x =>
+        // One day is a level line: a single point draws nothing.
+        let points = std.num.max(n, 2)
+        let step = PLOT_W / (points - 1).to_f32()
+        // A canvas box holds 128 triangles.
+        let most = std.num.max(64 / points, 1)
+        let px: f32 = 0.0
+        let py = point_y(days, 0)
+        for i in 0..points {
+            let ax = px
+            let ay = py
+            let last = i == points - 1
+            let bx = if last { PLOT_W } else { (i.to_f32() + 0.5) * step }
+            let by = if last { point_y(days, i) } else { (point_y(days, i) + point_y(days, i + 1)) * 0.5 }
+            let bend = if i == 0 || last { 0.0 } else { point_y(days, i) - (ay + by) * 0.5 }
+            let parts = std.num.clamp((bend.abs() / 0.6).sqrt().ceil().to_u64(), 1, most)
+            for j in 1..parts + 1 {
+                let t = j.to_f32() / parts.to_f32()
+                let nx = ax + t * (bx - ax)
+                let ny = ay + t * (by - ay) + 2.0 * t * (1.0 - t) * bend
+                let left = ui.Color { r: ink.r, g: ink.g, b: ink.b, a: alpha * (PLOT_H - py) / PLOT_H }
+                let right = ui.Color { r: ink.r, g: ink.g, b: ink.b, a: alpha * (PLOT_H - ny) / PLOT_H }
+                let clear = ui.Color { r: ink.r, g: ink.g, b: ink.b, a: 0.0 }
+                let sharp = ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_BC | ui.engine.TRI_SHARP_CA
+                let from = ui.canvas.Pt.new(px, py)
+                let to = ui.canvas.Pt.new(nx, ny)
+                x.tri(from, to, ui.canvas.Pt.new(nx, PLOT_H), left, right, clear, sharp)
+                x.tri(from, ui.canvas.Pt.new(nx, PLOT_H), ui.canvas.Pt.new(px, PLOT_H), left, clear, clear, sharp)
+                px = nx
+                py = ny
+            }
+            x.quad_bezier(
+                ui.canvas.Pt.new(ax, ay), ui.canvas.Pt.new((ax + bx) * 0.5, (ay + by) * 0.5 + bend), ui.canvas.Pt.new(bx, by),
+                ui.canvas.StrokeStyle { width: 2.2, ink, caps: ui.CAP_ROUND },
+            )
+        }
+    }
+}
+
+// The busiest day stays a ninth below the top, as Switchblade's network chart does.
+priv fn point_y(days: Vec<DayBar>, i: u64) -> f32 {
+    let day = std.num.min(i, days.len() - 1)
+    PLOT_H - PLOT_H * days[day].percent.to_f32() / 112.5
+}
+
 priv fn draw_list(l: BarList, mut v: ui.View<Msg>, c: look.Colors) {
-    let name = look.text_style(mut v, 12.0, ui.FACE_REGULAR, c.ink)
-    let kind = look.text_style(mut v, 10.5, ui.FACE_REGULAR, c.faint)
-    let count = look.text_style(mut v, 11.5, ui.FACE_REGULAR, c.dim)
+    let name = look.text_style(mut v, 14.0, ui.FACE_REGULAR, c.ink)
+    let small = look.text_style(mut v, 13.0, ui.FACE_REGULAR, c.faint)
+    let count = look.text_style(mut v, 13.0, ui.FACE_REGULAR, c.dim)
     for i in 0..l.rows.len() {
         let r = l.rows[i]
-        v.col_ix(i, ui.Box { gap: 4.0 }) { mut v =>
-            v.row("line", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-                v.text_box("name", one_line(r.name), .Fill, .Fixed(LINE_H), name)
-                if !r.kind.is_empty() { v.text_box("kind", one_line(std.text.lower(r.kind)), .Hug, .Fixed(LINE_H), kind) }
-                v.text_box("count", r.count, .Hug, .Fixed(LINE_H), count)
+        v.col_ix(i, ui.Box { h: .Fixed(ROW_H), gap: 6.0, pad: ui.Insets { left: 0.0, top: 5.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.row("line", ui.Box { h: .Fixed(21.0), gap: 6.0, align: .Center }) { mut v =>
+                v.text_box("name", one_line(r.name), .Fill, .Fixed(21.0), name)
+                if !r.kind.is_empty() { v.text_box("kind", one_line(std.text.lower(r.kind)), .Hug, .Fixed(20.0), small) }
+                v.text_box("count", r.count, .Hug, .Fixed(20.0), count)
             }
-            draw_bar(r.percent, c.accent, 4.0, mut v, c)
+            draw_bar(r.percent, mut v, c)
         }
     }
 }
 
 @inline
 priv fn section(mut v: ui.View<Msg>, title: str, c: look.Colors, body: |mut ui.View<Msg>| -> ()) {
-    v.col(title, ui.Box { gap: 8.0 }) { mut v =>
-        look.heading(mut v, "heading", title, c)
+    v.col(title, ui.Box {}) { mut v =>
+        v.col("head", ui.Box { h: .Fixed(24.0), pad: ui.Insets { left: 0.0, top: 5.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            look.heading(mut v, "heading", title, c)
+        }
         body(mut v)
     }
 }
 
-priv fn draw_bar(percent: f64, color: ui.Color, h: f32, mut v: ui.View<Msg>, c: look.Colors) {
-    let back = v.style(ui.Style { bg: .Some(c.fill_2), radius: 3.0, clip_children: true })
-    let fill = v.style(ui.Style { bg: .Some(color), radius: 3.0 })
+priv fn draw_bar(percent: f64, mut v: ui.View<Msg>, c: look.Colors) {
+    let back = v.style(ui.Style { bg: .Some(c.line), radius: TRACK_H / 2.0, clip_children: true })
+    let fill = v.style(ui.Style { bg: .Some(c.accent), radius: TRACK_H / 2.0 })
     let full = percent.to_f32()
-    v.grid("bar", ui.Box { h: .Fixed(h), style: back }, [.Fr(full), .Fr(100.0 - full)]) { mut v =>
-        v.rect("fill", ui.Box { h: .Fixed(h), style: fill })
-        v.rect("rest", ui.Box { h: .Fixed(h) })
+    v.grid("bar", ui.Box { h: .Fixed(TRACK_H), style: back }, [.Fr(full), .Fr(100.0 - full)]) { mut v =>
+        v.rect("fill", ui.Box { h: .Fixed(TRACK_H), style: fill })
+        v.rect("rest", ui.Box { h: .Fixed(TRACK_H) })
     }
 }
 
-priv fn draw_buttons(buttons: Vec<Button>, mut v: ui.View<Msg>, c: look.Colors) {
+priv fn draw_notice(text: str, headed: bool, buttons: Vec<Button>, mut v: ui.View<Msg>, c: look.Colors) {
+    let head = v.style(ui.Style { font: ui.Font.aligned(14.0, ui.FACE_MEDIUM, .Center), color: .Some(c.ink) })
+    let message = v.style(ui.Style { font: ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center), color: .Some(c.faint) })
+    let split = if headed { text.find(". ") ?? 0 } else { 0 }
+    v.col("notice", ui.Box { gap: 5.0, align: .Center, pad: ui.Insets { left: 21.0, top: EMPTY_TOP, right: 21.0, bottom: 0.0 } }) { mut v =>
+        if split > 0 {
+            let tile = v.style(ui.Style { bg: .Some(c.fill_2), radius: 10.0, border_w: 1.0, border: .Some(c.line), pad: ui.Insets.all(10.0) })
+            v.col("tile", ui.Box { w: .Fixed(EMPTY_TILE), h: .Fixed(EMPTY_TILE), style: tile }) { mut v =>
+                v.system_symbol("symbol", "chart.bar", EMPTY_TILE - 20.0, 18.0, 1, .Color(c.dim))
+            }
+            v.rect("under tile", ui.Box { h: .Fixed(4.0) })
+            v.text_box("headline", text[0..split + 1], .Fill, .Hug, head)
+            v.text_box("text", text[split + 2..text.len()], .Fill, .Hug, message)
+        } else {
+            v.text_box("text", text, .Fill, .Hug, message)
+        }
+        draw_buttons(buttons, .Center, mut v, c)
+    }
+}
+
+priv fn draw_buttons(buttons: Vec<Button>, justify: ui.Justify, mut v: ui.View<Msg>, c: look.Colors) {
     if buttons.is_empty() { return }
-    v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
+    v.row("buttons", ui.Box { gap: 8.0, justify }) { mut v =>
         for b in buttons {
             let kind: look.ButtonKind = if b.send is .AskClear | .ConfirmClear { .Dangerous } else { .Normal }
             look.button(mut v, b.label, b.label, kind, true, c, b.send.clone())
