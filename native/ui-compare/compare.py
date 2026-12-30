@@ -185,7 +185,19 @@ def highlight(picture, moved):
         if entry[0] - run[-1][0] > 3:
             break
         run.append(entry)
-    return {"top": run[0][0], "bottom": run[-1][0] + 1, "left": min(e[1] for e in run), "right": max(e[2] for e in run), "colour": colour}
+    top, bottom, left, right = run[0][0], run[-1][0] + 1, min(e[1] for e in run), max(e[2] for e in run)
+
+    def rim(y):
+        """A row at an edge of the highlight that is at least half way to its colour."""
+        half = max(abs(i - j) for i, j in zip(colour, plain)) // 2
+        held = sum(1 for x in range(left, right, 4) if apart(picture.at(x, y), plain, half) and picture.at(x, y) != moved.at(x, y))
+        return held > (right - left) // 8
+
+    while top > 0 and rim(top - 1):
+        top -= 1
+    while bottom < picture.height and rim(bottom):
+        bottom += 1
+    return {"top": top, "bottom": bottom, "left": left, "right": right, "colour": colour}
 
 
 def columns(picture, row):
@@ -212,16 +224,20 @@ def measure(picture, following):
     out = {"field rule": top[0] if top else None, "footer rule": bottom[-1] if bottom else None,
            "field bottom": inked[0][1] if inked else None, "footer top": inked[-1][0] if inked else None,
            "first row top": None, "row height": None, "row pitch": None, "icon left": None, "title left": None}
+    row_colour = None
     if following is not None and (following.width, following.height) == (picture.width, height):
         first, second = highlight(picture, following), highlight(following, picture)
         if first:
+            row_colour = first["colour"]
             out["first row top"], out["row height"] = first["top"], first["bottom"] - first["top"]
             found = columns(picture, first)
             out["icon left"] = found[0] if found else None
             out["title left"] = found[1] if len(found) > 1 else None
             if second:
                 out["row pitch"] = second["top"] - first["top"]
-    return {name: None if value is None else value / SCALE for name, value in out.items()}
+    sizes = {name: None if value is None else value / SCALE for name, value in out.items()}
+    plain = collections.Counter(picture.at(x, y) for y in range(0, height, 4) for x in range(0, picture.width, 4)).most_common(1)[0][0]
+    return sizes | {"background": plain.hex(), "selection": row_colour and row_colour.hex()}
 
 
 def shown(value):
@@ -274,6 +290,14 @@ def report(args):
             r = results.get((look, name))
             if r:
                 cells = [f"{shown(r['edges']['smallcast'][e])} / {shown(r['edges']['Switchblade'][e])}" for e in EDGES]
+                lines.append(f"| {title} | {look} | " + " | ".join(cells) + " |")
+    lines += ["", "## Colours, smallcast / Switchblade", "", "Red, green, blue and alpha. The background is the most common colour of the picture.", "",
+              "| Screen | Look | background | selection |", "|---|---|---|---|"]
+    for name, title in SCREENS:
+        for look in args.looks:
+            r = results.get((look, name))
+            if r:
+                cells = [f"{r['edges']['smallcast'][c] or '–'} / {r['edges']['Switchblade'][c] or '–'}" for c in ("background", "selection")]
                 lines.append(f"| {title} | {look} | " + " | ".join(cells) + " |")
     lines += ["", "## Masked", ""] + [f"- {m['rect']} (x, y, width, height) on {', '.join(m['screens'])}: {m['reason']}" for m in mask]
     lines += ["", "## Without a pair", ""] + (missing or ["- none"])
