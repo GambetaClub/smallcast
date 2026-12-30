@@ -1,0 +1,7 @@
+Package {
+    name: "items"
+    deps: [
+        Dep { name: "shortcuts", source: .Path { path: "../shortcuts" } }
+        Dep { name: "store", source: .Path { path: "../store" } }
+    ]
+}

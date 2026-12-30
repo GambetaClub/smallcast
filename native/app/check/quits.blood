@@ -10,8 +10,7 @@ priv fn quits(mut r: Rig, desk: smallcast.Desk, what: str) needs { App, std.sys.
     match what {
         "typing" => {
             preferences_open(mut r, desk)
-            reach(mut r, desk, "/Users/you/Desktop, /Users/you/Pictures/Screenshots")
-            typed(std.path.join(home, "Late"))
+            retype(mut r, desk, "Screenshot folders", std.path.join(home, "Late"))
             r.expect(desk, "typing: the folder is not saved yet") { _ => !has(home, "/Late\"") }
         }
         "asking" => {
@@ -24,16 +23,17 @@ priv fn quits(mut r: Rig, desk: smallcast.Desk, what: str) needs { App, std.sys.
         }
         "choosing" => {
             preferences_open(mut r, desk)
-            press(mut r, desk, "Choose files…")
+            press(mut r, desk, "Pick export file(s)", "Choose files…")
             r.expect(desk, "choosing: the file chooser is open") { _ => Mac.is_choosing(std.bytes.of_str("Pick Raycast export file(s)|json")) == 1 }
         }
         _ => {
             note(mut r, (try std.sys.write_text(std.path.join(home, "hang-add"), "")).is_ok(), "$what: git is told to hang")
             preferences_open(mut r, desk)
-            retype(mut r, desk, "git@github.com:you/smallcast-backup.git", std.path.join(home, "remote.git"))
-            press(mut r, desk, "Connect")
+            retype(mut r, desk, "Remote URL", std.path.join(home, "remote.git"))
+            tap(ENTER)
+            press(mut r, desk, "Repository", "Connect")
             r.expect(desk, "$what: the backup hangs") { _ => hung(home) > 0 }
-            press(mut r, desk, "Include snippets in search")
+            press(mut r, desk, "Include snippets in search", "Toggle")
             settle(mut r, desk, 200)
             note(mut r, !has(home, "\"show_snippets_inline\": false"), "$what: a setting waits for it")
         }

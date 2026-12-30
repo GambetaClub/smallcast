@@ -26,11 +26,14 @@ pub struct Row {
     pub keyword: str = ""
 }
 
+/// What the subtitle of a sum says after the sum itself.
+pub const CALC_HINT: str = " — ↵ to copy"
+
 pub fn Lists.row(l: Lists, item: Item, calc: Option<rank.Calc>, now_ms: u64) -> Row {
     match item {
         .Calc => {
             let (expr, result) = match calc { .Some(c) => (c.expr.clone(), c.result.clone()), .None => ("", "") }
-            kind_row("= $result", "$expr — ↵ to copy", "Calc", .Calc)
+            kind_row("= $result", "$expr$CALC_HINT", "Calc", .Calc)
         }
         .Command { at } => {
             let c = l.commands[at]

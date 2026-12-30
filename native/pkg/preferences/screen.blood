@@ -3,28 +3,33 @@ namespace preferences
 priv struct Section { pub title: str, pub rows: Vec<Row> }
 
 priv struct Row {
+    /// A heading inside a section: it cannot be selected.
+    heading: bool = false,
     title: str = "",
+    /// The SF Symbol on the tile at the left.
+    symbol: str = "",
     help: str = "",
     tone: Tone = Tone.Dim,
-    trouble: str = "",
-    lines: Vec<Line> = [],
+    value: str = "",
     note: str = "",
     controls: Vec<Control> = [],
 }
 
 @derive(Copy, Eq)
-priv enum Tone { Dim, Warning, Good }
-
-priv struct Line { pub name: str, pub value: str }
+priv enum Tone { Dim, Warning, Danger }
 
 priv enum Control {
     Switch { on: bool, press: Input },
     Themes { chosen: look.Theme },
-    Field { label: str, placeholder: str = "", field: Field },
+    Field { field: Field },
     Button { label: str, kind: look.ButtonKind, enabled: bool, hint: str = "", press: Input },
 }
 
 priv const TITLE: str = "Preferences"
+priv const SYMBOL: str = "gearshape"
+
+priv const LIST_Y: f32 = look.SEARCH_H + look.TAB_H + 8.0
+priv const HELP_H: f32 = 64.0
 
 priv const REMOTE_EXAMPLE: str = "git@github.com:you/smallcast-backup.git"
 priv const FORCE_PUSH: str = "This replaces everything in the remote repository with the data of this Mac. What other Macs pushed there is lost. Go on?"
@@ -33,13 +38,13 @@ priv const FEATURES: [str; 7] = ["bias", "frequency", "recency", "time_of_day", 
 priv fn sections(p: Preferences) -> Vec<Section> {
     let s = shown(p)
     [
-        general(s), search(s), plugins(), recommendations(p, s), backup(p, s), imports(p),
+        general(p, s), search(s), plugins(p), recommendations(p, s), backup(p, s), imports(p),
     ]
 }
 
-priv fn switch_row(s: Settings, switch: Switch, title: str, help: str) -> Row {
+priv fn switch_row(s: Settings, switch: Switch, symbol: str, title: str, help: str) -> Row {
     Row {
-        title: title.clone(), help: help.clone(),
+        title: title.clone(), symbol: symbol.clone(), help: help.clone(),
         controls: [.Switch { on: is_on(s, switch), press: .Flip(switch) }],
     }
 }
@@ -48,55 +53,53 @@ priv fn button(label: str, kind: look.ButtonKind, enabled: bool, move press: Inp
     .Button { label: label.clone(), kind, enabled, press }
 }
 
-priv fn general(s: Settings) -> Section {
+priv fn general(p: Preferences, s: Settings) -> Section {
     Section { title: "General", rows: [
-        switch_row(s, .Login, "Launch at login", "Opens smallcast, out of sight, each time you log in to this Mac."),
-        Row { title: "Global hotkey", help: "${shortcuts.PALETTE.label} shows and hides the panel in every app. It cannot be changed yet." },
+        switch_row(s, .Login, "power", "Launch at login", "Opens smallcast, out of sight, each time you log in to this Mac."),
+        Row { title: "Global hotkey", symbol: "command", value: shortcuts.PALETTE.label, help: "${shortcuts.PALETTE.label} shows and hides the panel in every app. It cannot be changed yet." },
         Row {
-            title: "Theme", help: "Simple follows the light or dark look of macOS. Blood is always dark, with red.",
+            title: "Theme", symbol: "circle.lefthalf.filled", help: "System follows the light or dark look of macOS. Light and Dark stay that way. Blood is always dark, with red.",
             controls: [.Themes { chosen: look.Theme.from_text(s.config.theme) }],
         },
         switch_row(
-            s, .Updates, "Update automatically",
+            s, .Updates, "arrow.down.circle", "Update automatically",
             "Looks for a new version once a day and installs it while you are away from the Mac or when you quit. The command Check for Updates looks at once.",
         ),
+        Row { title: "Store: ${p.folder}", symbol: "internaldrive" },
     ] }
 }
 
 priv fn search(s: Settings) -> Section {
     Section { title: "Search", rows: [
         switch_row(
-            s, .Snippets, "Include snippets in search",
+            s, .Snippets, "text.quote", "Include snippets in search",
             "Shows your snippets in the first list, among apps and commands. Search Snippets always finds them.",
         ),
         switch_row(
-            s, .Quicklinks, "Include quicklinks in search", "Shows your quicklinks in the first list too. Search Quicklinks always finds them.",
+            s, .Quicklinks, "link", "Include quicklinks in search", "Shows your quicklinks in the first list too. Search Quicklinks always finds them.",
         ),
     ] }
 }
 
-priv fn plugins() -> Section {
+priv fn plugins(p: Preferences) -> Section {
     Section { title: "Plugins", rows: [
         Row {
-            title: "Screenshot folders",
+            title: "Screenshot folders", symbol: "folder",
             help: "More folders for Find Screenshots, with commas between them. The folder where macOS saves screenshots, the Desktop and ~/Screenshots are searched anyway.",
-            controls: [.Field {
-                label: "Screenshot folders",
-                placeholder: "/Users/you/Desktop, /Users/you/Pictures/Screenshots", field: .ScreenshotDirs,
-            }],
+            value: p.dirs_text.value.clone(), controls: [.Field { field: .ScreenshotDirs }],
         },
     ] }
 }
 
 priv fn recommendations(p: Preferences, s: Settings) -> Section {
     let rows: Vec<Row> = [switch_row(
-        s, .Recommendations, "Smart palette ranking",
+        s, .Recommendations, "sparkles", "Smart palette ranking",
         "Puts what you are likely to want first, before you type. It learns on this Mac from the usage log: what you opened, how often, how recently and at what time of day.",
     )]
     if s.config.enable_recommendations {
         let idle = p.model_work is .Idle
         rows.push(Row {
-            title: "Model status", help: if p.model is .Some(m) { m.summary(p.now_ms) } else { "Loading…" },
+            title: "Model status", symbol: "chart.bar", value: if p.model is .Some(m) { m.summary(p.now_ms) } else { "Loading…" },
             controls: [
                 button(if p.model_work is .Training { .. } { "Training…" } else { "Retrain now" }, .Normal, idle, .Train),
                 .Button {
@@ -121,47 +124,49 @@ priv fn ModelStatus.summary(m: ModelStatus, now_ms: u64) -> str {
 priv fn learned(m: ModelStatus) -> Vec<Row> {
     let rows: Vec<Row> = []
     if !m.top.is_empty() {
-        rows.push(Row {
-            title: "Likely to be wanted now",
-            help: "The best scores at this time of day. A score lies between 0 and 1 and is shown as a percentage, with the number of uses after it.",
-            lines: [Line { name: t.key.clone(), value: "${fixed(t.score, 100.0, 0)}% · ${t.exec_count}×" } for t in m.top],
-            note: "The first list starts with these, as long as nothing is typed.",
-        })
+        let help = "The best scores at this time of day. A score lies between 0 and 1 and is shown as a percentage, with the number of uses after it."
+        rows.push(Row { heading: true, title: "Likely to be wanted now" })
+        for t in m.top {
+            rows.push(Row { title: t.key.clone(), symbol: "star", value: "${fixed(t.score, 100.0, 0)}% · ${t.exec_count}×", help: help.clone(), note: "The first list starts with these, as long as nothing is typed." })
+        }
     }
     let most = m.top.clone()
     most.sort_by { a, b => b.exec_count.cmp(a.exec_count) }
     most.truncate(5)
     let names = std.text.join(["${t.key} (${t.exec_count}×)" for t in most], " · ")
-    rows.push(Row {
-        title: "Learned weights",
-        help: "How much each signal counts in the score. Above zero it moves an item up the list, below zero down.",
-        lines: [Line { name: FEATURES[i].clone(), value: fixed(m.weights[i], 1.0, 3) } for i in 0..FEATURES.len()],
-        note: if most.is_empty() { "" } else { "Used most among these: $names" },
-    })
+    rows.push(Row { heading: true, title: "Learned weights" })
+    for i in 0..FEATURES.len() {
+        rows.push(Row {
+            title: FEATURES[i].clone(), symbol: "slider.horizontal.3", value: fixed(m.weights[i], 1.0, 3),
+            help: "How much each signal counts in the score. Above zero it moves an item up the list, below zero down.",
+            note: if most.is_empty() { "" } else { "Used most among these: $names" },
+        })
+    }
     rows
 }
 
 priv fn backup(p: Preferences, s: Settings) -> Section {
     let rows: Vec<Row> = [
         switch_row(
-            s, .Backup, "Enable git backup",
+            s, .Backup, "externaldrive", "Enable git backup",
             "Copies ${p.folder} to a git repository of yours, without the texts of sensitive snippets and the clipboard. It logs in the way git in a terminal does, and smallcast keeps no password.",
         ),
         Row {
-            title: "Remote URL", help: "The address of an empty repository, such as $REMOTE_EXAMPLE. Connect makes the first copy.",
-            controls: [.Field { label: "Remote URL", placeholder: REMOTE_EXAMPLE, field: .BackupRemote }],
+            title: "Remote URL", symbol: "network", help: "The address of an empty repository, such as $REMOTE_EXAMPLE. Connect makes the first copy.",
+            value: p.remote_text.value.clone(), controls: [.Field { field: .BackupRemote }],
         },
         Row {
-            title: "Branch", help: "If this is empty, main is used.",
-            controls: [.Field { label: "Branch", field: .BackupBranch }],
+            title: "Branch", symbol: "arrow.triangle.branch", help: "If this is empty, main is used.",
+            value: p.branch_text.value.clone(), controls: [.Field { field: .BackupBranch }],
         },
         switch_row(
-            s, .BackupAnalytics, "Include analytics.jsonl",
+            s, .BackupAnalytics, "chart.bar", "Include analytics.jsonl",
             "Adds the usage log to the copy. It holds everything you typed in the search field.",
         ),
     ]
     if p.backup is .Some(b) {
         rows.push(b.status_row(p.now_ms))
+        if b.last_error is .Some(e) && !e.is_empty() { rows.push(Row { title: "Last error: $e", symbol: "exclamationmark.triangle", help: "Last error: $e", tone: .Danger }) }
         let idle = p.backup_work is .Idle
         let running: Option<BackupAction> = match p.backup_work {
             .Running { action } | .Rereading { action, .. } => .Some(action),
@@ -177,15 +182,16 @@ priv fn backup(p: Preferences, s: Settings) -> Section {
             buttons.push(button(if running == .Some(.Pull) { "Pulling…" } else { "Pull" }, .Normal, idle, .Backup(.Pull)))
             buttons.push(button(if running == .Some(.ForcePush) { "Pushing…" } else { "Force push" }, .Dangerous, idle, .Backup(.ForcePush)))
         }
-        rows.push(Row { controls: buttons })
+        rows.push(Row { title: "Repository", symbol: "arrow.triangle.2.circlepath", controls: buttons })
     }
     Section { title: "Backup (Git)", rows }
 }
 
 priv fn backup.Status.status_row(b: backup.Status, now_ms: u64) -> Row {
-    let row = Row { title: "Status", trouble: if b.last_error is .Some(e) && !e.is_empty() { "Last error: $e" } else { "" } }
+    let row = Row { title: "Status", symbol: "checkmark.circle" }
     if !b.initialized {
-        row.help = "No repository yet. Fill in its address above and press Connect."
+        row.value = "No repository yet."
+        row.help = "Fill in its address above and press Connect."
     } else if b.ahead > 0 && b.behind > 0 {
         row.tone = .Warning
         row.help = "⚠ This Mac has ${b.ahead} new commit(s) and the remote ${b.behind}. Pull joins them. Force push keeps only those of this Mac."
@@ -194,25 +200,24 @@ priv fn backup.Status.status_row(b: backup.Status, now_ms: u64) -> Row {
         if b.ahead > 0 { parts.push("${b.ahead} ahead") }
         if b.behind > 0 { parts.push("${b.behind} behind") }
         if b.last_synced_ms is .Some(ms) && ms > 0 { parts.push("last pushed ${ago(ms, now_ms)}") }
-        row.help = std.text.join(parts, " · ")
+        row.value = std.text.join(parts, " · ")
     }
     row
 }
 
 priv fn imports(p: Preferences) -> Section {
     let first = match p.raycast {
-        .Looking => Row { title: "Looking for Raycast…", help: IMPORT_HELP },
-        .Missing => Row { title: "Import from JSON", help: IMPORT_HELP },
+        .Looking => Row { title: "Looking for Raycast…", symbol: "magnifyingglass", help: IMPORT_HELP },
+        .Missing => Row { title: "Import from JSON", symbol: "square.and.arrow.down", help: IMPORT_HELP },
         .Found(_) => Row {
-            title: "Raycast detected", help: RAYCAST_HELP, controls: [button("Open Raycast", .Normal, true, .OpenRaycast)],
+            title: "Raycast detected", symbol: "square.and.arrow.down", help: RAYCAST_HELP, controls: [button("Open Raycast", .Normal, true, .OpenRaycast)],
         },
     }
     let importing = p.import_work is .Running { .. }
     let rows: Vec<Row> = [first, Row {
-        title: "Pick export file(s)", help: "Hold ⌘ to choose several files.",
+        title: "Pick export file(s)", symbol: "doc", help: "Hold ⌘ to choose several files.",
         controls: [button(if importing { "Importing…" } else { "Choose files…" }, .Primary, !importing, .ChooseFiles)],
     }]
-    if !p.imported.is_empty() { rows.push(Row { help: "✓ ${p.imported}", tone: .Good }) }
     Section { title: "Import", rows }
 }
 

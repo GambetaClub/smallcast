@@ -1,0 +1,99 @@
+namespace items
+
+@derive(Copy, Eq)
+pub struct Mods { pub cmd: bool = false, pub shift: bool = false, pub ctrl: bool = false, pub opt: bool = false }
+
+/// `code` is the macOS key code (a place); `typed` is the layout's unmodified character, or 0.
+@derive(Copy)
+pub struct Press { pub code: u32, pub typed: u32 = 0, pub mods: Mods = Mods {}, pub repeat: bool = false }
+
+pub enum Chord {
+    Bind { shortcut: shortcuts.Shortcut },
+    Warn { shortcut: shortcuts.Shortcut },
+    NeedsModifier,
+    Unsupported,
+    Reserved { label: str },
+}
+
+pub fn mods_of(s: shortcuts.Shortcut) -> Mods { Mods { cmd: s.cmd, shift: s.shift, ctrl: s.ctrl, opt: s.opt } }
+
+pub fn written(m: Mods, key: str) -> str {
+    let out: str = ""
+    if m.ctrl { out.push("⌃") }
+    if m.opt { out.push("⌥") }
+    if m.cmd { out.push("⌘") }
+    if m.shift { out.push("⇧") }
+    out.push(key)
+    out
+}
+
+pub fn own_shortcut(code: u32, m: Mods) -> Option<str> {
+    for s in [shortcuts.PALETTE, shortcuts.CLIPBOARD] {
+        if s.key == code && mods_of(s) == m { return .Some(s.label.clone()) }
+    }
+    .None
+}
+
+fn primary(m: Mods) -> bool { m.cmd || m.ctrl || m.opt }
+
+fn special(code: u32) -> Option<str> {
+    .Some(match code {
+        123 => "←", 124 => "→", 126 => "↑", 125 => "↓", 36 | 76 => "↵", 51 => "⌫", 117 => "⌦",
+        115 => "Home", 119 => "End", 116 => "PgUp", 121 => "PgDn",
+        122 => "F1", 120 => "F2", 99 => "F3", 118 => "F4", 96 => "F5", 97 => "F6", 98 => "F7", 100 => "F8",
+        101 => "F9", 109 => "F10", 103 => "F11", 111 => "F12", 105 => "F13", 107 => "F14", 113 => "F15",
+        106 => "F16", 64 => "F17", 79 => "F18", 80 => "F19", 90 => "F20",
+        _ => return .None,
+    })
+}
+
+fn works_bare(code: u32) -> bool {
+    match code {
+        122 | 120 | 99 | 118 | 96 | 97 | 98 | 100 | 101 | 109 | 103 | 111 | 105 | 107 | 113 | 106 | 64 | 79 | 80 | 90 => true,
+        _ => false,
+    }
+}
+
+fn us_char(code: u32) -> Option<u32> {
+    let c: u32 = match code {
+        0 => 'a', 1 => 's', 2 => 'd', 3 => 'f', 4 => 'h', 5 => 'g', 6 => 'z', 7 => 'x', 8 => 'c', 9 => 'v',
+        11 => 'b', 12 => 'q', 13 => 'w', 14 => 'e', 15 => 'r', 16 => 'y', 17 => 't', 18 => '1', 19 => '2',
+        20 => '3', 21 => '4', 22 => '6', 23 => '5', 24 => '=', 25 => '9', 26 => '7', 27 => '-', 28 => '8',
+        29 => '0', 30 => ']', 31 => 'o', 32 => 'u', 33 => '[', 34 => 'i', 35 => 'p', 37 => 'l', 38 => 'j',
+        39 => '\'', 40 => 'k', 41 => ';', 42 => '\\', 43 => ',', 44 => '/', 45 => 'n', 46 => 'm', 47 => '.',
+        49 => ' ', 50 => '`',
+        _ => return .None,
+    }
+    .Some(c)
+}
+
+priv fn nameable(c: u32) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == ' ' || c == '-' || c == '=' || c == '[' || c == ']'
+        || c == '\\' || c == ';' || c == '\'' || c == ',' || c == '.' || c == '/' || c == '`'
+}
+
+fn key_name(c: u32) -> str {
+    if c == ' ' { "Space" } else if c >= 'a' && c <= 'z' { std.text.from_scalar(c - ('a' - 'A')) } else { std.text.from_scalar(c) }
+}
+
+priv fn made(code: u32, m: Mods, name: str) -> shortcuts.Shortcut {
+    shortcuts.Shortcut { key: code, cmd: m.cmd, shift: m.shift, ctrl: m.ctrl, opt: m.opt, label: written(m, name) }
+}
+
+pub fn chord(p: Press) -> Chord {
+    let m = p.mods
+    if special(p.code) is .Some(name) {
+        if !primary(m) && !works_bare(p.code) { return .NeedsModifier }
+        return .Bind { shortcut: made(p.code, m, name) }
+    }
+    if !primary(m) { return .NeedsModifier }
+    let typed = if p.typed >= 'A' && p.typed <= 'Z' { p.typed + ('a' - 'A') } else { p.typed }
+    let c = if nameable(typed) { typed } else { us_char(p.code) ?? return .Unsupported }
+    let shortcut = made(p.code, m, key_name(c))
+    if m != (Mods { cmd: true }) { return .Bind { shortcut } }
+    match c {
+        'q' | 'w' | 'h' | 'm' | 'c' | 'v' | 'x' | 'z' | 'a' => .Reserved { label: shortcut.label.clone() },
+        'k' | 'p' | 'y' | 't' | 'f' | 'r' | 'd' | 'n' | 'e' | 's' | 'o' | 'u' | 'j' | 'g' | ',' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' => .Warn { shortcut },
+        _ => .Bind { shortcut },
+    }
+}

@@ -1,0 +1,248 @@
+namespace windows
+
+pub const LAYOUT_MAX_WINDOWS: u64 = 8
+
+priv const REL: u64 = 10000
+
+pub struct LayoutWindow {
+    pub id: WindowId,
+    pub bundle: str,
+    pub app: str = "",
+    pub frame: Rect,
+    pub minimized: bool = false,
+    pub fullscreen: bool = false,
+    pub movable: bool = true,
+    pub resizable: bool = true,
+    pub ax_matched: bool = true,
+    pub standard: bool = true,
+}
+
+/// `display` counts from the left; the frame is in ten thousandths of its usable area.
+pub struct Slot {
+    pub bundle: str,
+    pub app: str,
+    pub ordinal: u64,
+    pub display: u64,
+    pub x: u64,
+    pub y: u64,
+    pub w: u64,
+    pub h: u64,
+}
+
+pub struct Layout { pub name: str, pub display_count: u64, pub slots: Vec<Slot> = [] }
+
+pub struct Capture {
+    pub slots: Vec<Slot> = [],
+    pub skipped_fixed: u64 = 0,
+    pub skipped_other: u64 = 0,
+    pub skipped_ambiguous: u64 = 0,
+    pub truncated: u64 = 0,
+}
+
+@derive(Copy)
+pub struct LayoutMove { pub id: WindowId, pub before: Rect, pub after: Rect }
+
+pub enum ApplyPlan {
+    Ready { moves: Vec<LayoutMove>, unchanged: u64, missing: u64, fixed: u64 },
+    DisplayMismatch { saved: u64, current: u64 },
+    Ambiguous { count: u64 },
+    NothingToApply { missing: u64, fixed: u64 },
+}
+
+priv fn is_active(w: LayoutWindow) -> bool {
+    w.standard && !w.minimized && !w.fullscreen && !w.bundle.is_empty()
+}
+
+priv fn has(names: Vec<str>, name: str) -> bool {
+    for n in names {
+        if n == name { return true }
+    }
+    false
+}
+
+priv fn ambiguous(keys: Vec<str>, windows: [LayoutWindow], incomplete: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for name in incomplete {
+        out.push(std.text.lower(std.text.trim(name)))
+    }
+    for i in 0..windows.len() {
+        if !is_active(windows[i]) || has(out, keys[i]) { continue }
+        let w = windows[i].id
+        let clash = !windows[i].ax_matched || w.wid == 0 || w.pid == 0
+        for j in 0..i {
+            if clash { break }
+            if !is_active(windows[j]) || keys[j] != keys[i] { continue }
+            clash = windows[j].id.pid != w.pid || windows[j].id.wid == w.wid
+        }
+        if clash { out.push(keys[i].clone()) }
+    }
+    out
+}
+
+priv fn bundle_keys(windows: [LayoutWindow]) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..windows.len() {
+        out.push(std.text.lower(windows[i].bundle))
+    }
+    out
+}
+
+priv fn label(app: str, bundle: str) -> str {
+    let name = std.text.trim(app)
+    if !name.is_empty() { return name.clone() }
+    let parts = std.text.split(bundle, ".")
+    let tail = std.text.trim(parts[parts.len() - 1])
+    if !tail.is_empty() { tail.clone() } else { "App" }
+}
+
+priv fn rank_of(displays: [Display], index: u64) -> u64 {
+    let n: u64 = 0
+    for i in 0..displays.len() {
+        if before_across(displays, i, index) { n += 1 }
+    }
+    n
+}
+
+priv fn at_rank(displays: [Display], rank: u64) -> u64 {
+    for i in 0..displays.len() {
+        if rank_of(displays, i) == rank { return i }
+    }
+    0
+}
+
+priv fn share(v: f32, hi: u64) -> u64 {
+    std.num.clamp(v, 0.0, hi.to_f32()).round().to_u64()
+}
+
+priv fn slot_of(w: LayoutWindow, ordinal: u64, rank: u64, usable: Rect) -> Slot {
+    let x: u64 = 0
+    let y: u64 = 0
+    let width = REL
+    let height = REL
+    if usable.w > 0.0 && usable.h > 0.0 {
+        let scale = REL.to_f32()
+        let x0 = std.num.clamp((w.frame.x - usable.x) / usable.w, 0.0, 1.0)
+        let y0 = std.num.clamp((w.frame.y - usable.y) / usable.h, 0.0, 1.0)
+        let x1 = std.num.clamp((right(w.frame) - usable.x) / usable.w, x0, 1.0)
+        let y1 = std.num.clamp((bottom(w.frame) - usable.y) / usable.h, y0, 1.0)
+        x = share(x0 * scale, REL - 1)
+        y = share(y0 * scale, REL - 1)
+        width = std.num.clamp(share((x1 - x0) * scale, REL - x), 1, REL - x)
+        height = std.num.clamp(share((y1 - y0) * scale, REL - y), 1, REL - y)
+    }
+    Slot { bundle: w.bundle.clone(), app: label(w.app, w.bundle), ordinal, display: rank, x, y, w: width, h: height }
+}
+
+pub fn capture(windows: [LayoutWindow], displays: [Display], incomplete: [str]) -> Capture {
+    let out = Capture {}
+    if displays.is_empty() { return out }
+    let keys = bundle_keys(windows)
+    let unclear = ambiguous(keys, windows, incomplete)
+    for i in 0..windows.len() {
+        let id = windows[i].id
+        if !windows[i].standard || windows[i].minimized || windows[i].fullscreen {
+            out.skipped_other += 1
+        } else if windows[i].bundle.is_empty() || !windows[i].ax_matched || id.wid == 0 || id.pid == 0 || has(unclear, keys[i]) {
+            out.skipped_ambiguous += 1
+        } else if !windows[i].movable || !windows[i].resizable || !(windows[i].frame.w > 0.0 && windows[i].frame.h > 0.0) {
+            out.skipped_fixed += 1
+        } else if out.slots.len() >= LAYOUT_MAX_WINDOWS {
+            out.truncated += 1
+        } else {
+            let ordinal: u64 = 0
+            for j in 0..windows.len() {
+                if j != i && is_active(windows[j]) && windows[j].ax_matched && windows[j].id.wid > 0
+                    && windows[j].id.wid < id.wid && keys[j] == keys[i] {
+                    ordinal += 1
+                }
+            }
+            let display = display_of(displays, windows[i].frame, true)
+            out.slots.push(slot_of(windows[i], ordinal, rank_of(displays, display), displays[display].usable))
+        }
+    }
+    out
+}
+
+priv fn frame_of(slot: Slot, usable: Rect) -> Rect {
+    let unit = 1.0 / REL.to_f32()
+    clamp_into(Rect {
+        x: usable.x + usable.w * (slot.x.to_f32() * unit),
+        y: usable.y + usable.h * (slot.y.to_f32() * unit),
+        w: usable.w * (slot.w.to_f32() * unit),
+        h: usable.h * (slot.h.to_f32() * unit),
+    }, usable)
+}
+
+priv fn ranked(keys: Vec<str>, windows: [LayoutWindow], key: str, ordinal: u64) -> Option<u64> {
+    let found: Vec<u64> = []
+    for i in 0..windows.len() {
+        if !is_active(windows[i]) || !windows[i].ax_matched || windows[i].id.wid == 0 || keys[i] != key { continue }
+        found.push(i)
+        let j = found.len() - 1
+        while j > 0 && windows[found[j - 1]].id.wid > windows[i].id.wid {
+            found[j] = found[j - 1]
+            j -= 1
+        }
+        found[j] = i
+    }
+    if ordinal < found.len() { .Some(found[ordinal]) } else { .None }
+}
+
+pub fn apply(layout: Layout, windows: [LayoutWindow], displays: [Display], incomplete: [str]) -> ApplyPlan {
+    if layout.display_count == 0 || layout.display_count != displays.len() {
+        return .DisplayMismatch { saved: layout.display_count, current: displays.len() }
+    }
+    let keys = bundle_keys(windows)
+    let unclear = ambiguous(keys, windows, incomplete)
+    let wanted: Vec<str> = []
+    let count: u64 = 0
+    for i in 0..layout.slots.len() {
+        let key = std.text.lower(layout.slots[i].bundle)
+        let twice = false
+        for j in 0..i {
+            if wanted[j] == key && layout.slots[j].ordinal == layout.slots[i].ordinal { twice = true }
+        }
+        if key.is_empty() || twice || has(unclear, key) { count += 1 }
+        wanted.push(key)
+    }
+    if count > 0 { return .Ambiguous { count } }
+    let moves: Vec<LayoutMove> = []
+    let unchanged: u64 = 0
+    let missing: u64 = 0
+    let fixed: u64 = 0
+    for i in 0..layout.slots.len() {
+        if layout.slots[i].display >= displays.len() {
+            missing += 1
+            continue
+        }
+        let at = ranked(keys, windows, wanted[i], layout.slots[i].ordinal) ?? {
+            missing += 1
+            continue
+        }
+        if !windows[at].movable || !windows[at].resizable {
+            fixed += 1
+            continue
+        }
+        let target = frame_of(layout.slots[i], displays[at_rank(displays, layout.slots[i].display)].usable)
+        if close(windows[at].frame, target, 1.0) {
+            unchanged += 1
+        } else {
+            moves.push(LayoutMove { id: windows[at].id, before: windows[at].frame, after: target })
+        }
+    }
+    if moves.is_empty() && unchanged == 0 {
+        .NothingToApply { missing, fixed }
+    } else {
+        .Ready { moves, unchanged, missing, fixed }
+    }
+}
+
+pub fn commit_layout(mut state: State, done: [LayoutMove], now_ns: u64) {
+    if done.is_empty() { return () }
+    for m in done {
+        leave_pairs(mut state, m.id)
+        remember(mut state, m.id, m.before)
+    }
+    let latest = done[done.len() - 1]
+    state.last = Last { id: latest.id, expected: latest.after, before: state.last.before, at_ns: now_ns }
+}

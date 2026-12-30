@@ -1,0 +1,212 @@
+namespace emoji
+
+priv const HALF_LIFE_USE: f64 = 864000.0
+priv const HALF_LIFE_QUERY: f64 = 2592000.0
+priv const QUERY_SCORE_MAX: f64 = 8.0
+priv const LATCH: f64 = 1.85
+priv const QUERY_MIN: u64 = 2
+priv const QUERY_MAX: u64 = 32
+priv const RECENT: f64 = 0.05
+priv const USED_MAX: u64 = 1024
+priv const LEARNED_MAX: u64 = 2048
+
+// One timestamp holds a decayed count: the score at `now` is 2 to the power (rank - now) / half life.
+priv struct Used { emoji: str, rank: f64, extra: Vec<Member> }
+
+priv struct Learned { query: str, emoji: str, rank: f64, extra: Vec<Member> }
+
+// Written out and not taken from libm, so that a saved rank scores the same on every system.
+@budget(max_heap_allocs: 0)
+priv fn pow2(x: f64) -> f64 {
+    if x <= -64.0 { return 0.0 }
+    if x >= 60.0 { return 1_152_921_504_606_846_976.0 }
+    let cut = x.to_i64()
+    let whole = if x < cut.to_f64() { cut - 1 } else { cut }
+    let frac = x - whole.to_f64()
+    let sum = if frac == 0.0 {
+        1.0
+    } else {
+        let y = frac * 0.693_147_180_559_945_3
+        1.0 + y * (1.0 + y * (0.5 + y * (0.166_666_666_666_666_66 + y * (0.041_666_666_666_666_664 + y * (0.008_333_333_333_333_333 + y * (0.001_388_888_888_888_889 + y * (0.000_198_412_698_412_698_4 + y * 0.000_024_801_587_301_587_3)))))))
+    }
+    if whole == 0 { return sum }
+    if whole > 0 { return sum * (1u64 << whole.to_u64()).to_f64() }
+    let down = (0 - whole).to_u64()
+    if down < 64 { sum / (1u64 << down).to_f64() } else { sum * 0.5 / (1u64 << 63).to_f64() }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn log2(x: f64) -> f64 {
+    if x <= 0.0 { return -64.0 }
+    let m = x
+    let e = 0i64
+    while m >= 2.0 { m = m * 0.5; e = e + 1 }
+    while m < 1.0 { m = m * 2.0; e = e - 1 }
+    let z = (m - 1.0) / (m + 1.0)
+    let power = z
+    let sum = 0.0
+    for k in 0..10u64 {
+        sum = sum + power / (2 * k + 1).to_f64()
+        power = power * (z * z)
+    }
+    e.to_f64() + 2.0 * sum * 1.442_695_040_888_963_4
+}
+
+@budget(max_heap_allocs: 0)
+priv fn decayed(rank: f64, now: i64, half_life: f64) -> f64 { pow2((rank - now.to_f64()) / half_life) }
+
+/// Learns that `glyph` was chosen at `now`, in Unix seconds, after typing `query`.
+pub fn Saved.record(mut s: Saved, glyph: str, query: str, now: i64) {
+    let at = now.to_f64()
+    let seen = for i in 0..s.used.len() {
+        if s.used[i].emoji == glyph {
+            let score = decayed(s.used[i].rank, now, HALF_LIFE_USE) + 1.0
+            s.used[i].rank = at + HALF_LIFE_USE * log2(score)
+            break true
+        }
+    } else { false }
+    if !seen {
+        s.used.push(Used { emoji: glyph.clone(), rank: at, extra: [] })
+        if s.used.len() > USED_MAX * 2 { trim_used(mut s.used) }
+    }
+
+    let typed = std.text.lower(std.text.trim(query))
+    if typed.len() < QUERY_MIN || typed.len() > QUERY_MAX { return }
+    let mine: Option<u64> = .None
+    for i in 0..s.learned.len() {
+        let same = s.learned[i].emoji == glyph
+        if !same && s.learned[i].query.starts_with(typed) { s.learned[i].rank = s.learned[i].rank - 1.5 * HALF_LIFE_QUERY }
+        if same && mine is .None && s.learned[i].query == typed { mine = .Some(i) }
+    }
+    if mine is .Some(i) {
+        let score = std.num.min(decayed(s.learned[i].rank, now, HALF_LIFE_QUERY) + 1.0, QUERY_SCORE_MAX)
+        s.learned[i].rank = at + HALF_LIFE_QUERY * log2(score)
+    } else {
+        s.learned.push(Learned { query: typed, emoji: glyph.clone(), rank: at, extra: [] })
+        if s.learned.len() > LEARNED_MAX * 2 { trim_learned(mut s.learned) }
+    }
+}
+
+// The `limit` highest ranks, highest first, ties in the order they were.
+priv fn best_ranks(ranks: Vec<f64>, limit: u64) -> Vec<u64> {
+    let order: Vec<u64> = [i for i in 0..ranks.len()]
+    order.sort_by { a, b =>
+        if ranks[a] > ranks[b] { std.Ordering.Less }
+        else if ranks[a] < ranks[b] { std.Ordering.Greater }
+        else { std.Ord.cmp(a, b) }
+    }
+    order.truncate(limit)
+    order
+}
+
+priv fn trim_used(mut used: Vec<Used>) {
+    let keep = best_ranks([u.rank for u in used], USED_MAX)
+    let old = std.mem.take(mut used)
+    for i in keep { used.push(Used { emoji: old[i].emoji.clone(), rank: old[i].rank, extra: copy_members(old[i].extra) }) }
+}
+
+priv fn trim_learned(mut learned: Vec<Learned>) {
+    let keep = best_ranks([l.rank for l in learned], LEARNED_MAX)
+    let old = std.mem.take(mut learned)
+    for i in keep {
+        learned.push(Learned { query: old[i].query.clone(), emoji: old[i].emoji.clone(), rank: old[i].rank, extra: copy_members(old[i].extra) })
+    }
+}
+
+priv fn copy_members(members: Vec<Member>) -> Vec<Member> {
+    [Member { key: m.key.clone(), value: m.value.clone() } for m in members]
+}
+
+// `kind` 0 is a use; 1 and 2 are what was learned for the query as typed and without its colons.
+@derive(Copy)
+priv struct Part { item: u64, kind: u64, score: f64 }
+
+@derive(Copy)
+priv struct Boost { item: u64, boost: u64 }
+
+priv fn add_parts(s: Saved, glyph: str, kind: u64, score: f64, mut parts: Vec<Part>) {
+    if index_of(glyph) is .Some(i) { parts.push(Part { item: i, kind, score }) }
+    for i in 0..s.combos.len() {
+        if s.combos[i].emoji == glyph { parts.push(Part { item: BUILTIN + i, kind, score }) }
+    }
+}
+
+priv fn add_learned(s: Saved, query: str, kind: u64, now: i64, mut parts: Vec<Part>) {
+    if query.len() < QUERY_MIN { return }
+    for i in 0..s.learned.len() {
+        let asked = s.learned[i].query
+        let score = if asked == query {
+            decayed(s.learned[i].rank, now, HALF_LIFE_QUERY)
+        } else if query.len() >= 3 && asked.len() > query.len() && asked.starts_with(query) {
+            decayed(s.learned[i].rank, now, HALF_LIFE_QUERY) * pow2(0.0 - (asked.len() - query.len()).to_f64()) * 0.5
+        } else {
+            continue
+        }
+        add_parts(s, s.learned[i].emoji, kind, score, mut parts)
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn use_boost(score: f64) -> u64 {
+    if score <= 0.001 { return 0 }
+    std.num.clamp((180.0 * log2(1.0 + score) + 0.5).to_i64(), 0, 720).to_u64()
+}
+
+@budget(max_heap_allocs: 0)
+priv fn query_boost(score: f64) -> u64 {
+    if score <= 0.01 { return 0 }
+    let base = std.num.clamp((550.0 * log2(1.0 + score) + 0.5).to_i64(), 0, 900).to_u64()
+    if score >= LATCH { base + 1200 } else { base }
+}
+
+// What each emoji with any history adds to its score for this query, by item, worked out once per search.
+priv fn boosts(s: Saved, typed: str, clean: str, now: i64) -> Vec<Boost> {
+    let out: Vec<Boost> = []
+    if s.used.len() == 0 && s.learned.len() == 0 { return out }
+    let parts: Vec<Part> = Vec.with_capacity(s.used.len() + 16)
+    for i in 0..s.used.len() { add_parts(s, s.used[i].emoji, 0, decayed(s.used[i].rank, now, HALF_LIFE_USE), mut parts) }
+    add_learned(s, clean, 1, now, mut parts)
+    if typed != clean { add_learned(s, typed, 2, now, mut parts) }
+    parts.sort_by { a, b => std.Ord.cmp(a.item, b.item) }
+    out.reserve(parts.len())
+    let i = 0u64
+    while i < parts.len() {
+        let item = parts[i].item
+        let uses = 0.0
+        let plain = 0.0
+        let raw = 0.0
+        while i < parts.len() && parts[i].item == item {
+            let p = parts[i]
+            if p.kind == 0 { uses = uses + p.score }
+            else if p.kind == 1 { if p.score > plain { plain = p.score } }
+            else if p.score > raw { raw = p.score }
+            i = i + 1
+        }
+        out.push(Boost { item, boost: use_boost(uses) + std.num.max(query_boost(plain), query_boost(raw)) })
+    }
+    out
+}
+
+// The emoji used lately, the most used first.
+priv fn recents(s: Saved, now: i64) -> Vec<u64> {
+    let parts: Vec<Part> = Vec.with_capacity(s.used.len())
+    for i in 0..s.used.len() { add_parts(s, s.used[i].emoji, 0, decayed(s.used[i].rank, now, HALF_LIFE_USE), mut parts) }
+    parts.sort_by { a, b => std.Ord.cmp(a.item, b.item) }
+    let totals: Vec<Part> = Vec.with_capacity(parts.len())
+    let i = 0u64
+    while i < parts.len() {
+        let item = parts[i].item
+        let score = 0.0
+        while i < parts.len() && parts[i].item == item {
+            score = score + parts[i].score
+            i = i + 1
+        }
+        if score >= RECENT { totals.push(Part { item, kind: 0, score }) }
+    }
+    totals.sort_by { a, b =>
+        if a.score > b.score { std.Ordering.Less }
+        else if a.score < b.score { std.Ordering.Greater }
+        else { std.Ord.cmp(a.item, b.item) }
+    }
+    [p.item for p in totals]
+}

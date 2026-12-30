@@ -1,0 +1,186 @@
+namespace emoji
+
+/// The most emoji one combo holds.
+pub const COMBO_MAX: u64 = 6
+
+// The code point starting at byte `at` and its length; a cut-off sequence reads as its first byte.
+@budget(max_heap_allocs: 0)
+priv fn scalar_at(s: str, at: u64) -> (u32, u64) {
+    let b0 = s.byte(at).to_u32()
+    let want: u64 = if b0 >= 0xF0 { 4 } else if b0 >= 0xE0 { 3 } else if b0 >= 0xC0 { 2 } else { 1 }
+    if want == 1 || at + want > s.len() { return (b0, 1) }
+    let c: u32 = if want == 2 { b0 & 0x1F } else if want == 3 { b0 & 0x0F } else { b0 & 0x07 }
+    for k: u64 in 1..want { c = (c << 6) | (s.byte(at + k).to_u32() & 0x3F) }
+    (c, want)
+}
+
+// Selectors, skin tones, the keycap mark and tags belong to the emoji before them.
+@budget(max_heap_allocs: 0)
+priv fn extends(c: u32) -> bool {
+    c == 0xFE0E || c == 0xFE0F || c == 0x20E3 || is_tone(c) || (c >= 0xE0020 && c <= 0xE007F)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn regional(c: u32) -> bool { c >= 0x1F1E6 && c <= 0x1F1FF }
+
+@budget(max_heap_allocs: 0)
+priv fn keycap_base(c: u32) -> bool { c == 0x23 || c == 0x2A || (c >= 0x30 && c <= 0x39) }
+
+@budget(max_heap_allocs: 0)
+priv fn pictograph(c: u32) -> bool {
+    if c == 0x00A9 || c == 0x00AE || c == 0x203C || c == 0x2049 || c == 0x2122 || c == 0x2139 { return true }
+    if (c >= 0x2194 && c <= 0x2199) || c == 0x21A9 || c == 0x21AA { return true }
+    if c == 0x231A || c == 0x231B || c == 0x2328 || c == 0x23CF || (c >= 0x23E9 && c <= 0x23F3) || (c >= 0x23F8 && c <= 0x23FA) { return true }
+    if c == 0x24C2 || c == 0x25AA || c == 0x25AB || c == 0x25B6 || c == 0x25C0 || (c >= 0x25FB && c <= 0x25FE) { return true }
+    if c >= 0x2600 && c <= 0x27BF { return true }
+    if c == 0x2934 || c == 0x2935 || (c >= 0x2B05 && c <= 0x2B07) || c == 0x2B1B || c == 0x2B1C || c == 0x2B50 || c == 0x2B55 { return true }
+    if c == 0x3030 || c == 0x303D || c == 0x3297 || c == 0x3299 { return true }
+    if c == 0x1F004 || c == 0x1F0CF || c == 0x1F170 || c == 0x1F171 || c == 0x1F17E || c == 0x1F17F || c == 0x1F18E || (c >= 0x1F191 && c <= 0x1F19A) { return true }
+    if c == 0x1F201 || c == 0x1F202 || c == 0x1F21A || c == 0x1F22F || (c >= 0x1F232 && c <= 0x1F23A) || c == 0x1F250 || c == 0x1F251 { return true }
+    c >= 0x1F300 && c <= 0x1FAFF
+}
+
+/// Whether one of `clusters` is an emoji, and not a letter, digit or mark.
+pub fn is_emoji(cluster: str) -> bool {
+    if cluster.len() == 0 { return false }
+    let (first, width) = scalar_at(cluster, 0)
+    if keycap_base(first) {
+        if width >= cluster.len() { return false }
+        let (second, n) = scalar_at(cluster, width)
+        if second == 0x20E3 { return width + n == cluster.len() }
+        if second != 0xFE0F || width + n >= cluster.len() { return false }
+        let (third, m) = scalar_at(cluster, width + n)
+        return third == 0x20E3 && width + n + m == cluster.len()
+    }
+    if regional(first) {
+        if width >= cluster.len() { return false }
+        let (second, n) = scalar_at(cluster, width)
+        return regional(second) && width + n == cluster.len()
+    }
+    if !pictograph(first) { return false }
+    let i = width
+    let joining = false
+    while i < cluster.len() {
+        let (c, n) = scalar_at(cluster, i)
+        if c == 0x200D {
+            if joining { return false }
+            joining = true
+        } else if joining {
+            if !pictograph(c) { return false }
+            joining = false
+        } else if !extends(c) {
+            return false
+        }
+        i = i + n
+    }
+    !joining
+}
+
+/// `s` as a reader sees it: joined sequences and flags stay whole, every other character stands alone.
+pub fn clusters(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let i = 0u64
+    while i < s.len() {
+        let start = i
+        let (first, width) = scalar_at(s, i)
+        i = i + width
+        let flag_open = regional(first)
+        let joined = false
+        while i < s.len() {
+            let (c, n) = scalar_at(s, i)
+            if c == 0x200D {
+                joined = true
+            } else if joined || extends(c) {
+                joined = false
+            } else if flag_open && regional(c) {
+                flag_open = false
+            } else {
+                break
+            }
+            i = i + n
+        }
+        out.push(s[start..i].clone())
+    }
+    out
+}
+
+priv fn blank(cluster: str) -> bool { cluster.len() == 1 && std.text.is_ascii_space(cluster.byte(0)) }
+
+// How many emoji `text` holds, or 0 when it holds anything but emoji and spaces.
+priv fn emoji_count(text: str) -> u64 {
+    let n = 0u64
+    for c in clusters(text) {
+        if blank(c) { continue }
+        if !is_emoji(c) { return 0 }
+        n = n + 1
+    }
+    n
+}
+
+/// The emoji in `text` without its spaces, or "" when it holds anything else or more than `COMBO_MAX`.
+pub fn combo_run(text: str) -> str {
+    let out = ""
+    let n = 0u64
+    for c in clusters(text) {
+        if blank(c) { continue }
+        n = n + 1
+        if !is_emoji(c) || n > COMBO_MAX { return "" }
+        out.push(c)
+    }
+    out
+}
+
+/// A combo being picked from the grid, before it has a name.
+pub struct Draft { active: bool = false, items: Vec<str> = [] }
+
+@derive(Copy, Eq)
+pub enum DraftAdd { Added, Full, Empty }
+
+pub fn Draft.start(mut d: Draft) { d.active = true }
+
+pub fn Draft.clear(mut d: Draft) {
+    d.active = false
+    d.items.clear()
+}
+
+pub fn Draft.can_save(d: Draft) -> bool { d.active && d.items.len() > 0 }
+
+pub fn Draft.remaining(d: Draft) -> u64 { COMBO_MAX - std.num.min(d.items.len(), COMBO_MAX) }
+
+pub fn Draft.can_append(d: Draft, text: str) -> bool {
+    let n = emoji_count(text)
+    n > 0 && n <= d.remaining()
+}
+
+pub fn Draft.append(mut d: Draft, glyphs: str) -> DraftAdd {
+    let clean = combo_run(glyphs)
+    if clean.len() == 0 { return if emoji_count(glyphs) > COMBO_MAX { .Full } else { .Empty } }
+    let parts = clusters(clean)
+    if d.items.len() + parts.len() > COMBO_MAX { return .Full }
+    d.active = true
+    for c in parts { d.items.push(c.clone()) }
+    .Added
+}
+
+/// Takes off the last whole emoji.
+pub fn Draft.pop(mut d: Draft) -> bool {
+    if d.items.len() == 0 { return false }
+    d.items.truncate(d.items.len() - 1)
+    true
+}
+
+pub fn Draft.remove_at(mut d: Draft, i: u64) -> bool {
+    if i >= d.items.len() { return false }
+    let kept: Vec<str> = []
+    for k in 0..d.items.len() {
+        if k != i { kept.push(d.items[k].clone()) }
+    }
+    d.items = kept
+    true
+}
+
+pub fn Draft.glyphs(d: Draft) -> str {
+    let out = ""
+    for c in d.items { out.push(c) }
+    out
+}

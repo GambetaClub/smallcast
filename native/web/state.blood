@@ -74,5 +74,5 @@ priv fn shade(s: look.Shade) -> std.json.Value {
         ("danger", c.tint(c.danger, 0.10)), ("danger-line", c.tint(c.danger, 0.45)), ("danger-ink", c.danger_ink)
         ("row-from", from), ("row-to", to), ("row-line", edge), ("faint", c.faint)
     ]
-    object([(name.clone(), string(look.hex(color))) for (name, color) in named])
+    object([(name.clone(), string(look.hex(c.on_back(color)))) for (name, color) in named])
 }

@@ -27,10 +27,25 @@ priv fn tab_to(mut r: Rig, desk: smallcast.Desk, stop: forms.Stop, what: str) ne
     r.expect(desk, "Tab goes to $what") { p => p.palette.form is .Some(f) && f.stop == stop }
 }
 
+priv fn tab_to_button(mut r: Rig, desk: smallcast.Desk, name: str) needs { App } {
+    for _ in 0..6 {
+        if focused(r.panel) == name { return }
+        tap(TAB)
+        settle(mut r, desk, 50)
+    }
+    note(mut r, focused(r.panel) == name, "Tab reaches \"$name\"")
+}
+
 priv fn is_ringed(p: smallcast.Panel) -> bool {
     let id = p.scene.focused()
     let tree = p.scene.slab.v.decl
     !id.is_none() && tree.style.any { s => tree.styles[s.to_u64()].focus_for == id }
+}
+
+/// Takes the selection of a whole field back and goes to its end.
+priv fn to_end(mut r: Rig, desk: smallcast.Desk) needs { App } {
+    Keys.press(124, 0, 0xF703)
+    settle(mut r, desk, 50)
 }
 
 /// Selects a row of the list by its name and opens it with Command E.
@@ -54,6 +69,8 @@ priv fn snippet_forms(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Hos
     r.expect(desk, "a snippet without a name is refused") { p => p.palette.form is .Some(f) && f.error == "Name is required" && !f.saving }
     typed("Quokka note")
     r.expect(desk, "the form opens with the name in focus") { p => filled_in(p, "Quokka note") }
+    tab_to(mut r, desk, .Keyword, "the keyword")
+    typed("gn")
     tab_to(mut r, desk, .Text, "the text")
     command(A)
     tap(BACKSPACE)
@@ -63,8 +80,6 @@ priv fn snippet_forms(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Hos
     typed(", and more")
     tab_to(mut r, desk, .Sensitive, "the switch")
     tap(SPACE)
-    tab_to(mut r, desk, .Keyword, "the keyword")
-    typed("gn")
     r.expect(desk, "the text is pasted, the switch is on and the keyword typed") { p => p.palette.form is .Some(f) && f.text.text() == "copied for a new snippet, and more" && f.sensitive && f.keyword.value == "gn" }
     command(ENTER)
     r.expect(desk, "Command Return saves it and goes back to the list") { p => is_list(p) }
@@ -84,6 +99,7 @@ priv fn snippet_forms(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Hos
 
     edit(mut r, desk, "Quokka note")
     tap(TAB)
+    tab_to(mut r, desk, .Text, "the text")
     command(A)
     command(C)
     settle(mut r, desk, 300)
@@ -97,7 +113,9 @@ priv fn snippet_forms(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Hos
     close(mut r, desk)
 
     edit(mut r, desk, "Quokka note")
+    to_end(mut r, desk)
     typed("book")
+    tap(TAB)
     tap(TAB)
     tap(TAB)
     tap(SPACE)
@@ -114,6 +132,7 @@ priv fn quicklink_forms(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.H
     settle(mut r, desk, 100)
     pick(mut r, desk, "create quicklink", "Create Quicklink")
     r.expect(desk, "a new quicklink starts with the address on the clipboard") { p => p.palette.form is .Some(f) && f.url.value == "https://example.com/quokka" }
+    tab_to(mut r, desk, .Name, "the name")
     typed("Quokka site")
     tab_to(mut r, desk, .Url, "the address")
     tab_to(mut r, desk, .OpenIn, "the browser")
@@ -149,6 +168,7 @@ priv fn form_troubles(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Hos
     let good = on_disk(home, SNIPPETS)
     edit(mut r, desk, "Blue reply")
     let broken = (try std.sys.write_text(file, "[{\"id")).is_ok()
+    to_end(mut r, desk)
     typed(" again")
     command(ENTER)
     r.expect(desk, "a save into a damaged file fails and says which") { p => broken && p.palette.form is .Some(f) && f.error.contains("snippets.json") && !f.saving && f.name.value == "Blue reply again" }
@@ -159,6 +179,7 @@ priv fn form_troubles(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Hos
     close(mut r, desk)
 
     edit(mut r, desk, "Blue reply again")
+    to_end(mut r, desk)
     typed("!")
     command(ENTER)
     tap(ESCAPE)
@@ -205,7 +226,7 @@ priv fn report_screens(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Ho
     r.expect(desk, "Analytics counts the last run too") { p => analytics_of(p) is .Some(a) && a.tiles[1].value == "${lines_with(on_disk(home, "analytics.jsonl"), "\"execute\"")}" }
     note(mut r, on_disk(home, "analytics.jsonl").contains("\"execute\""), "the log is on disk")
     for _ in 0..4 { tap(PAGE_DOWN) }
-    for _ in 0..3 { tap(TAB) }
+    tab_to_button(mut r, desk, "Clear log")
     tap(SPACE)
     r.expect(desk, "Clear log asks first") { p => analytics_of(p) is .Some(a) && a.question.is_some() }
     tap(ESCAPE)
@@ -213,10 +234,10 @@ priv fn report_screens(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Ho
     note(mut r, !on_disk(home, "analytics.jsonl").is_empty(), "and the log is still there")
     // One step up leaves the button in view and the room for the question below the edge.
     tap(UP)
-    for _ in 0..3 { tap(TAB) }
+    tab_to_button(mut r, desk, "Clear log")
     tap(SPACE)
     r.expect(desk, "it asks again") { p => analytics_of(p) is .Some(a) && a.question.is_some() }
-    for _ in 0..3 { tap(TAB) }
+    tab_to_button(mut r, desk, "Delete")
     tap(SPACE)
     r.expect(desk, "Delete empties the log") { p => p.palette.reports.page() is .Some(page) && page.body is .Notice { .. } && on_disk(home, "analytics.jsonl").is_empty() }
     back(mut r, desk)

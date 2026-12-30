@@ -1,0 +1,50 @@
+namespace items
+
+pub fn Prefs.pins(p: Prefs) -> Vec<str> { p.pinned.clone() }
+
+pub fn Prefs.pin(mut p: Prefs, id: str) -> bool {
+    if id.is_empty() || p.pinned.contains(id) { return false }
+    p.pinned.push(id.clone())
+    p.tidy()
+    true
+}
+
+pub fn Prefs.unpin(mut p: Prefs, id: str) -> bool {
+    let before = p.pinned.len()
+    p.pinned.retain { x => x != id }
+    if p.pinned.len() == before { return false }
+    p.tidy()
+    true
+}
+
+pub fn Prefs.place_pin(mut p: Prefs, id: str, after: str) -> bool {
+    if id.is_empty() || id == after || (!after.is_empty() && !p.pinned.contains(after)) { return false }
+    let next: Vec<str> = []
+    if after.is_empty() { next.push(id.clone()) }
+    for x in p.pinned {
+        if x != id { next.push(x.clone()) }
+        if x == after { next.push(id.clone()) }
+    }
+    if next == p.pinned { return false }
+    p.pinned = next
+    p.tidy()
+    true
+}
+
+/// `shown` is the pinned rows on screen, in order. One step up or down among them.
+pub fn Prefs.move_pin(mut p: Prefs, id: str, up: bool, shown: Vec<str>) -> bool {
+    let .Some(from) = shown.find_index { x => x == id } else { return false }
+    if (up && from == 0) || (!up && from + 1 >= shown.len()) { return false }
+    p.move_pin_to(id, if up { from - 1 } else { from + 1 }, shown)
+}
+
+pub fn Prefs.move_pin_to(mut p: Prefs, id: str, slot: u64, shown: Vec<str>) -> bool {
+    let from = shown.find_index { x => x == id }
+    let last = if from.is_some() { shown.len() - 1 } else { shown.len() }
+    let to = std.num.min(slot, last)
+    if from == .Some(to) { return false }
+    if to == 0 { return p.place_pin(id, "") }
+    let before = to - 1
+    let skip = if from is .Some(f) && before >= f { before + 1 } else { before }
+    p.place_pin(id, shown[skip])
+}

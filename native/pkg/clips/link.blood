@@ -1,0 +1,234 @@
+namespace clips
+
+priv struct Page {
+    domain: str
+    site: str
+    title: str
+    subtitle: str
+    author: str = ""
+    handle: str = ""
+    item: str = ""
+    badge: str = ""
+    words: str = "link url web"
+}
+
+fn find_byte(s: str, b: u8, to: u64) -> u64 { std.text.find_byte_in(s, 0, to, b) }
+
+@derive(Copy)
+priv struct Span { from: u64, to: u64 }
+
+priv fn authority(u: str) -> Span {
+    let from: u64 = if starts_ci(u, "https://") { 8 } else if starts_ci(u, "http://") { 7 } else { return Span { from: 0, to: 0 } }
+    for i in from..u.len() {
+        let b = u.byte(i)
+        if b == '/' || b == '?' || b == '#' { return Span { from, to: i } }
+    }
+    Span { from, to: u.len() }
+}
+
+fn host_of(url: str) -> str {
+    let u = url.trim()
+    let a = authority(u)
+    if a.to <= a.from { return "" }
+    let auth = u[a.from..a.to].clone()
+    if auth.contains("@") { return "" }
+    std.text.lower(auth[0..find_byte(auth, ':', auth.len())])
+}
+
+priv fn domain_of(url: str) -> str {
+    let h = host_of(url)
+    if h.starts_with("www.") && h.len() > 4 { h[4..h.len()].clone() } else { h }
+}
+
+priv fn all_digits(s: str) -> bool {
+    if s.is_empty() { return false }
+    for i in 0..s.len() {
+        if !std.text.is_ascii_digit(s.byte(i)) { return false }
+    }
+    true
+}
+
+priv fn hex_prefix(s: str, n: u64) -> bool {
+    if s.len() < n { return false }
+    for i in 0..n {
+        if !std.text.is_ascii_hexdigit(s.byte(i)) { return false }
+    }
+    true
+}
+
+priv fn slug_words(slug: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(slug.len())
+    let spaced = true
+    for i in 0..slug.len() {
+        let b = slug.byte(i)
+        if b == '-' || b == '_' || b == '+' {
+            if !spaced {
+                out.push_byte(' ')
+                spaced = true
+            }
+        } else {
+            out.push_byte(b)
+            spaced = b == ' '
+        }
+    }
+    text_of(out).trim()
+}
+
+fn text_of(b: std.bytes.Bytes) -> str { std.bytes.to_str(b.view_of()) ?? "" }
+
+priv fn parameter(query: str, name: str) -> str {
+    for pair in query.split("&") {
+        let eq = find_byte(pair, '=', pair.len())
+        if eq < pair.len() && pair[0..eq] == name { return pair[eq + 1..pair.len()].clone() }
+    }
+    ""
+}
+
+priv fn repository(full: str, words: str) -> Page {
+    Page { domain: "github.com", site: "GitHub", title: full.clone(), subtitle: "github.com · Repository", handle: full.clone(), words: words.clone() }
+}
+
+priv fn page_of(url: str) -> Page {
+    let u = url.trim()
+    let dom = domain_of(u)
+    let end = authority(u).to
+    let rest = if end > 0 && end < u.len() { u[end..u.len()].clone() } else { "/" }
+    let hash = find_byte(rest, '#', rest.len())
+    let mark = find_byte(rest, '?', hash)
+    let query = if mark < hash { rest[mark + 1..hash].clone() } else { "" }
+    let segs: Vec<str> = []
+    for s in rest[0..mark].clone().split("/") {
+        if !s.is_empty() { segs.push(s.clone()) }
+    }
+
+    if dom == "x.com" || dom == "twitter.com" || dom == "mobile.twitter.com" {
+        if segs.len() >= 3 && segs[1] == "status" && all_digits(segs[2]) {
+            let handle = if segs[0] == "i" { "@x" } else { "@${segs[0]}" }
+            return Page {
+                domain: "x.com", site: "X", title: "$handle · Post", subtitle: "x.com · $handle",
+                author: handle.clone(), handle: handle.clone(), item: segs[2].clone(), words: "tweet post x twitter",
+            }
+        }
+        if segs.len() >= 1 {
+            let handle = "@${segs[0]}"
+            return Page { domain: "x.com", site: "X", title: handle.clone(), subtitle: "x.com", handle: handle.clone() }
+        }
+    }
+
+    if dom == "github.com" && segs.len() >= 2 {
+        let full = "${segs[0]}/${segs[1]}"
+        if segs.len() >= 4 && segs[2] == "pull" && all_digits(segs[3]) {
+            let num = "#${segs[3]}"
+            return Page { title: "$full $num", subtitle: "$full · PR $num", item: num.clone(), ..repository(full, "pr pull request github") }
+        }
+        if segs.len() >= 4 && segs[2] == "issues" && all_digits(segs[3]) {
+            let num = "#${segs[3]}"
+            return Page { title: "$full $num", subtitle: "$full · Issue $num", item: num.clone(), ..repository(full, "issue bug github") }
+        }
+        if segs.len() >= 4 && segs[2] == "commit" && hex_prefix(segs[3], 7) {
+            let sha = segs[3][0..7].clone()
+            return Page { title: "$full @ $sha", subtitle: "$full · Commit $sha", item: sha.clone(), ..repository(full, "commit sha github") }
+        }
+        if segs.len() >= 4 && (segs[2] == "blob" || segs[2] == "tree") {
+            return Page { title: "${segs[segs.len() - 1]} · $full", subtitle: "github.com/$full", ..repository(full, "repo repository github") }
+        }
+        return repository(full, "repo repository github")
+    }
+
+    if dom == "youtube.com" || dom == "m.youtube.com" || dom == "youtu.be" {
+        let video = if dom == "youtu.be" && segs.len() >= 1 {
+            segs[0].clone()
+        } else if segs.len() >= 2 && segs[0] == "shorts" {
+            segs[1].clone()
+        } else {
+            parameter(query, "v")
+        }
+        if !video.is_empty() {
+            return Page { domain: "youtube.com", site: "YouTube", title: "YouTube Video ($video)", subtitle: "youtube.com", words: "video youtube watch" }
+        }
+    }
+
+    if dom == "news.ycombinator.com" {
+        let id = parameter(query, "id")
+        if !id.is_empty() {
+            return Page { domain: dom, site: "Hacker News", title: "Hacker News #$id", subtitle: "news.ycombinator.com", badge: "HN" }
+        }
+    }
+
+    if dom == "npmjs.com" && segs.len() >= 2 && segs[0] == "package" {
+        let name = if segs.len() >= 3 && segs[1].starts_with("@") { "${segs[1]}/${segs[2]}" } else { segs[1].clone() }
+        return Page { domain: dom, site: "npm", title: name, subtitle: "npmjs.com · package", badge: "npm" }
+    }
+    if dom == "crates.io" && segs.len() >= 2 && segs[0] == "crates" {
+        return Page { domain: dom, site: "crates.io", title: segs[1].clone(), subtitle: "crates.io · crate", badge: "crate" }
+    }
+
+    if dom == "reddit.com" && segs.len() >= 5 && segs[0] == "r" {
+        let sub = "r/${segs[1]}"
+        let title = slug_words(segs[4])
+        return Page { domain: dom, site: "Reddit", subtitle: "reddit.com · $sub", title: if title.is_empty() { sub } else { title } }
+    }
+    if dom == "linear.app" && segs.len() >= 4 && segs[1] == "issue" {
+        return Page { domain: dom, site: "Linear", title: "${segs[2]} · ${slug_words(segs[3])}", subtitle: "linear.app · Issue" }
+    }
+    if segs.len() > 0 {
+        let tail = slug_words(segs[segs.len() - 1])
+        if !tail.is_empty() { return Page { domain: dom.clone(), site: dom.clone(), title: tail, subtitle: dom } }
+    }
+    Page { domain: dom.clone(), site: dom.clone(), title: if dom.is_empty() { u } else { dom.clone() }, subtitle: dom }
+}
+
+// The words Switchblade reads out of an address alone, so that "repo" or "tweet" finds a link.
+fn link_search_text(url: str) -> str {
+    let p = page_of(url)
+    std.text.lower("$url\n${p.domain} ${p.site} ${p.title} ${p.subtitle}  ${p.author} ${p.handle} ${p.item} ${p.badge} ${p.words}")
+}
+
+priv fn needs_angles(url: str) -> bool {
+    let depth: u64 = 0
+    for i in 0..url.len() {
+        let b = url.byte(i)
+        if b <= ' ' || b == 127 || b == '<' || b == '>' || b == '\\' { return true }
+        if b == '(' {
+            depth += 1
+            if depth > 3 { return true }
+        } else if b == ')' {
+            if depth == 0 { return true }
+            depth -= 1
+        }
+    }
+    depth != 0
+}
+
+pub fn markdown_link(text: str) -> str {
+    let url = strip_tracking(text) ?? text.trim()
+    let p = page_of(text)
+    let title = if !p.title.is_empty() { p.title.clone() } else if !p.domain.is_empty() { p.domain.clone() } else { url.clone() }
+    let out = std.bytes.Bytes.with_capacity(title.len() + url.len() + 8)
+    out.push_byte('[')
+    for i in 0..title.len() {
+        let b = title.byte(i)
+        if b == '[' || b == ']' { out.push_byte('\\') }
+        out.push_byte(b)
+    }
+    out.push_str("](")
+    if needs_angles(url) {
+        out.push_byte('<')
+        for i in 0..url.len() {
+            let b = url.byte(i)
+            if b == '\n' {
+                out.push_str("%0A")
+            } else if b == '\r' {
+                out.push_str("%0D")
+            } else {
+                if b == '<' || b == '>' || b == '\\' { out.push_byte('\\') }
+                out.push_byte(b)
+            }
+        }
+        out.push_byte('>')
+    } else {
+        out.push_str(url)
+    }
+    out.push_byte(')')
+    text_of(out)
+}

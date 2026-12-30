@@ -1,0 +1,390 @@
+namespace storage
+
+priv const BREW_SECONDS: u32 = 120
+priv const QUIT_SECONDS: u32 = 30
+priv const SIZE_MS: u64 = 3000
+priv const SIZE_TICKET: u64 = 4611686018427387904
+priv const OWN_BUNDLE: str = "com.smallcast.blood"
+
+/// The folders of `~/Library` that hold an app's own things, and what each is called on screen.
+priv const LIBRARY: [(str, str); 12] = [
+    ("Application Support", "App Support"), ("Caches", "Caches"), ("Preferences", "Preferences"),
+    ("Preferences/ByHost", "Preferences"), ("Saved Application State", "Saved State"), ("Containers", "Containers"),
+    ("HTTPStorages", "HTTP Storage"), ("WebKit", "WebKit"), ("Logs", "Logs"), ("Cookies", "Cookies"),
+    ("Application Scripts", "App Scripts"), ("LaunchAgents", "Launch Agents"),
+]
+
+priv struct Found1 { path: str, kind: str, bytes: u64, shown: Stat, agent: str }
+
+priv struct Running { pid: i32, path: str }
+
+priv struct Plan {
+    ticket: u64,
+    app: str,
+    bundle: str,
+    info: str,
+    info_shown: Stat,
+    cask: Option<Cask>,
+    running: Vec<Running>,
+    rows: Vec<Found1>,
+}
+
+/// Lives in the uninstall lane. It alone holds the paths, and each plan is used once.
+pub struct Finder {
+    pub home: str
+    pub user: str
+    pub prefixes: Vec<str>
+    priv plan: Option<Plan> = .None,
+}
+
+pub fn Finder.new(home: str, user: str) -> Finder {
+    let prefixes: Vec<str> = []
+    for p in BREW_PREFIXES { prefixes.push(p.clone()) }
+    Finder { home: home.clone(), user: user.clone(), prefixes }
+}
+
+priv fn plist(path: str) -> Option<(std.json.Value, str)> needs { Disk } {
+    if Disk.canonical(path) == 0 { return .None }
+    let buf = scratch(65536)
+    let n = Disk.plist(path, mut buf)
+    if n == 0 { return .None }
+    let read = text_of(buf, n)
+    let .Ok(v) = try std.json.Value.parse(read) else { return .None }
+    .Some((v, read))
+}
+
+priv fn plist_read(path: str) -> Option<str> needs { Disk } {
+    let (_, read) = plist(path) ?? return .None
+    .Some(read)
+}
+
+priv fn member(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    let .Ok(x) = try v.get(key) else { return .None }
+    .Some(x)
+}
+
+priv fn plist_text(path: str, key: str) -> Option<str> needs { Disk } {
+    let (v, _) = plist(path) ?? return .None
+    let x = member(v, key) ?? return .None
+    if x is .Str { value } { .Some(value.clone()) } else { .None }
+}
+
+priv fn kind_of(path: str) -> Option<u64> needs { Disk } {
+    if stat(path) is .Some(s) { .Some(s.kind) } else { .None }
+}
+
+priv fn is_real(path: str, kind: u64) -> bool needs { Disk } {
+    Disk.canonical(path) != 0 && kind_of(path) == .Some(kind)
+}
+
+/// `Contents/Info.plist`, or that of an iOS app wrapped inside; nothing that leads out of the bundle.
+priv fn info_plist(app: str) -> Option<(str, bool)> needs { Disk } {
+    if !is_real(app, KIND_FOLDER) { return .None }
+    let contents = "$app/Contents"
+    if stat(contents) is .Some(c) {
+        if c.kind != KIND_FOLDER { return .None }
+        let info = "$contents/Info.plist"
+        return if is_real(info, KIND_FILE) { .Some((info, false)) } else { .None }
+    }
+    let wrapper = "$app/Wrapper"
+    let link = "$app/WrappedBundle"
+    if !is_real(wrapper, KIND_FOLDER) || kind_of(link) != .Some(KIND_LINK) { return .None }
+    let buf = scratch(4096)
+    let n = Disk.link(link, mut buf)
+    if n == 0 { return .None }
+    let parts = text_of(buf, n).split("/")
+    if parts.len() != 2 || parts[0] != "Wrapper" || parts[1].starts_with(".") || !std.text.lower(parts[1]).ends_with(".app") { return .None }
+    let inner = "$wrapper/${parts[1]}"
+    let info = "$inner/Info.plist"
+    if !is_real(inner, KIND_FOLDER) || !is_real(info, KIND_FILE) { return .None }
+    .Some((info, true))
+}
+
+priv fn bundle_id(info: str) -> Option<str> needs { Disk } {
+    let id = plist_text(info, "CFBundleIdentifier") ?? return .None
+    if Disk.matches("Caches", id, id) == 0 || std.text.lower(id) == OWN_BUNDLE { return .None }
+    .Some(id)
+}
+
+/// Space on disk, hard links once. A very large tree is measured for a few seconds and shown as that much.
+priv fn size_of(path: str, home: str, ticket: u64) -> u64 needs { Disk, std.sys.Clock } {
+    let s = stat(path) ?? return 0
+    if s.kind != KIND_FOLDER { return s.bytes }
+    if Disk.start(path, home, ticket, READERS) == 0 { return s.bytes }
+    let buf = scratch(524288)
+    let total: u64 = 0
+    let until = std.sys.Clock.now() + SIZE_MS * 1_000_000
+    loop {
+        let n = Disk.wait(ticket, 50, mut buf)
+        if n < 0 { break }
+        if n > 0 {
+            let head = text_of(buf, n.to_u64()).split("\t")
+            if head.len() > 2 { total = std.num.parse_u64(head[2]) ?? total }
+        }
+        if std.sys.Clock.now() > until { break }
+    }
+    Disk.free(ticket)
+    total + s.bytes
+}
+
+priv fn registered(id: str) -> Vec<str> needs { Disk } {
+    let buf = scratch(65536)
+    let n = Disk.registered(id, mut buf)
+    let out: Vec<str> = []
+    for line in text_of(buf, n).split("\n") {
+        if !line.is_empty() { out.push(line.clone()) }
+    }
+    out
+}
+
+priv fn shared(app: str, id: str) -> bool needs { Disk } {
+    for other in registered(id) {
+        if other != app && stat(other).is_some() { return true }
+    }
+    false
+}
+
+priv fn running(id: str) -> Vec<Running> needs { Disk } {
+    let buf = scratch(65536)
+    let n = Disk.running(id, mut buf)
+    let out: Vec<Running> = []
+    for line in text_of(buf, n).split("\n") {
+        let f = line.split("\t")
+        if f.len() == 2 { out.push(Running { pid: (std.num.parse_u64(f[0]) ?? 0).to_i32(), path: f[1].clone() }) }
+    }
+    out
+}
+
+/// A sign-in agent counts only if its label is its file's name and it runs a program inside this app.
+priv fn agent(plan: Plan, path: str) -> Option<(str, str)> needs { Disk } {
+    let app = plan.app.clone()
+    let id = plan.bundle.clone()
+    let parts = path.split("/")
+    let name = parts[parts.len() - 1].clone()
+    let (v, read) = plist(path) ?? return .None
+    let label_value = member(v, "Label") ?? return .None
+    let .Str { value: label } = label_value else { return .None }
+    if Disk.matches("Caches", label, label) == 0 || name != "$label.plist" || !(label == id || label.starts_with("$id.")) { return .None }
+    let first = ""
+    let count: u64 = 0
+    let listed = member(v, "ProgramArguments")
+    if listed is .Some(list) {
+        let .List { items } = list else { return .None }
+        count = items.len()
+        if count > 0 {
+            let value = list.at(0) ?? return .None
+            let .Str { value: head } = value else { return .None }
+            first = head.clone()
+        }
+    }
+    let program = first.clone()
+    if member(v, "Program") is .Some(p) {
+        let .Str { value } = p else { return .None }
+        program = value.clone()
+    }
+    if (count > 0 && first != program) || !program.starts_with("$app/Contents/") || !is_real(program, KIND_FILE) { return .None }
+    let s = stat(program) ?? return .None
+    if s.mode & 73 == 0 { return .None }
+    let at_load = if member(v, "RunAtLoad") is .Some(.Bool { value }) { value } else { false }
+    .Some((if at_load { "Login item" } else { "Background item" }, read))
+}
+
+priv fn Finder.add(f: Finder, mut plan: Plan, kind: str, path: str, move agent: str) needs { Disk, std.sys.Clock } {
+    if plan.rows.len() >= ITEM_LIMIT || Disk.guard(UNINSTALL_POLICY, path, f.home, plan.bundle) != ALLOWED { return }
+    let shown = stat(path) ?? return
+    let bytes = size_of(path, f.home, SIZE_TICKET + plan.ticket * 1000 + plan.rows.len())
+    plan.rows.push(Found1 { path: path.clone(), kind: kind.clone(), bytes, shown, agent })
+}
+
+priv fn Finder.search(f: Finder, mut plan: Plan, wrapped: bool) needs { Disk, std.sys.Fs, std.sys.Clock } {
+    for (folder, kind) in LIBRARY {
+        let dir = "${f.home}/Library/$folder"
+        if Disk.canonical(dir) == 0 { continue }
+        let .Ok(entries) = try std.sys.Fs.list(dir) else { continue }
+        let names: Vec<str> = []
+        for e in entries { names.push(e.name.clone()) }
+        names.sort()
+        let direct = false
+        for name in names {
+            let path = "$dir/$name"
+            if folder == "LaunchAgents" {
+                if !name.starts_with(plan.bundle) || !name.ends_with(".plist") { continue }
+                if agent(plan, path) is .Some(a) { f.add(mut plan, a.0, path, a.1.clone()) }
+            } else if Disk.matches(folder, name, plan.bundle) != 0 {
+                f.add(mut plan, kind, path, "")
+                direct = true
+            }
+        }
+        if folder == "Containers" && wrapped && !direct {
+            for name in names {
+                if name.len() != 36 { continue }
+                let path = "$dir/$name"
+                if plist_text("$path/.com.apple.containermanagerd.metadata.plist", "MCMMetadataIdentifier") == .Some(plan.bundle.clone()) {
+                    f.add(mut plan, kind, path, "")
+                    break
+                }
+            }
+        }
+    }
+}
+
+priv fn display(path: str, home: str) -> str {
+    if path.starts_with("$home/") { "~${path[home.len()..path.len()]}" } else { path.clone() }
+}
+
+priv fn refused(why: str) -> Found { .Refused { why: why.clone() } }
+
+/// Looks for what `app` would leave behind. Reads only.
+pub fn Finder.find(mut f: Finder, app: str, ticket: u64) -> Found needs { Disk, std.sys.Fs, std.sys.Clock } {
+    f.plan = .None
+    let cannot = "Couldn’t verify this app or its installer."
+    if !offers_uninstall(app) || Disk.guard(UNINSTALL_POLICY, app, f.home, "") != ALLOWED { return refused(cannot) }
+    let (info, wrapped) = info_plist(app) ?? return refused(cannot)
+    let bundle = bundle_id(info) ?? return refused(cannot)
+    let cask: Option<Cask> = match find_cask(app, f.home, f.prefixes.view_of()) {
+        .None => .None
+        .One { cask } => .Some(cask)
+        .Unclear => return refused("Ambiguous Homebrew install. Check the cask in Terminal.")
+    }
+    let info_shown = stat(info) ?? return refused(cannot)
+    let plan = Plan { ticket, app: app.clone(), bundle: bundle.clone(), info, info_shown, cask, running: running(bundle), rows: [] }
+    f.add(mut plan, "Application", app, "")
+    if plan.rows.len() == 0 { return refused(cannot) }
+    // Library data is never offered while another copy with the same identifier is installed.
+    let copies = shared(app, bundle)
+    if !copies { f.search(mut plan, wrapped) }
+    let items: Vec<Item> = []
+    for r in plan.rows { items.push(Item { kind: r.kind.clone(), path: display(r.path, f.home), bytes: r.bytes, agent: !r.agent.is_empty() }) }
+    let listing = Listing {
+        bundle, running: plan.running.len() > 0,
+        cask: if plan.cask is .Some(c) { c.name.clone() } else { "" },
+        zap: if plan.cask is .Some(c) { c.zap } else { false },
+        shared: copies, items,
+    }
+    f.plan = .Some(plan)
+    .Listed { listing }
+}
+
+priv fn permission_message(app: str) -> str needs { Disk } {
+    if stat("$app/Contents/_MASReceipt/receipt").is_some() || stat("$app/Wrapper/iTunesMetadata.plist").is_some() {
+        return "App Store apps can’t be removed here. Remove this app in Finder."
+    }
+    if stat(app) is .Some(s) && s.uid == 0 { return "This app is owned by an administrator. Remove it in Finder." }
+    "Permission denied for this app. Remove it in Finder."
+}
+
+priv fn Finder.unchanged(f: Finder, plan: Plan, row: u64) -> bool needs { Disk } {
+    let r = plan.rows[row]
+    if Disk.guard(UNINSTALL_POLICY, r.path, f.home, plan.bundle) != ALLOWED || !(stat(r.path) == .Some(r.shown.clone())) { return false }
+    if r.agent.is_empty() { return true }
+    agent(plan, r.path) == .Some((r.kind.clone(), r.agent.clone()))
+}
+
+priv fn Finder.preflight(f: Finder, plan: Plan, choice: Choice) -> str needs { Disk, std.sys.Fs } {
+    let changed = "The app or installer changed. Scan again."
+    let (info, _) = info_plist(plan.app) ?? return changed
+    let cask: Option<Cask> = match find_cask(plan.app, f.home, f.prefixes.view_of()) {
+        .None => .None
+        .One { cask: c } => .Some(c)
+        .Unclear => return changed
+    }
+    if info != plan.info || !(bundle_id(info) == .Some(plan.bundle.clone())) || !(stat(info) == .Some(plan.info_shown.clone()))
+        || !f.unchanged(plan, 0) || !(cask == plan.cask) { return changed }
+    let app_too = choice.rows.contains(0)
+    if app_too && plan.cask.is_none() && Disk.writable(plan.app) == 0 { return permission_message(plan.app) }
+    let others = choice.rows.any { i => i > 0 }
+    if (others || choice.strategy is .Zap) && shared(plan.app, plan.bundle) { return "Another copy shares this data. Scan again." }
+    for i in choice.rows {
+        if i > 0 && !f.unchanged(plan, i) { return "An item changed. Scan again." }
+    }
+    ""
+}
+
+/// Asks the app to quit, as its menu would. Never forces it and never asks twice.
+priv fn quit(plan: Plan) -> str needs { Disk } {
+    let now = running(plan.bundle)
+    if now.len() == 0 { return "" }
+    if plan.running.len() != 1 || now.len() != 1 || now[0].pid != plan.running[0].pid || now[0].path != plan.app {
+        return "The running app changed or another copy is open. Scan again."
+    }
+    match Disk.quit(now[0].pid, QUIT_SECONDS) {
+        0 => ""
+        1 => "Couldn’t request Quit. Save your work, quit the app and scan again."
+        _ => "Quit was cancelled or timed out. Save your work and scan again."
+    }
+}
+
+/// The plan must have the ticked rows, and only those the screen could have offered.
+priv fn valid(plan: Plan, choice: Choice) -> bool {
+    if choice.rows.len() == 0 { return false }
+    for i: u64 in 0..choice.rows.len() {
+        if choice.rows[i] >= plan.rows.len() || (i > 0 && choice.rows[i] <= choice.rows[i - 1]) { return false }
+    }
+    let brew = choice.rows[0] == 0 && plan.cask.is_some()
+    match choice.strategy {
+        .Zap => brew && choice.rows.len() == 1 && (if plan.cask is .Some(c) { c.zap } else { false })
+        .Brew => brew
+        .Trash => !brew
+    }
+}
+
+priv fn failed(count: u64, why: str) -> Removal {
+    Removal { trashed: 0, failed: count, bytes: 0, app_removed: false, brewed: false, error: why.clone() }
+}
+
+/// Stops at the first thing that goes wrong. A failed Homebrew run is never made up for by moving to Trash.
+pub fn Finder.remove(mut f: Finder, choice: Choice, ticket: u64) -> Removal needs { Disk, std.sys.Fs } {
+    let .Some(plan) = std.mem.take(mut f.plan) else { return failed(1, "The app or installer changed. Scan again.") }
+    if plan.ticket != ticket || !valid(plan, choice) { return failed(1, "The app or installer changed. Scan again.") }
+    let error = f.preflight(plan, choice)
+    if error.is_empty() {
+        error = quit(plan)
+        // Quitting can save preferences, replace files or change the install.
+        if error.is_empty() && plan.running.len() > 0 { error = f.preflight(plan, choice) }
+        if error.is_empty() && running(plan.bundle).len() > 0 { error = "App still running. Scan again." }
+    }
+    let trashed: u64 = 0
+    let bytes: u64 = 0
+    let brewed = false
+    let removed = false
+    if error.is_empty() && choice.rows[0] == 0 && plan.cask.is_some() {
+        if plan.cask is .Some(c) {
+            let status = if !is_cask_ref(c.name) { -3i64 }
+                else { Disk.brew(c.brew, c.name, if choice.strategy is .Zap { 1 } else { 0 }, f.home, f.user, BREW_SECONDS) }
+            if status == -3 { error = "Couldn’t verify the Homebrew cask." }
+            else if status == -2 { error = "Homebrew timed out. Check the cask before retrying." }
+            else if status == -1 { error = "Couldn’t start Homebrew." }
+            else if status != 0 { error = "Homebrew failed ($status). Check the cask before retrying." }
+        }
+        removed = stat(plan.app).is_none()
+        brewed = error.is_empty() && removed
+        if error.is_empty() && !removed { error = "Homebrew finished but the app is still installed." }
+    }
+    for i in choice.rows {
+        if !error.is_empty() { break }
+        if i == 0 && plan.cask.is_some() { continue }
+        let r = plan.rows[i]
+        // The app may just have gone, so an agent is compared by its contents alone.
+        if !(stat(r.path) == .Some(r.shown.clone())) || (!r.agent.is_empty() && !(plist_read(r.path) == .Some(r.agent.clone()))) {
+            error = "An item changed or disappeared. Check Trash."
+            break
+        }
+        if running(plan.bundle).len() > 0 {
+            error = "App reopened. Remaining items were left in place."
+            break
+        }
+        let shown: [u64; 4] = [r.shown.dev, r.shown.ino, r.shown.born, r.shown.kind]
+        let why = Disk.trash(UNINSTALL_POLICY, r.path, f.home, plan.bundle, shown)
+        if why != ALLOWED {
+            error = if why == DENIED && i == 0 { permission_message(r.path) }
+                else if why == CHANGED { "An item changed or disappeared. Check Trash." }
+                else { "Couldn’t move an item to Trash." }
+            break
+        }
+        trashed += 1
+        bytes += r.bytes
+        if i == 0 { removed = true }
+    }
+    let done = trashed + if brewed { 1u64 } else { 0 }
+    Removal { trashed, failed: choice.rows.len() - done, bytes, app_removed: removed, brewed, error }
+}

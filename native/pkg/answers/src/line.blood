@@ -1,0 +1,60 @@
+namespace answers
+
+priv const LINE: u64 = 128
+
+// Text on the stack, copied once into a `str`; what does not fit goes on in `spilled`.
+struct Line { bytes: [u8; 128], len: u64, spilled: str }
+
+@inline
+fn Line.new() -> Line { Line { bytes: [0; 128], len: 0, spilled: "" } }
+
+fn Line.of(s: [u8]) -> Line {
+    let l = Line.new()
+    l.push(s)
+    l
+}
+
+fn Line.view_of(l: Line) -> [u8] { l.bytes[0..l.len] }
+
+@inline
+fn Line.push(mut l: Line, s: [u8]) {
+    let at = l.len
+    if at + s.len() > LINE {
+        l.spill(s)
+        return
+    }
+    for i in 0..s.len() { l.bytes[at + i] = s[i] }
+    l.len = at + s.len()
+}
+
+@inline(never)
+priv fn Line.spill(mut l: Line, s: [u8]) {
+    l.spilled.push(text_of(l.bytes[0..l.len]))
+    l.spilled.push(text_of(s))
+    l.len = 0
+}
+
+priv fn text_of(s: [u8]) -> str { std.text.from_utf8_slice(s) ?? "" }
+
+fn Line.text(l: Line) -> str {
+    let end = text_of(l.bytes[0..l.len])
+    if l.spilled.is_empty() { end } else { "${l.spilled}$end" }
+}
+
+@inline
+fn Line.push_byte(mut l: Line, b: u8) { l.push([b]) }
+
+@inline
+fn Line.push_u64(mut l: Line, n: u64) { if n < 10 { l.push_byte('0' + n.to_u8()) } else { l.push_long(n) } }
+
+priv fn Line.push_long(mut l: Line, n: u64) {
+    let digits: [u8; 20] = [0; 20]
+    let at: u64 = 20
+    let rest = n
+    while rest > 0 {
+        at -= 1
+        digits[at] = '0' + (rest % 10).to_u8()
+        rest = rest / 10
+    }
+    l.push(digits[at..20])
+}

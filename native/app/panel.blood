@@ -34,7 +34,10 @@ pub struct Panel {
     log: Vec<store.Event> = []
     config: Option<store.Config> = .None
     preferring: bool = false
-    theme: look.Theme = look.Theme.Simple
+    monitoring: monitor.Screen = .None
+    /// What the system monitor asked for later, with the time of the clock that never goes back.
+    later: Vec<(u64, monitor.Request)> = []
+    theme: look.Theme = look.Theme.System
     pub next_backup_ms: u64
     /// An update is installed once nobody has touched the Mac for this long.
     pub away_s: u64 = AWAY_S
@@ -82,12 +85,7 @@ priv fn Panel.follow_look(mut p: Panel, desk: Desk) needs { Front } {
     p.palette.shade = p.theme.shade(NativeSys.is_light() != 0)
     let light = p.palette.shade == .Light
     let _ = p.window.set_theme(if light { .Light } else { .Dark })
-    let _ = p.window.set_glass(ui.GlassKnobs {
-        frost_opacity: 1.0
-        corner_radius: look.RADIUS
-        appearance: if light { .Light } else { .Dark }
-        ..ui.GlassKnobs.off()
-    })
+    let _ = p.window.set_glass(look.glass(p.palette.shade))
     p.want_icons(desk)
     p.palette.follow(.Lists)
     p.scene.invalidate()
@@ -130,8 +128,11 @@ priv fn Panel.show(mut p: Panel, desk: Desk, move input: launcher.Input) needs {
     p.send(.Focus)
     if p.shown { return }
     if p.window.display_at_pointer() is .Some(display) {
-        let area = std.simd.f32x4.to_array(display.frame)
-        let _ = p.window.set_panel_origin(area[0] + (area[2] - look.WIDTH) / 2.0, area[1] + (area[3] - look.HEIGHT) / 2.0)
+        let area = std.simd.f32x4.to_array(display.visible)
+        let free = std.num.max(area[3] - look.HEIGHT, 0.0)
+        // Above the middle, as Switchblade stands. The origin is the lower left corner.
+        let under_top = std.num.min(free * 0.40, area[3] * 0.22)
+        let _ = p.window.set_panel_origin(area[0] + std.num.max(area[2] - look.WIDTH, 0.0) / 2.0, area[1] + area[3] - under_top - look.HEIGHT)
     }
     // Drawing for a hidden window waits for the screen. The plain list is there from the last hide, so it shows without.
     if !plain { p.render() }
@@ -168,6 +169,7 @@ priv fn Panel.step(mut p: Panel, desk: Desk, move input: launcher.Input) needs {
     let wanted = p.palette.wanted_report()
     if wanted != p.palette.reports.screen { p.report(desk, .Open(wanted)) }
     p.follow_preferences()
+    p.follow_monitor()
     if view != (p.palette.launcher.view is .Palette) {
         // The scene remembers how far a screen was scrolled, also after it has closed.
         p.scene.eph.scroll.clear()
@@ -193,6 +195,7 @@ priv fn Panel.settle(mut p: Panel, desk: Desk) needs { Front } {
                 .Form { request } => p.serve_form(desk, request)
                 .Report { msg } => p.report(desk, msg)
                 .Prefer { request } => p.serve_preferences(desk, request)
+                .Monitor { request } => p.serve_monitor(desk, request)
                 .Scroll { dy } => p.scroll(dy)
                 .Drag { path } => drag_file(p.window.host_handle(), path)
             }
@@ -259,6 +262,73 @@ priv fn Panel.follow_preferences(mut p: Panel) {
     if open == p.preferring || p.palette.preferences.is_none() { return }
     p.preferring = open
     if open && p.config is .Some(config) { p.palette.prefer(.Open(config.clone())) } else { p.palette.prefer(.Close) }
+}
+
+/// Opens and closes the system monitor with its view and with the panel. Closing it ends its timers, and a late answer finds it on another visit.
+priv fn Panel.follow_monitor(mut p: Panel) {
+    let wanted = p.palette.wanted_monitor()
+    if wanted == p.monitoring { return }
+    p.monitoring = wanted
+    p.later.clear()
+    p.palette.tell_monitor(.Open(wanted))
+}
+
+priv fn Panel.serve_monitor(mut p: Panel, desk: Desk, move request: monitor.Request) needs { Front } {
+    match request {
+        .ReadSystem { after_ms, .. } | .ReadProcesses { after_ms, .. } | .Expire { after_ms, .. } | .EndScroll { after_ms, .. } if after_ms > 0 => p.wait_with(after_ms, request)
+        .ReadSystem { visit, .. } => { let _ = desk.readings.try_send(visit) }
+        .ReadProcesses { visit, .. } => { let _ = desk.processes.try_send(.List(visit)) }
+        .Kill { pid, started, force } => { let _ = desk.processes.try_send(.Kill { pid, started, force }) }
+        .Copy { text } => p.board.copy_text(text, false)
+        .OpenUrl { url } => {
+            p.hide()
+            let _ = desk.errands.try_send(.OpenPage(url.clone()))
+        }
+        .Expire { serial, .. } => p.palette.tell_monitor(.Expired(serial))
+        .EndScroll { serial, .. } => p.palette.tell_monitor(.ScrollDone(serial))
+        .FocusSearch => p.send(.Focus)
+        .Close => p.step(desk, .Back)
+    }
+}
+
+/// Keeps `request` for later, in place of an older one of its kind.
+priv fn Panel.wait_with(mut p: Panel, after_ms: u64, move request: monitor.Request) needs { std.sys.Clock } {
+    if p.monitoring == .None { return }
+    let kind = kind_of(request)
+    p.later.retain(|one: (u64, monitor.Request)| -> bool { kind_of(one.1) != kind })
+    p.later.push((std.sys.Clock.now() + after_ms * 1_000_000, move request))
+}
+
+priv fn kind_of(request: monitor.Request) -> u8 {
+    match request { .ReadSystem { .. } => 0, .ReadProcesses { .. } => 1, .Expire { .. } => 2, .EndScroll { .. } => 3, _ => 4 }
+}
+
+/// How long until the first of what waits, at most `wait` milliseconds.
+priv fn Panel.until_later(p: Panel, wait: u64) -> u64 needs { std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    let out = wait
+    for one in p.later { out = std.num.min(out, (one.0.saturating_sub(now) + 999_999) / 1_000_000) }
+    out
+}
+
+priv fn Panel.do_later(mut p: Panel, desk: Desk) needs { Front } {
+    let now = std.sys.Clock.now()
+    if !p.later.any({ one => one.0 <= now }) { return }
+    for (at, request) in move std.mem.take(mut p.later) {
+        if at > now {
+            p.later.push((at, move request))
+            continue
+        }
+        p.palette.wishes.push(.Monitor(match request {
+            .ReadSystem { visit, .. } => .ReadSystem { visit, after_ms: 0 }
+            .ReadProcesses { visit, .. } => .ReadProcesses { visit, after_ms: 0 }
+            .Expire { serial, .. } => .Expire { serial, after_ms: 0 }
+            .EndScroll { serial, .. } => .EndScroll { serial, after_ms: 0 }
+            other => other
+        }))
+    }
+    p.scene.invalidate()
+    p.settle(desk)
 }
 
 priv fn Panel.take_config(mut p: Panel, desk: Desk, move config: store.Config) needs { Front } {
@@ -343,6 +413,9 @@ priv fn Panel.take_answers(mut p: Panel, desk: Desk) needs { Front } {
                 p.palette.prefer(move input)
                 p.step(desk, .Tick)
             }
+            .Sampled { visit, reading } => if p.palette.monitor.sampled(visit, move reading) is .Some(next) { p.palette.wishes.push(.Monitor(move next)) }
+            .Listed { visit, listing } => for next in move p.palette.monitor.listed(visit, move listing) { p.palette.wishes.push(.Monitor(move next)) }
+            .Killed { pid, force, ok } => if p.monitoring != .None { p.palette.tell_monitor(.Killed { pid, force, ok }) }
             .Picture { want, picture } => p.palette.keep_picture(mut p.window, want, picture)
             .Body { path, text } => p.palette.body = .Some((path, text))
             .Icons { icons } => {
@@ -426,6 +499,7 @@ pub fn Panel.turn(mut p: Panel, desk: Desk, wait_ms: u64) -> bool needs { Front 
     let wait = if resting { std.num.min(wait_ms, REST_MS) } else { wait_ms }
     if p.backs_up() { wait = std.num.min(wait, p.next_backup_ms.saturating_sub(now_ms())) }
     if p.palette.launcher.next_tick() is .Some(at) { wait = std.num.min(wait, at.saturating_sub(now_ms())) }
+    wait = p.until_later(wait)
     let count = p.window.poll_window(wait, mut std.buf.slice_mut<ui.engine.HostEvent>(mut p.events, 0, 32), mut p.scene, ui.OutlineText {})
     for i in 0..count {
         if !p.handle(desk, p.events.get(i)) {
@@ -437,6 +511,7 @@ pub fn Panel.turn(mut p: Panel, desk: Desk, wait_ms: u64) -> bool needs { Front 
         // A key goes to what is drawn, so an event must see what the one before it changed.
         if i + 1 < count { p.render() }
     }
+    p.do_later(desk)
     p.look_at_backup(desk)
     if !p.shown { NativeSys.install_update(p.away_s) }
     if p.palette.launcher.next_tick() is .Some(at) && at <= now_ms() {

@@ -1,0 +1,196 @@
+namespace timers
+
+/// The text is not the saved form at all. Leave the file as it is and do not save over it.
+pub struct Unreadable { pub why: str }
+
+/// What was in the file, and the alarms and reminders that came due while the app was closed.
+pub struct Loaded { pub timers: Timers, pub missed: Vec<Due> }
+
+priv const VERSION: u64 = 1
+priv const ID_MAX: u64 = 9_007_199_254_740_991
+priv const KINDS: [str; 4] = ["countdown", "alarm", "reminder", "stopwatch"]
+priv const STATES: [str; 3] = ["running", "paused", "done"]
+priv const ITEM_KEYS: [str; 10] = ["id", "kind", "state", "label", "total_ms", "started_ms", "ends_ms", "left_ms", "by_clock", "laps_ms"]
+priv const FILE_KEYS: [str; 4] = ["version", "saved_ms", "next_id", "timers"]
+
+priv fn text_of(v: std.json.Value, key: str) -> Option<str> {
+    let .Some(found) = v.get_view(key) else { return .None }
+    found.as_str()
+}
+
+priv fn whole_of(v: std.json.Value, key: str, max: i64) -> Option<i64> {
+    let .Some(found) = v.get_view(key) else { return .None }
+    let n = found.as_i64() ?? return .None
+    if n < 0 || n > max { .None } else { .Some(n) }
+}
+
+priv fn members_beyond(v: std.json.Value, known: [str]) -> Vec<Member> {
+    let out: Vec<Member> = []
+    let .Object { keys, values } = v else { return out }
+    for i in 0..keys.len() {
+        let found = false
+        for key in known {
+            if keys[i] == key { found = true }
+        }
+        if !found { out.push(Member { key: keys[i].clone(), value: values[i].clone() }) }
+    }
+    out
+}
+
+priv fn position(all: [str], word: str) -> Option<u64> {
+    for i in 0..all.len() {
+        if all[i] == word { return .Some(i) }
+    }
+    .None
+}
+
+priv fn kind_at(i: u64) -> Kind {
+    if i == 1 { .Alarm } else if i == 2 { .Reminder } else if i == 3 { .Stopwatch } else { .Countdown }
+}
+
+priv fn state_at(i: u64) -> State {
+    if i == 0 { .Running } else if i == 1 { .Paused } else { .Done }
+}
+
+priv fn kind_index(k: Kind) -> u64 {
+    match k { .Countdown => 0, .Alarm => 1, .Reminder => 2, .Stopwatch => 3 }
+}
+
+priv fn state_index(s: State) -> u64 {
+    match s { .Running => 0, .Paused => 1, .Done => 2 }
+}
+
+// A kind it does not know reads as a countdown, and a state it does not know as done, so it never rings.
+priv fn item(v: std.json.Value) -> Timer {
+    let kind_word = text_of(v, "kind") ?? ""
+    let state_word = text_of(v, "state") ?? ""
+    let kind_found = position(KINDS, kind_word)
+    let state_found = position(STATES, state_word)
+    let kind = kind_at(kind_found ?? 0)
+    let state = state_at(state_found ?? 2)
+    let label = std.text.trim(text_of(v, "label") ?? "")
+    let laps: Vec<i64> = []
+    if kind == .Stopwatch && v.get_view("laps_ms") is .Some(list) && list is .List { items } {
+        for i in 0..items.len() {
+            if laps.len() >= LAPS_MAX { break () }
+            let at = items[i].as_i64() ?? -1
+            if at >= 0 && at <= TIME_MAX_MS { laps.push(at) }
+        }
+    }
+    let ends = whole_of(v, "ends_ms", TIME_MAX_MS)
+    let id = whole_of(v, "id", ID_MAX.to_i64()) ?? 0
+    Timer {
+        id: id.to_u64(),
+        kind,
+        state: if state == .Running && kind != .Stopwatch && ends is .None { .Done } else { state },
+        label: if label.len() > 0 { label } else { kind.name() },
+        total_ms: whole_of(v, "total_ms", TIME_MAX_MS) ?? 0,
+        started_ms: whole_of(v, "started_ms", TIME_MAX_MS) ?? 0,
+        ends_ms: ends ?? 0,
+        left_ms: whole_of(v, "left_ms", TIME_MAX_MS) ?? 0,
+        by_clock: if v.get_view("by_clock") is .Some(b) { b.as_bool() ?? false } else { false },
+        laps_ms: laps,
+        extra: members_beyond(v, ITEM_KEYS),
+        odd_kind: if kind_found is .None && kind_word.len() > 0 { .Some(kind_word) } else { .None },
+        odd_state: if state_found is .None && state_word.len() > 0 { .Some(state_word) } else { .None },
+    }
+}
+
+priv fn number_ids(mut t: Timers) {
+    let top: u64 = 0
+    for it in t.items { top = std.num.max(top, it.id) }
+    let taken: std.Set<u64> = std.Set.new()
+    for i in 0..t.items.len() {
+        if t.items[i].id == 0 || !taken.insert(t.items[i].id) {
+            top += 1
+            t.items[i].id = top
+            let _ = taken.insert(top)
+        }
+    }
+    t.next_id = std.num.max(t.next_id, top + 1)
+}
+
+// What was running while the app was closed: put right for a clock set back, then finished if its moment passed.
+priv fn settle(mut t: Timers, saved: i64, now: Now) -> Vec<Due> {
+    if saved > now.wall_ms { shift(mut t, now.wall_ms - saved) }
+    let missed: Vec<Due> = []
+    for i in 0..t.items.len() {
+        if t.items[i].kind == .Stopwatch {
+            if t.items[i].state == .Done { t.items[i].state = .Paused }
+            t.items[i].started_ms = std.num.min(t.items[i].started_ms, now.wall_ms)
+            continue
+        }
+        if t.items[i].state != .Running { continue }
+        let total = t.items[i].total_ms
+        if t.items[i].kind == .Countdown && total > 0 && t.items[i].ends_ms - now.wall_ms > total + 1000 {
+            t.items[i].ends_ms = whole_second_up(now.wall_ms + total)
+        }
+        if t.items[i].ends_ms > now.wall_ms { continue }
+        t.items[i].state = .Done
+        t.items[i].left_ms = 0
+        if t.items[i].kind.is_scheduled() {
+            missed.push(Due { id: t.items[i].id, kind: t.items[i].kind, label: t.items[i].label.clone(), ends_ms: t.items[i].ends_ms, late_ms: now.wall_ms - t.items[i].ends_ms })
+        }
+    }
+    missed
+}
+
+/// Empty text is no timers. A wrong value reads as its default and a field it does not know is kept.
+pub fn load(text: str, now: Now) -> Loaded fails { Unreadable } {
+    let t = Timers {}
+    t.seen = .Some(now)
+    if std.text.trim(text).len() == 0 { return Loaded { timers: t, missed: [] } }
+    let root = std.json.Value.parse(text) catch { std.json.Bad { .. } => { fail Unreadable { why: "not JSON" } } }
+    if !(root is .Object { .. }) { fail Unreadable { why: "not a JSON object" } }
+    t.extra = members_beyond(root, FILE_KEYS)
+    let version = whole_of(root, "version", ID_MAX.to_i64()) ?? 1
+    t.version = std.num.max(version.to_u64(), VERSION)
+    let next = whole_of(root, "next_id", ID_MAX.to_i64()) ?? 1
+    t.next_id = std.num.max(next.to_u64(), 1)
+    if root.get_view("timers") is .Some(list) && list is .List { items } {
+        for i in 0..items.len() {
+            if items[i] is .Object { .. } { t.items.push(item(items[i])) } else { t.strays.push(items[i].clone()) }
+        }
+    }
+    number_ids(mut t)
+    let missed = settle(mut t, whole_of(root, "saved_ms", TIME_MAX_MS) ?? 0, now)
+    Loaded { timers: t, missed }
+}
+
+priv fn word(value: u64, all: [str], odd: Option<str>, default: u64) -> std.json.Value {
+    if value == default && odd is .Some(kept) { return .Str { value: kept.clone() } }
+    .Str { value: all[value].clone() }
+}
+
+priv fn item_value(it: Timer) -> std.json.Value {
+    let o = std.json.object()
+    o.push("id", std.json.Value.from_u64(it.id))
+    o.push("kind", word(kind_index(it.kind), KINDS, it.odd_kind, 0))
+    o.push("state", word(state_index(it.state), STATES, it.odd_state, 2))
+    o.push("label", .Str { value: it.label.clone() })
+    o.push("total_ms", std.json.Value.from_i64(it.total_ms))
+    o.push("started_ms", std.json.Value.from_i64(it.started_ms))
+    o.push("ends_ms", std.json.Value.from_i64(it.ends_ms))
+    o.push("left_ms", std.json.Value.from_i64(it.left_ms))
+    o.push("by_clock", .Bool { value: it.by_clock })
+    if it.kind == .Stopwatch {
+        let laps: Vec<std.json.Value> = [std.json.Value.from_i64(at) for at in it.laps_ms]
+        o.push("laps_ms", .List { items: laps.items })
+    }
+    for m in it.extra { o.push(m.key, m.value) }
+    o.finish()
+}
+
+/// The whole file. `now` is kept in it so that a clock set back while the app is closed can be seen.
+pub fn save(mut t: Timers, now: Now) -> str {
+    t.sync(now)
+    let o = std.json.object()
+    o.push("version", std.json.Value.from_u64(t.version))
+    o.push("saved_ms", std.json.Value.from_i64(now.wall_ms))
+    o.push("next_id", std.json.Value.from_u64(t.next_id))
+    let items: Vec<std.json.Value> = [item_value(it) for it in t.items]
+    for stray in t.strays { items.push(stray.clone()) }
+    o.push("timers", .List { items: items.items })
+    for m in t.extra { o.push(m.key, m.value) }
+    o.finish().encode()
+}

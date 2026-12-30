@@ -1,0 +1,73 @@
+namespace answers
+
+@derive(Eq, Copy)
+pub enum Kind { Color, Contrast, Timestamp, Date, WorldClock, TimeZone, Sum, Conversion }
+
+pub struct Answer { pub kind: Kind, pub label: str, pub display: str, pub copy: str, pub detail: str }
+
+@derive(Eq, Copy)
+pub enum Numbers { CommaDot, DotComma, SpaceComma, ApostropheDot }
+
+@derive(Eq, Copy)
+pub enum DateOrder { MonthDay, DayMonth, YearMonth }
+
+@derive(Eq, Copy)
+pub struct Style { pub numbers: Numbers = .CommaDot, pub dates: DateOrder = .MonthDay, pub hour24: bool = false }
+
+pub fn answer(text: str, now_s: i64, zone: Zone, style: Style) -> Option<Answer> {
+    let bytes: [u8] = text
+    let start = skip_blanks(bytes, 0)
+    if start == bytes.len() { return .None }
+    let s = bytes[start..blanks_before(bytes, bytes.len())]
+    let first = s[0]
+    if !(is_letter(first) || is_digit(first) || first == '-' || first == '+' || first == '.' || first == '(' || first == '#' || first == '$' || first == '%' || first == 0xcf) { return .None }
+    let starts = if is_letter(first) { find_word(s[0..skip_letters(s, 0)]).starts } else { 0 }
+    if is_letter(first) && (starts == 0 || (starts == STARTS_CITY && !names_time(s))) { return .None }
+    let ask = Ask { now_s, starts, style }
+    if s.len() > FOLDED_MAX { return if first == '#' || (is_letter(first) && starts & STARTS_SUM == 0) { .None } else { answer_long(s, style.numbers) } }
+    if folded_letters(s) is .Some(letters) { return ask.answer(s, s, s, letters, zone) }
+    let f = Folded.of(s)
+    ask.answer(s, f.low[0..f.len], f.cased[0..f.len], f.letters, zone)
+}
+
+@derive(Copy)
+priv struct Ask { now_s: i64, starts: u8, style: Style }
+
+priv fn Ask.answer(ask: Ask, raw: [u8], q: [u8], cased: [u8], letters: u32, zone: Zone) -> Option<Answer> {
+    match raw[0] {
+        '#' => return answer_color(q),
+        '$' | '%' | 0xcf => return answer_sum(raw, q, letters, ask.style.numbers),
+        _ => (),
+    }
+    if ask.starts == 0 { return ask.amount(raw, q, cased, letters, zone) }
+    if ask.starts & STARTS_COLOR != 0 { if answer_color(q) is .Some(a) { return .Some(a) } }
+    if ask.starts & (STARTS_DATE | STARTS_CITY) != 0 { if answer_date(q, ask.now_s, zone, ask.style) is .Some(a) { return .Some(a) } }
+    if ask.starts & STARTS_SUM != 0 { answer_sum(raw, q, letters, ask.style.numbers) } else { .None }
+}
+
+priv fn names_time(s: [u8]) -> bool {
+    let end = if s[s.len() - 1] == '?' { blanks_before(s, s.len() - 1) } else { s.len() }
+    end > 5 && letters_before(s, end) == end - 4 && s[end - 4] | 32 == 't' && s[end - 1] | 32 == 'e'
+}
+
+priv fn Ask.amount(ask: Ask, raw: [u8], q: [u8], cased: [u8], letters: u32, zone: Zone) -> Option<Answer> {
+    if is_digit(q[0]) { if answer_dated(q, ask.now_s, zone, ask.style) is .Some(a) { return .Some(a) } }
+    // A number alone is not an answer.
+    if letters == 0 { return .None }
+    let bare = letters == MARKED
+    let first = if bare { Option<(Amount, u64)>.None } else { read_signed(q, 0) }
+    if !(first is .Some((_, end)) && names_unit_only(q, end)) {
+        if answer_sum(raw, q, letters, ask.style.numbers) is .Some(a) { return .Some(a) }
+    }
+    if !bare { return answer_conversion(q, cased, first) }
+    if find(q, 0, "'") is .None { .None } else { answer_conversion(q, cased, read_signed(q, 0)) }
+}
+
+// After such a word the text can only be a conversion: no sum reads it.
+priv fn names_unit_only(q: [u8], amount_end: u64) -> bool {
+    let at = skip_blanks(q, amount_end)
+    let end = skip_letters(q, at)
+    if end == at || same(q[at..end], "in") || (end == at + 1 && (q[at] == 'k' || q[at] == 'm' || q[at] == 'b' || q[at] == 't')) { return false }
+    let word = find_word(q[at..end])
+    word.unit != NONE && word.sum is .None
+}

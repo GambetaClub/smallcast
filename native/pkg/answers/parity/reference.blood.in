@@ -1,0 +1,68 @@
+namespace switchblade
+
+priv const US: str = "\u{1f}"
+
+priv struct RefQuery { text: str, now_s: i64, offset_s: i64, target_s: Option<i64>, fmt: LocaleFormat }
+
+priv fn ref_format(clock: str, dates: str, numbers: str) -> LocaleFormat {
+    LocaleFormat {
+        hour24: clock == "24"
+        date_order: if dates == "dmy" { DateOrder.Dmy } else if dates == "ymd" { DateOrder.Ymd } else { DateOrder.Mdy }
+        numbers: if numbers == "." { NumberStyle.DotComma } else if numbers == " " { NumberStyle.SpaceComma } else if numbers == "'" { NumberStyle.ApostropheDot } else { NumberStyle.CommaDot }
+    }
+}
+
+priv fn ref_answers(q: RefQuery, rates: RateTable) -> bool {
+    if eval_color(q.text) is .Some { return true }
+    if eval_datetime_in(q.text, q.now_s, q.offset_s, q.target_s, q.fmt) is .Some { return true }
+    if eval_calc(q.text) is .Some(a) {
+        calc_display_in(a.formatted, q.fmt).len().black_box()
+        return true
+    }
+    eval_convert_in(q.text, rates, DEFAULT_CURRENCY, q.fmt) is .Some
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    try {
+        let args = std.os.args()
+        let out = std.bytes.Bytes.new()
+        let rates = RateTable.demo()
+        let queries: Vec<RefQuery> = []
+        for line in std.text.split(std.sys.Fs.read_text(args[0])?, "\n") {
+            if line.len() == 0 { continue }
+            let c = std.text.split(line, "\t")
+            let target: Option<i64> = if c[2] == "-" { .None } else { .Some(std.num.parse_i64(c[2])?) }
+            queries.push(RefQuery { text: tsv_unescape(c[6]), now_s: std.num.parse_i64(c[0])?, offset_s: std.num.parse_i64(c[1])?, target_s: target, fmt: ref_format(c[3], c[4], c[5]) })
+        }
+        if args.len() > 2 {
+            let rounds = std.num.parse_u64(args[2])?
+            if args[1] == "each" {
+                for q in queries {
+                    let allocations = std.perf.heap_allocs()
+                    let start = std.perf.now_ns()
+                    for _ in 0..rounds { ref_answers(q, rates).black_box() }
+                    let ns = std.perf.now_ns() - start
+                    out.push_str("${ns.to_f64() / rounds.to_f64()}\t${(std.perf.heap_allocs() - allocations) / rounds}\n")
+                }
+                std.sys.Stdio.write_out(out)?
+            } else {
+                for _ in 0..rounds { for q in queries { ref_answers(q, rates).black_box() } }
+            }
+            return 0
+        }
+        for q in queries {
+            if eval_color(q.text) is .Some(a) { out.push_str("O$US${a.title}$US${a.copy_text}$US${a.subtitle}$US") }
+            out.push_str("\t")
+            if eval_datetime_in(q.text, q.now_s, q.offset_s, q.target_s, q.fmt) is .Some(a) { out.push_str("D$US${a.title}$US${a.copy_text}$US${a.subtitle}$US${a.category}") }
+            out.push_str("\t")
+            if eval_calc(q.text) is .Some(a) { out.push_str("A$US${calc_display_in(a.formatted, q.fmt)}$US${a.formatted}$US${a.expr}$US") }
+            out.push_str("\t")
+            if eval_convert_in(q.text, rates, DEFAULT_CURRENCY, q.fmt) is .Some(a) { out.push_str("V$US${a.title}$US${a.copy_text}$US${a.subtitle}$US${a.category}$US${a.note}") }
+            out.push_str("\t")
+            if dt_target_epoch_s(q.text, q.now_s, q.offset_s) is .Some(t) { out.push_str("$t") }
+            out.push_str("\n")
+        }
+        std.sys.Stdio.write_out(out)?
+        0
+    } catch { _ => 1 }
+}

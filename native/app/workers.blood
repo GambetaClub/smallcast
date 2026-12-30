@@ -22,6 +22,8 @@ priv fn serve_all(desk: Desk, folder: Option<str>) needs { Work, std.tasks.Tasks
         serve_newest(desk, desk.lists)
         run_errands(desk)
         load_looks(desk)
+        read_system(desk)
+        serve_processes(desk)
         if folder is .Some(data) { run_backups(desk, data) }
     }
 }
@@ -65,6 +67,31 @@ priv fn run_errands(desk: Desk) needs { Work } {
             .Ask { request } => desk.reply(.Step(answer(desk, request)))
             .Icons { ink, zoom } => desk.reply(.Icons(draw_icons(ink, zoom)))
             .Prefer { request } => if prefer(desk, request) is .Some(done) { desk.reply(.Preferences(done)) }
+            .OpenPage { url } => if open_page(url) is .Some(why) { desk.reply(.Step(.Notice(why))) }
+        }
+    }
+}
+
+priv fn open_page(url: str) -> Option<str> needs { Work } {
+    try { live.perform(live.open_quicklink(url, [], .Default)?)? } catch {
+        live.Failed { why } => return .Some(why)
+        live.BadTarget { target } => return .Some("cannot open $target")
+    }
+    .None
+}
+
+priv fn read_system(desk: Desk) needs { Work } {
+    while (try desk.readings.recv()) is .Ok(first) {
+        let visit = newest(desk.readings, move first)
+        desk.reply(.Sampled { visit, reading: Machine.system() })
+    }
+}
+
+priv fn serve_processes(desk: Desk) needs { Work } {
+    while (try desk.processes.recv()) is .Ok(job) {
+        match job {
+            .List { visit } => desk.reply(.Listed { visit, listing: Machine.processes() })
+            .Kill { pid, started, force } => desk.reply(.Killed { pid, force, ok: Machine.quit(pid, started, force) })
         }
     }
 }

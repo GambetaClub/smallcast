@@ -87,7 +87,7 @@ priv fn settle(mut r: Rig, desk: smallcast.Desk, ms: u64) needs { smallcast.Fron
 }
 
 pub fn main() -> u8 {
-    let failed = provide { std.sys.Host, std.tasks.PoolTasks, std.sys.ProcSys, ui.WindowHost, smallcast.NativeSys, rank.Libm, Keys, Mac, smallcast.Typist.Counter } {
+    let failed = provide { std.sys.Host, std.tasks.PoolTasks, std.sys.ProcSys, ui.WindowHost, smallcast.NativeSys, rank.Libm, Keys, Mac, smallcast.Typist.Counter, smallcast.Machine.MadeUp } {
         let args = std.os.args()
         let start_of: Option<str> = if args.len() == 2 && args[0] == "start" { .Some(args[1].clone()) } else { .None }
         if start_of is .Some(what) && what == "hidden" { Mac.start_hidden() }
@@ -121,6 +121,7 @@ pub fn main() -> u8 {
                 quicklink_forms(mut rig, desk)
                 form_troubles(mut rig, desk)
                 report_screens(mut rig, desk)
+                monitor_screens(mut rig, desk)
                 preferences_screen(mut rig, desk)
                 asking(mut rig, desk)
                 trouble(mut rig, desk)

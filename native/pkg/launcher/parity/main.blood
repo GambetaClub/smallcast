@@ -38,6 +38,11 @@ priv fn answer(op: std.json.Value, mut session: Session) -> std.json.Value needs
         let recents = rank.Recents { items: [rank.Recent { key: text(r, "key")?, at_ms: whole(r, "at_ms")? } for r in each(op, "recents")?] }
         session.out.clear()
         session.launcher = launcher.Launcher.new(text(op, "session")?, move recents, whole(op, "now")?, mut session.out)
+        let without = [id.as_str() ?? "" for id in each(op, "without")?]
+        session.launcher.lists.commands.retain(|c| !without.contains(c.id))
+        let rest = session.launcher.lists.unfiltered(session.launcher.settings)
+        session.launcher.index(.All, move rest)
+        session.launcher.rank()
     } else {
         session.out.clear()
         session.launcher.step(input(op.get("input")?)?, whole(op, "now")?, mut session.out)
@@ -112,6 +117,8 @@ priv fn view(v: launcher.View) -> std.json.Value {
         .Preferences => strings(["preferences"]),
         .Help => strings(["help"]),
         .Analytics => strings(["analytics"]),
+        .Monitor => strings(["monitor"]),
+        .Processes => strings(["processes"]),
     }
 }
 

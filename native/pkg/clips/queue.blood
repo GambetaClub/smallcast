@@ -1,0 +1,143 @@
+namespace clips
+
+pub struct Queue {
+    priv ids: Vec<str> = []
+    /// Grows with every change, so that a paste still under way can tell that the queue moved.
+    priv changes: u64 = 0
+}
+
+pub fn Queue.ids(q: Queue) -> Vec<str> { q.ids.clone() }
+
+pub fn Queue.len(q: Queue) -> u64 { q.ids.len() }
+
+pub fn Queue.changes(q: Queue) -> u64 { q.changes }
+
+pub fn Queue.add(mut q: Queue, id: str) -> u64 {
+    if !q.ids.contains(id) {
+        q.ids.push(id.clone())
+        q.changes += 1
+    }
+    q.ids.len()
+}
+
+/// 1 for the next one, 0 when not queued.
+pub fn Queue.position(q: Queue, id: str) -> u64 {
+    for i in 0..q.ids.len() {
+        if q.ids[i] == id { return i + 1 }
+    }
+    0
+}
+
+pub fn Queue.next(q: Queue) -> Option<str> {
+    if q.ids.is_empty() { .None } else { .Some(q.ids[0].clone()) }
+}
+
+pub fn Queue.take(mut q: Queue, at_index: u64) -> Option<str> {
+    let id = q.ids.try_remove(at_index) ?? return .None
+    q.changes += 1
+    .Some(id)
+}
+
+pub fn Queue.take_next(mut q: Queue) -> Option<str> { q.take(0) }
+
+pub fn Queue.remove(mut q: Queue, id: str) {
+    let before = q.ids.len()
+    q.ids.retain { x => x != id }
+    if q.ids.len() != before { q.changes += 1 }
+}
+
+pub fn Queue.clear(mut q: Queue) {
+    if !q.ids.is_empty() {
+        q.ids.clear()
+        q.changes += 1
+    }
+}
+
+pub fn Queue.rotate(mut q: Queue, steps: u64) {
+    let n = q.ids.len()
+    let k = if n > 1 { steps % n } else { 0 }
+    if k > 0 { q.changes += 1 }
+    for _ in 0..k {
+        if q.ids.try_remove(0) is .Some(first) { q.ids.push(move first) }
+    }
+}
+
+fn Queue.keep_only(mut q: Queue, known: Vec<str>) {
+    let before = q.ids.len()
+    if before == 0 { return }
+    q.ids.retain { x => known.contains(x) }
+    if q.ids.len() != before { q.changes += 1 }
+}
+
+pub fn History.queue_rows(mut h: History, indices: Vec<u64>, max: u64) -> u64 {
+    let queued: u64 = 0
+    for i in indices {
+        if queued >= max { break }
+        if i < h.entries.len() {
+            let _ = h.queue.add(h.entries[i].id)
+            queued += 1
+        }
+    }
+    h.queue.len()
+}
+
+pub fn History.queue_newest(mut h: History, max: u64) -> u64 {
+    for i in 0..std.num.min(h.entries.len(), max) { let _ = h.queue.add(h.entries[i].id) }
+    h.queue.len()
+}
+
+@derive(Eq, Copy)
+pub enum Join { Lines, MarkdownList }
+
+pub enum Together {
+    Empty
+    // An image or a missing entry stops the whole paste, so that nothing is left out silently.
+    Blocked { images: u64, missing: u64 }
+    Ready { text: str, count: u64, chars: u64, lines: u64 }
+}
+
+priv fn push_item(mut out: std.bytes.Bytes, text: str) {
+    let end = text.len()
+    while end > 0 && (text.byte(end - 1) == '\n' || text.byte(end - 1) == '\r') { end -= 1 }
+    out.push_str("- ")
+    let i: u64 = 0
+    while i < end {
+        let b = text.byte(i)
+        if b == '\r' && i + 1 < end && text.byte(i + 1) == '\n' {
+            i += 1
+            continue
+        }
+        if b == '\n' || b == '\r' {
+            out.push_byte('\n')
+            if i + 1 < end && text.byte(i + 1) != '\n' && text.byte(i + 1) != '\r' { out.push_str("  ") }
+        } else {
+            out.push_byte(b)
+        }
+        i += 1
+    }
+}
+
+pub fn History.together(h: History, join: Join) -> Together {
+    if h.queue.ids.is_empty() { return .Empty }
+    let at_rows: Vec<u64> = Vec.with_capacity(h.queue.ids.len())
+    let images: u64 = 0
+    let missing: u64 = 0
+    for id in h.queue.ids {
+        match h.index_of(id) {
+            .None => missing += 1,
+            .Some(i) => if h.entries[i].kind == .Image { images += 1 } else { at_rows.push(i) },
+        }
+    }
+    if images > 0 || missing > 0 { return .Blocked { images, missing } }
+    let out = std.bytes.Bytes.new()
+    for n in 0..at_rows.len() {
+        if n > 0 { out.push_byte('\n') }
+        match join {
+            .Lines => out.push_str(h.entries[at_rows[n]].text),
+            .MarkdownList => push_item(mut out, h.entries[at_rows[n]].text),
+        }
+    }
+    let text = text_of(out)
+    let size = counts(text)
+    .Ready { text, count: at_rows.len(), chars: size.chars, lines: size.lines }
+}

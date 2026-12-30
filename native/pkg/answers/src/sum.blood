@@ -1,0 +1,695 @@
+namespace answers
+
+@derive(Eq, Copy)
+priv enum Token {
+    End, Bad, Plus, Minus, Times, Over, Remainder, Power, Factorial, Squared, Cubed, Of, Off, On, Open, Close, Comma,
+    Percent { attached: bool },
+    Number { value: f64 },
+    Constant { value: f64 },
+    Call { func: Func },
+    Scale { up: u8, down: u8 },
+}
+
+@derive(Copy)
+struct Amount { value: f64 = 0.0, percent: bool = false, exact: Decimal = Decimal {} }
+
+@derive(Copy)
+struct Sum { token: Token = .End, at: u64 = 0, depth: u64 = 0, tokens: u64 = 0, signs: u64 = 0, numbers: u64 = 0, listing: bool = false, multiplied: bool = false, exact: bool = false, literal: Decimal = Decimal {} }
+
+priv const DEEPEST: u64 = 128
+priv const LARGEST_EXACT: f64 = 9007199254740991.0
+priv const LN_2: f64 = 0.69314718055994530942
+priv const LN_10: f64 = 2.30258509299404568402
+
+priv const HUNDRED: Decimal = Decimal { mantissa: 100, exact: true }
+
+fn Amount.minus(a: Amount) -> Amount { Amount { value: -a.value, exact: a.exact.minus(), ..a } }
+fn Amount.plus(a: Amount, b: Amount) -> Amount { Amount { value: a.value + b.value, exact: a.exact.plus(b.exact) } }
+fn Amount.times(a: Amount, b: Amount) -> Amount { Amount { value: a.value * b.value, exact: a.exact.times(b.exact) } }
+fn Amount.over(a: Amount, b: Amount) -> Amount { Amount { value: a.value / b.value, exact: a.exact.over(b.exact) } }
+
+priv fn opens_operand(s: [u8], at: u64, word: [u8]) -> bool {
+    at + 2 < s.len() && s[at] | 32 == word[0] && s[at + 1] | 32 == word[1] && (s[at + 2] == ' ' || s[at + 2] == '(')
+}
+
+fn is_finite(v: f64) -> bool { v.abs() < std.f64.INFINITY }
+
+fn Sum.open(s: [u8], exact: bool) -> Sum {
+    let p = Sum { exact }
+    p.advance(s)
+    p
+}
+
+fn Sum.fail(mut p: Sum) -> Amount {
+    p.token = .Bad
+    p.tokens = 0
+    Amount {}
+}
+
+fn Sum.advance(mut p: Sum, s: [u8]) {
+    if p.token is .Bad { return }
+    p.token = p.lex(s)
+    if !(p.token is .End) { p.tokens += 1 }
+    if p.token is .Plus | .Minus { p.signs += 1 }
+    if p.token is .Number { value: _ } { p.numbers += 1 }
+}
+
+// A lone number with up to `signs` signs before it is not a sum.
+fn Sum.is_bare(p: Sum, signs: u64) -> bool { p.numbers == 1 && p.tokens == p.signs + 1 && p.signs <= signs }
+
+fn Sum.finished(p: Sum) -> bool { p.token is .End && p.tokens > 0 }
+
+priv fn Sum.take(mut p: Sum, width: u64, token: Token) -> Token {
+    p.at += width
+    token
+}
+
+priv fn Sum.lex(mut p: Sum, s: [u8]) -> Token {
+    while p.at < s.len() && s[p.at] == ' ' { p.at += 1 }
+    if p.at >= s.len() { return .End }
+    let b = s[p.at]
+    if is_digit(b) || b == '.' || b == '$' { return p.lex_number(s) }
+    if is_letter(b) { return p.lex_word(s) }
+    match b {
+        '+' => p.take(1, .Plus),
+        '-' => p.take(1, .Minus),
+        '*' => p.take(1, .Times),
+        '/' => p.take(1, .Over),
+        '^' => p.take(1, .Power),
+        '(' => p.take(1, .Open),
+        ')' => p.take(1, .Close),
+        ',' => p.take(1, .Comma),
+        '%' => p.take(1, .Percent { attached: p.at > 0 && s[p.at - 1] != ' ' }),
+        '!' => if p.at + 1 < s.len() && s[p.at + 1] == '=' { .Bad } else { p.take(1, .Factorial) },
+        0xc3 => if has(s, p.at, "×") { p.take(2, .Times) } else if has(s, p.at, "÷") { p.take(2, .Over) } else { .Bad },
+        0xcf => {
+            let is_pi = has(s, p.at, "π")
+            if !is_pi && !has(s, p.at, "τ") { return .Bad }
+            if p.at + 2 < s.len() && (is_letter(s[p.at + 2]) || is_digit(s[p.at + 2])) { return .Bad }
+            p.constant(s, 2, if is_pi { std.f64.PI } else { std.f64.TAU })
+        },
+        _ => .Bad,
+    }
+}
+
+priv fn Sum.constant(mut p: Sum, s: [u8], width: u64, value: f64) -> Token {
+    if p.at > 0 && is_digit(s[p.at - 1]) && !p.multiplied {
+        p.multiplied = true
+        return .Times
+    }
+    p.multiplied = false
+    p.take(width, .Constant { value })
+}
+
+priv fn Sum.lex_number(mut p: Sum, s: [u8]) -> Token {
+    if s[p.at] == '$' {
+        p.at += 1
+        if p.at >= s.len() || !(is_digit(s[p.at]) || s[p.at] == '.') { return .Bad }
+    }
+    let base = radix_prefix(s, p.at)
+    if base > 0 {
+        let .Some((value, end)) = read_radix(s, p.at + 2, base) else { return .Bad }
+        p.at = end
+        p.literal = Decimal {}
+        return .Number { value: value.to_f64() }
+    }
+    let .Some(d) = scan_digits(s, p.at, true, !p.listing) else { return .Bad }
+    let (places, end) = shift_after(s, d.end)
+    let (value, literal) = read_number(s, p.at, d, places)
+    p.literal = if p.exact { literal } else { Decimal {} }
+    p.at = end
+    .Number { value }
+}
+
+priv fn radix_prefix(s: [u8], at: u64) -> u64 {
+    if at + 1 >= s.len() || s[at] != '0' { return 0 }
+    match s[at + 1] | 32 { 'x' => 16, 'b' => 2, 'o' => 8, _ => 0 }
+}
+
+priv fn read_radix(s: [u8], from: u64, base: u64) -> Option<(u64, u64)> {
+    let at = from
+    let value: u64 = 0
+    let seen = false
+    while at < s.len() && (is_letter(s[at]) || is_digit(s[at]) || s[at] == '_' || s[at] == '.') {
+        if s[at] != '_' {
+            let digit = std.num.digit_value(s[at]).to_u64()
+            if s[at] == '.' || digit >= base || value > (std.u64.MAX - digit) / base { return .None }
+            value = value * base + digit
+            seen = true
+        }
+        at += 1
+    }
+    if seen { .Some((value, at)) } else { .None }
+}
+
+priv fn shift_after(s: [u8], end: u64) -> (u64, u64) {
+    if end >= s.len() { return (0, end) }
+    let at = end
+    while at < s.len() && s[at] == ' ' { at += 1 }
+    if at >= s.len() || !is_letter(s[at]) { return (0, end) }
+    let stop = skip_letters(s, at)
+    if stop - at > 1 {
+        if find_word(s[at..stop]).sum is .Shift { places } { return (places.to_u64(), stop) }
+        return (0, end)
+    }
+    if at > end || (stop < s.len() && is_digit(s[stop])) { return (0, end) }
+    match s[at] | 32 { 'k' => (3, stop), 'm' => (6, stop), 'b' => (9, stop), 't' => (12, stop), _ => (0, end) }
+}
+
+priv fn Sum.lex_word(mut p: Sum, s: [u8]) -> Token {
+    let at = p.at
+    let end = at
+    while end < s.len() && (is_letter(s[end]) || is_digit(s[end])) { end += 1 }
+    if s[at] == 'x' && (end == at + 1 || is_digit(s[at + 1])) { return p.take(1, .Times) }
+    let before = if at > 0 { s[at - 1] } else { 0 }
+    let spaced = before == ' '
+    let joined = is_letter(before) || is_digit(before)
+    let leads = end < s.len() && (s[end] == ' ' || s[end] == '(')
+    let after_amount = leads && (spaced || before == '%' || before == ')')
+    let between = leads && spaced
+    let width = end - at
+    match find_word(s[at..end]).sum {
+        .Of => if after_amount { p.take(width, .Of) } else { .Bad },
+        .Off => if after_amount { p.take(width, .Off) } else { .Bad },
+        .On => if after_amount { p.take(width, .On) } else { .Bad },
+        .Over => if between { p.take(width, .Over) } else { .Bad },
+        .Times => if between { p.take(width, .Times) } else { .Bad },
+        .Plus => if between { p.take(width, .Plus) } else { .Bad },
+        .Minus => if between { p.take(width, .Minus) } else { .Bad },
+        .Mod => if between { p.take(width, .Remainder) } else { .Bad },
+        .Divided => {
+            let by = skip_blanks(s, end)
+            if !spaced || by == end || !opens_operand(s, by, "by") { return .Bad }
+            p.take(by + 2 - at, .Over)
+        },
+        .Squared => if spaced || before == ')' { p.take(width, .Squared) } else { .Bad },
+        .Cubed => if spaced || before == ')' { p.take(width, .Cubed) } else { .Bad },
+        .Pi => if is_letter(before) { .Bad } else { p.constant(s, width, std.f64.PI) },
+        .Tau => if is_letter(before) { .Bad } else { p.constant(s, width, std.f64.TAU) },
+        .Euler => {
+            if joined { return .Bad }
+            p.literal = Decimal {}
+            p.take(width, .Number { value: std.f64.E })
+        },
+        .Call { func } => if joined { .Bad } else { p.take(width, .Call { func }) },
+        .Scale { up, down } => {
+            if joined { return .Bad }
+            let of = skip_blanks(s, end)
+            if of > end && opens_operand(s, of, "of") { return p.take(of + 2 - at, .Scale { up, down }) }
+            if leads { p.take(width, .Scale { up, down }) } else { .Bad }
+        },
+        .None | .Shift { places: _ } | .Radix { base: _ } => .Bad,
+    }
+}
+
+fn Sum.expression(mut p: Sum, s: [u8]) -> Amount {
+    if p.depth >= DEEPEST { return p.fail() }
+    p.depth += 1
+    let total = p.product(s)
+    while p.token is .Plus | .Minus {
+        let adds = p.token is .Plus
+        p.advance(s)
+        let next = p.product(s)
+        let change = if next.percent && !total.percent { total.times(next) } else { next }
+        total = Amount { percent: total.percent && next.percent, ..total.plus(if adds { change } else { change.minus() }) }
+    }
+    p.depth -= 1
+    total
+}
+
+fn Sum.product(mut p: Sum, s: [u8]) -> Amount {
+    let total = p.signed(s)
+    loop {
+        let operator = p.token
+        match operator {
+            .Of | .Off | .On => {
+                if !total.percent { return p.fail() }
+                p.advance(s)
+                let whole = p.signed(s)
+                total = match operator {
+                    .Off => Amount { value: whole.value * (1.0 - total.value) },
+                    .On => Amount { value: whole.value * (1.0 + total.value) },
+                    _ => Amount { value: total.value * whole.value, percent: whole.percent },
+                }
+            },
+            .Times => {
+                p.advance(s)
+                total = total.times(p.signed(s))
+            },
+            .Over => {
+                p.advance(s)
+                let divisor = p.signed(s)
+                if divisor.value == 0.0 { return p.fail() }
+                total = total.over(divisor)
+            },
+            .Remainder | .Percent { attached: _ } => {
+                p.advance(s)
+                let divisor = p.signed(s).value
+                if divisor == 0.0 || !is_finite(divisor) || !is_finite(total.value) { return p.fail() }
+                total = Amount { value: total.value % divisor }
+            },
+            _ => break total,
+        }
+    }
+}
+
+priv fn Sum.nested(mut p: Sum, s: [u8]) -> Amount {
+    p.advance(s)
+    p.depth += 1
+    let inner = p.signed(s)
+    p.depth -= 1
+    inner
+}
+
+fn Sum.signed(mut p: Sum, s: [u8]) -> Amount {
+    if p.depth >= DEEPEST { return p.fail() }
+    match p.token {
+        .Plus => p.nested(s),
+        .Minus => p.nested(s).minus(),
+        .Scale { up, down } => Amount { value: p.nested(s).value * up.to_f64() / down.to_f64() },
+        .Call { func } if !p.opens_next(s) => {
+            let argument = p.nested(s).value
+            Amount { value: p.apply(func, argument) }
+        },
+        _ => p.power(s),
+    }
+}
+
+priv fn Sum.opens_next(p: Sum, s: [u8]) -> bool {
+    let at = p.at
+    while at < s.len() && s[at] == ' ' { at += 1 }
+    at < s.len() && s[at] == '('
+}
+
+priv fn Sum.power(mut p: Sum, s: [u8]) -> Amount {
+    let base = p.postfix(s)
+    if !(p.token is .Power) { return base }
+    let value = raise(base.value, p.nested(s).value)
+    if is_finite(value) { Amount { value } } else { p.fail() }
+}
+
+// `%` is a percentage unless a value follows it, as in `17 % 5`.
+priv fn Sum.is_percentage(p: Sum, s: [u8], attached: bool) -> bool {
+    let next = p
+    next.advance(s)
+    match next.token {
+        .End | .Close | .Comma | .Times | .Over | .Remainder | .Power | .Of | .Off | .On | .Factorial | .Squared | .Cubed => true,
+        .Percent { attached: _ } => true,
+        .Plus | .Minus => attached,
+        _ => false,
+    }
+}
+
+priv fn Sum.postfix(mut p: Sum, s: [u8]) -> Amount {
+    let total = p.primary(s)
+    loop {
+        match p.token {
+            .Percent { attached } if p.is_percentage(s, attached) => total = Amount { value: total.value / 100.0, percent: true, exact: total.exact.over(HUNDRED) },
+            .Factorial => total = Amount { value: factorial(total.value) ?? return p.fail() },
+            .Squared => total = Amount { value: total.value * total.value },
+            .Cubed => total = Amount { value: total.value * total.value * total.value },
+            _ => break total,
+        }
+        p.advance(s)
+    }
+}
+
+priv fn Sum.close(mut p: Sum, s: [u8], listing: bool) -> bool {
+    if !(p.token is .Close) { return false }
+    p.listing = listing
+    p.advance(s)
+    true
+}
+
+priv fn Sum.primary(mut p: Sum, s: [u8]) -> Amount {
+    let outer = p.listing
+    match p.token {
+        .Number { value } => {
+            let exact = p.literal
+            p.advance(s)
+            Amount { value, exact }
+        },
+        .Constant { value } => {
+            p.advance(s)
+            Amount { value }
+        },
+        .Open => {
+            p.listing = false
+            p.advance(s)
+            let inner = p.expression(s)
+            if p.close(s, outer) { inner } else { p.fail() }
+        },
+        .Call { func } => {
+            p.advance(s)
+            p.listing = func is .Min | .Max
+            p.advance(s)
+            if !p.listing {
+                let argument = p.expression(s).value
+                if !p.close(s, outer) { return p.fail() }
+                return Amount { value: p.apply(func, argument) }
+            }
+            let best = p.expression(s).value
+            let count: u64 = 1
+            while p.token is .Comma {
+                p.advance(s)
+                let next = p.expression(s).value
+                if !is_finite(next) { return p.fail() }
+                best = if func is .Min { std.f64.min(best, next) } else { std.f64.max(best, next) }
+                count += 1
+            }
+            if count < 2 || !is_finite(best) || !p.close(s, outer) { return p.fail() }
+            Amount { value: best }
+        },
+        _ => p.fail(),
+    }
+}
+
+priv fn raise_whole(base: f64, power: u64) -> f64 {
+    let total = 1.0
+    let factor = base
+    let left = power
+    while left > 0 {
+        if left & 1 == 1 { total = total * factor }
+        left = left >> 1
+        if left > 0 { factor = factor * factor }
+    }
+    total
+}
+
+priv fn raise(base: f64, power: f64) -> f64 {
+    if power == 0.0 { return 1.0 }
+    if !is_finite(base) || !is_finite(power) || (base == 0.0 && power < 0.0) { return std.f64.INFINITY }
+    if base == 0.0 || base == 1.0 { return base }
+    if power == 0.5 && base > 0.0 { return base.sqrt() }
+    if power == -0.5 && base > 0.0 { return 1.0 / base.sqrt() }
+    let size = power.abs()
+    let is_whole = size >= LARGEST_EXACT || size == size.to_u64().to_f64()
+    if is_whole && size <= 1024.0 {
+        let raised = raise_whole(base, size.to_u64())
+        if power > 0.0 { return raised }
+        return if raised == 0.0 || !is_finite(raised) { raise_whole(1.0 / base, size.to_u64()) } else { 1.0 / raised }
+    }
+    if base < 0.0 && !is_whole { return std.f64.INFINITY }
+    std.f64.pow(base, power)
+}
+
+priv fn factorial(v: f64) -> Option<f64> {
+    if !(v >= 0.0 && v <= 170.0) || v != v.to_u64().to_f64() { return .None }
+    let total = 1.0
+    for k in 2..v.to_u64() + 1 { total = total * k.to_f64() }
+    .Some(total)
+}
+
+priv fn common_log(x: f64) -> f64 {
+    let raw = std.f64.ln(x) / LN_10
+    let near = std.f64.round(raw)
+    if near.abs() <= 22.0 && raise(10.0, near) == x { near } else { raw }
+}
+
+priv fn binary_log(x: f64) -> f64 {
+    let bits = x.to_bits()
+    let exponent = (bits >> 52) & 2047
+    if exponent > 0 && bits & 0x000f_ffff_ffff_ffff == 0 { return exponent.to_f64() - 1023.0 }
+    std.f64.ln(x) / LN_2
+}
+
+priv fn Sum.apply(mut p: Sum, func: Func, x: f64) -> f64 {
+    let in_domain = match func {
+        .Sqrt => x >= 0.0,
+        .Ln | .Log2 | .Log10 => x > 0.0,
+        .Asin | .Acos => x >= -1.0 && x <= 1.0,
+        .Tan => is_finite(x) && std.f64.cos(x).abs() >= 0.000000000000001,
+        .Min | .Max => false,
+        _ => true,
+    }
+    if p.token is .Bad || !in_domain || !is_finite(x) { return p.fail().value }
+    let value = match func {
+        .Sqrt => x.sqrt(),
+        .Cbrt => std.f64.cbrt(x),
+        .Abs => x.abs(),
+        .Sin => std.f64.sin(x),
+        .Cos => std.f64.cos(x),
+        .Tan => std.f64.sin(x) / std.f64.cos(x),
+        .Asin => std.f64.atan2(x, ((1.0 - x) * (1.0 + x)).sqrt()),
+        .Acos => std.f64.atan2(((1.0 - x) * (1.0 + x)).sqrt(), x),
+        .Atan => std.f64.atan2(x, 1.0),
+        .Ln => std.f64.ln(x),
+        .Log2 => binary_log(x),
+        .Log10 => common_log(x),
+        .Exp => std.f64.exp(x),
+        .Floor => std.f64.floor(x),
+        .Ceil => std.f64.ceil(x),
+        .Round => std.f64.round(x),
+        .Min | .Max => x,
+    }
+    if is_finite(value) { value } else { p.fail().value }
+}
+
+priv fn is_month_day(s: [u8], slash: bool) -> bool {
+    if s.len() < 7 || s.len() > 10 || skip_digits(s, 0) != 4 { return false }
+    let first = skip_digits(s, 5)
+    if s.len() == 7 && first == 7 {
+        let month = (s[5] - '0') * 10 + s[6] - '0'
+        return (s[4] == '-' || (slash && s[4] == '/')) && month >= 1 && month <= 12
+    }
+    s[4] == '-' && first > 5 && first < 8 && first + 1 < s.len() && s[first] == '-' && first + 3 >= s.len() && skip_digits(s, first + 1) == s.len()
+}
+
+priv fn looks_like_date(s: [u8]) -> bool {
+    if s.len() < 7 || !is_digit(s[0]) || (s[4] != '-' && s[4] != '/') { return false }
+    if is_month_day(s, true) { return true }
+    for i in 7..s.len() {
+        if s[i] == '-' && i + 7 < s.len() && is_month_day(s[0..blanks_before(s, i)], false) && is_month_day(s[skip_blanks(s, i + 1)..s.len()], false) { return true }
+    }
+    false
+}
+
+fn evaluate(s: [u8], signs: u64, exact: bool) -> Option<Amount> {
+    let from = skip_blanks(s, 0)
+    let text = s[from..std.num.max(from, blanks_before(s, s.len()))]
+    if looks_like_date(text) { return .None }
+    let p = Sum.open(text, exact)
+    let total = p.expression(text)
+    if !p.finished() || !is_finite(total.value) || (signs > 0 && p.is_bare(signs)) { return .None }
+    .Some(total)
+}
+
+// As in Switchblade's conversions: a lone number is no sum, and a percentage is no amount.
+pub fn value_of(expr: str) -> Option<f64> {
+    let s: [u8] = expr
+    if find(s, 0, "$") is .Some(_) { return .None }
+    let total = evaluate(s, std.u64.MAX, false) ?? return .None
+    if total.percent { .None } else { .Some(total.value) }
+}
+
+// `+ 10%`, `- 5%`, `* 2` and `/ 2` after an amount, left to right. A bare `+ 3` is refused.
+pub fn adjusted(start: f64, tail: str) -> Option<f64> {
+    let s: [u8] = tail
+    if find(s, 0, "$") is .Some(_) { return .None }
+    let p = Sum.open(s, false)
+    if p.token is .End { return .None }
+    let total = start
+    while !(p.token is .End) {
+        let operator = p.token
+        match operator {
+            .Plus | .Minus => {
+                p.advance(s)
+                let rate = p.product(s)
+                if !rate.percent { return .None }
+                let change = total * rate.value
+                total = if operator is .Plus { total + change } else { total - change }
+            },
+            .Times => {
+                p.advance(s)
+                total = total * p.signed(s).value
+            },
+            .Over => {
+                p.advance(s)
+                let divisor = p.signed(s).value
+                if divisor == 0.0 { return .None }
+                total = total / divisor
+            },
+            _ => return .None,
+        }
+        if p.token is .Bad || !is_finite(total) { return .None }
+    }
+    .Some(total)
+}
+
+fn push_sum(mut out: Line, v: f64) {
+    let size = v.abs()
+    if v == 0.0 {
+        out.push("0")
+    } else if size > 1000000000000000.0 || (size >= 0.00000000001 && size < 0.000001) {
+        push_scientific(mut out, v, 6)
+    } else {
+        let digits: u64 = 0
+        let whole = size.to_u64()
+        while digits < 14 && whole >= TENS[digits] { digits += 1 }
+        push_trimmed(mut out, v, std.num.min(14 - digits, 10))
+    }
+}
+
+priv fn read_integer(s: [u8]) -> Option<(bool, u64)> {
+    let end = blanks_before(s, s.len())
+    let at = skip_blanks(s, 0)
+    if at >= end { return .None }
+    let negative = s[at] == '-'
+    if negative || s[at] == '+' { at = skip_blanks(s, at + 1) }
+    let base = radix_prefix(s[0..end], at)
+    if base > 0 {
+        let .Some((value, stop)) = read_radix(s, at + 2, base) else { return .None }
+        return if stop == end { .Some((negative, value)) } else { .None }
+    }
+    let start = at
+    let grouped = false
+    let value: u64 = 0
+    while at < end {
+        if is_digit(s[at]) {
+            let digit = (s[at] - '0').to_u64()
+            if value > (std.u64.MAX - digit) / 10 { return .None }
+            value = value * 10 + digit
+        } else if s[at] == ',' && at > start && s[start] != '0' && (grouped || at - start <= 3) && at + 4 <= end
+            && skip_digits(s, at + 1) == at + 4 {
+            grouped = true
+        } else if s[at] != '_' || at == start {
+            return .None
+        }
+        at += 1
+    }
+    if at > start { .Some((negative, value)) } else { .None }
+}
+
+priv fn push_radix(mut out: Line, negative: bool, value: u64, base: u8) {
+    if negative && value > 0 { out.push("-") }
+    out.push(match base { 16 => "0x", 8 => "0o", 2 => "0b", _ => "" })
+    let unit: u64 = 1
+    let radix = base.to_u64()
+    while value / unit >= radix { unit = unit * radix }
+    while unit > 0 {
+        let digit = (value / unit % radix).to_u8()
+        out.push_byte(if digit < 10 { '0' + digit } else { 'A' + (digit - 10) })
+        unit = unit / radix
+    }
+}
+
+priv fn in_radix(s: [u8]) -> Option<Line> {
+    let word = letters_before(s, s.len())
+    if s.len() - word < 3 || word < 5 || s[word - 1] != ' ' || s[word - 4] != ' ' { return .None }
+    let first = s[word - 3] | 32
+    if !((first == 'i' && s[word - 2] | 32 == 'n') || (first == 't' && s[word - 2] | 32 == 'o')) { return .None }
+    let .Radix { base } = find_word(s[word..s.len()]).sum else { return .None }
+    let left = s[0..word - 4]
+    let out = Line.new()
+    if read_integer(left) is .Some((negative, value)) {
+        push_radix(mut out, negative, value, base)
+        return .Some(out)
+    }
+    let v = (evaluate(left, 0, false) ?? return .None).value
+    if base == 10 {
+        push_sum(mut out, v)
+        return .Some(out)
+    }
+    if v.abs() > LARGEST_EXACT || v.abs() != v.abs().to_u64().to_f64() { return .None }
+    push_radix(mut out, v < 0.0, v.abs().to_u64(), base)
+    .Some(out)
+}
+
+priv fn percent_word(q: [u8], at: u64) -> u64 {
+    if has(q, at, "%") { 1 } else if has(q, at, "percentage") { 10 } else if has(q, at, "percent") { 7 } else { 0 }
+}
+
+priv fn share_after(q: [u8], at: u64) -> u64 {
+    let width = percent_word(q, at)
+    if width > 0 && has(q, at + width, " of ") { at + width + 4 } else { 0 }
+}
+
+priv fn find_share(q: [u8]) -> Option<(u64, u64)> {
+    for i in 0..q.len() {
+        if q[i] == ' ' && has(q, i, " is what ") {
+            let whole = share_after(q, i + 9)
+            if whole > 0 { return .Some((i, whole)) }
+        }
+    }
+    for i in 0..q.len() {
+        if q[i] == ' ' && has(q, i, " as ") {
+            let whole = share_after(q, if has(q, i + 4, "a ") { i + 6 } else { i + 4 })
+            if whole > 0 { return .Some((i, whole)) }
+        }
+    }
+    .None
+}
+
+priv fn change_start(q: [u8]) -> u64 {
+    let width = percent_word(q, 0)
+    if width == 0 { return 0 }
+    for verb in [" change from ", " increase from ", " decrease from "] { if has(q, width, verb) { return width + verb.len() } }
+    0
+}
+
+priv const SHARE_LETTERS: u32 = letters_of("of")
+priv const CHANGE_LETTERS: u32 = letters_of("from")
+
+priv fn spoken_sum(q: [u8], letters: u32) -> Option<Line> {
+    if letters & SHARE_LETTERS == SHARE_LETTERS {
+        if find_share(q) is .Some((end, whole)) {
+            let part = (evaluate(q[0..end], 0, false) ?? return .None).value
+            let total = (evaluate(q[whole..q.len()], 0, false) ?? return .None).value
+            return percentage(part / total * 100.0, false)
+        }
+    }
+    if letters & CHANGE_LETTERS == CHANGE_LETTERS {
+        let from = change_start(q)
+        if from > 0 {
+            if find(q, from, " to ") is .Some(to) {
+                let old = (evaluate(q[from..to], 0, false) ?? return .None).value
+                let new = (evaluate(q[to + 4..q.len()], 0, false) ?? return .None).value
+                return percentage((new - old) / old.abs() * 100.0, true)
+            }
+        }
+    }
+    let raises = has(q, 0, "increase ")
+    if !raises && !has(q, 0, "decrease ") { return .None }
+    let by = find(q, 9, " by ") ?? return .None
+    let base = evaluate(q[9..by], 0, false) ?? return .None
+    let step = evaluate(q[by + 4..q.len()], 0, false) ?? return .None
+    let change = if step.percent && !base.percent { base.value * step.value } else { step.value }
+    let v = if raises { base.value + change } else { base.value - change }
+    if !is_finite(v) { return .None }
+    let out = Line.new()
+    push_sum(mut out, v)
+    .Some(out)
+}
+
+priv fn percentage(v: f64, signed: bool) -> Option<Line> {
+    if !is_finite(v) { return .None }
+    let out = Line.of(if signed && v > 0.0 { "+" } else { "" })
+    push_sum(mut out, v)
+    out.push("%")
+    .Some(out)
+}
+
+priv fn plain_sum(raw: [u8]) -> Option<Line> {
+    let total = evaluate(raw, 1, false) ?? return .None
+    let out = Line.new()
+    push_sum(mut out, total.value)
+    .Some(out)
+}
+
+priv fn sum_answer(copy: Line, numbers: Numbers) -> Answer {
+    let display = Line.new()
+    push_grouped(mut display, copy.view_of(), numbers)
+    Answer { kind: .Sum, label: "Calculator", display: display.text(), copy: copy.text(), detail: "" }
+}
+
+fn answer_sum(raw: [u8], q: [u8], letters: u32, numbers: Numbers) -> Option<Answer> {
+    if is_letter(raw[raw.len() - 1]) {
+        if in_radix(raw) is .Some(copy) { return .Some(sum_answer(copy, numbers)) }
+    }
+    if letters > MARKED {
+        if spoken_sum(q, letters) is .Some(copy) { return .Some(sum_answer(copy, numbers)) }
+    }
+    answer_long(raw, numbers)
+}
+
+fn answer_long(raw: [u8], numbers: Numbers) -> Option<Answer> { .Some(sum_answer(plain_sum(raw) ?? return .None, numbers)) }

@@ -1,0 +1,183 @@
+namespace emoji.parity
+
+priv fn say(line: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out(std.bytes.of_str("$line\n")) catch { std.sys.IoError { .. } => { std.sys.Stdio.eprintln("parity: cannot write") } }
+}
+
+priv fn unescape(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '\\' && i + 1 < s.len() {
+            let c = s.byte(i + 1)
+            out.push_byte(if c == 't' { '\t' } else if c == 'n' { '\n' } else if c == 'r' { '\r' } else { c })
+            i = i + 2
+        } else {
+            out.push_byte(b)
+            i = i + 1
+        }
+    }
+    out.to_str() ?? "not text"
+}
+
+priv fn number(s: str) -> u64 { std.num.parse_u64(s) ?? 0 }
+
+priv fn signed(s: str) -> i64 { std.num.parse_i64(s) ?? 0 }
+
+priv fn yes(b: bool) -> str { if b { "true" } else { "false" } }
+
+priv fn listed(s: emoji.Saved, hits: Vec<emoji.Hit>) -> str {
+    let out = ""
+    for h in hits { out.push("${s.glyph(h.item)}=${h.score} ") }
+    out
+}
+
+priv fn favorites(s: emoji.Saved) -> str {
+    let out = ""
+    for f in s.favorites { out.push("$f ") }
+    out
+}
+
+priv fn combos(s: emoji.Saved) -> str {
+    let out = ""
+    for c in s.combos { out.push("${c.emoji}=${c.name};") }
+    out
+}
+
+priv fn drafted(d: emoji.Draft) -> str {
+    let out = ""
+    for c in d.items { out.push("$c ") }
+    "${yes(d.active)} $out| ${d.glyphs()} ${d.remaining()} ${yes(d.can_save())}"
+}
+
+priv fn answer(mut s: emoji.Saved, mut d: emoji.Draft, c: Vec<str>) -> str {
+    match c[0] {
+        "reset" => {
+            s = emoji.Saved.new()
+            d = emoji.Draft {}
+            "ok"
+        },
+        "reload" => {
+            let text = s.to_json()
+            if emoji.load(text.view_of()) is .Some(again) {
+                s = again
+                "ok"
+            } else {
+                "unreadable"
+            }
+        },
+        "save" => std.bytes.to_str(s.to_json().view_of()) ?? "",
+        "load" => if emoji.load(c[1]) is .Some(read) {
+            s = read
+            "ok"
+        } else {
+            "refused"
+        },
+        "set_tone" => {
+            s.set_tone(c[1], emoji.Tone.from_index(number(c[2])))
+            "ok"
+        },
+        "clear_tone" => {
+            s.clear_tone(c[1])
+            "ok"
+        },
+        "show_one" => {
+            let out = ""
+            for i in 0..s.count() { if s.glyph(i) == c[1] { out.push("${s.shown(i)} ") } }
+            out
+        },
+        "bench" => {
+            let now = signed(c[3])
+            let before = std.perf.heap_allocs()
+            let start = std.perf.now_ns()
+            let found = if c[1] == "grid" { emoji.grid(s, c[2], now).hits.len() } else { emoji.search(s, c[2], now, 200).len() }
+            let took = std.perf.now_ns() - start
+            "$took ${std.perf.heap_allocs() - before} $found"
+        },
+        "search" => listed(s, emoji.search(s, c[1], signed(c[2]), number(c[3]))),
+        "grid" => {
+            let g = emoji.grid(s, c[1], signed(c[2]))
+            "${g.favorites} ${listed(s, g.hits)}"
+        },
+        "record" => {
+            s.record(c[1], c[2], signed(c[3]))
+            "ok"
+        },
+        "tone" => {
+            s.tone = emoji.Tone.from_index(number(c[1]))
+            "ok"
+        },
+        "toned" => emoji.toned(c[1], emoji.Tone.from_index(number(c[2]))),
+        "shown" => {
+            let out = ""
+            for i in 0..s.count() { out.push("${s.shown(i)} ") }
+            out
+        },
+        "names" => {
+            let out = ""
+            for i in 0..s.count() { out.push("${s.glyph(i)}/${s.name(i)}/${s.category(i).label()};") }
+            out
+        },
+        "fav_add" => "${yes(s.add_favorite(c[1]))} ${favorites(s)}",
+        "fav_remove" => "${yes(s.remove_favorite(c[1]))} ${favorites(s)}",
+        "fav_toggle" => "${yes(s.toggle_favorite(c[1]))} ${favorites(s)}",
+        "is_fav" => yes(s.is_favorite(c[1])),
+        "run" => emoji.combo_run(c[1]),
+        "clusters" => {
+            let out = ""
+            for p in emoji.clusters(c[1]) { out.push("[$p]${yes(emoji.is_emoji(p))}") }
+            out
+        },
+        "combo_put" => {
+            let run = emoji.combo_run(c[1])
+            if run.len() > 0 && std.text.trim(c[2]).len() > 0 { s.put_combo(run, c[2]) }
+            combos(s)
+        },
+        "combo_remove" => "${yes(s.remove_combo(c[1]))} ${combos(s)}",
+        "verdict" => match s.verdict(c[1], c[2]) {
+            .Save { name } => "save $name",
+            .NeedName => "need",
+            .Unchanged => "unchanged",
+            .Taken { emoji: other } => "taken $other",
+        },
+        "name_append" => emoji.name_append(c[1], c[2]),
+        "draft_append" => {
+            let added = match d.append(c[1]) { .Added => "added", .Full => "full", .Empty => "empty" }
+            "$added ${drafted(d)}"
+        },
+        "draft_can" => yes(d.can_append(c[1])),
+        "draft_start" => {
+            d.start()
+            drafted(d)
+        },
+        "draft_pop" => "${yes(d.pop())} ${drafted(d)}",
+        "draft_remove" => "${yes(d.remove_at(number(c[1])))} ${drafted(d)}",
+        "draft_clear" => {
+            d.clear()
+            drafted(d)
+        },
+        "shortcode" => yes(emoji.is_shortcode(c[1])),
+        "move" => "${emoji.move_in_grid(number(c[1]), number(c[2]), number(c[3]), 8, signed(c[4]), signed(c[5]))}",
+        _ => "?",
+    }
+}
+
+fn main() {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let script = std.sys.Fs.read_text(args[0]) catch {
+            std.sys.IoError { .. } | std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("parity: cannot read the script")
+                ""
+            }
+        }
+        let s = emoji.Saved.new()
+        let d = emoji.Draft {}
+        for line in std.text.split(script, "\n") {
+            if line.len() == 0 { continue }
+            let parts = std.text.split(line, "\t")
+            say(answer(mut s, mut d, [unescape(p) for p in parts]))
+        }
+    }
+}

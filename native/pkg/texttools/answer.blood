@@ -1,0 +1,195 @@
+namespace texttools;
+
+pub const MAX_TEXT: u64 = 65536
+pub const PASSWORD_LENGTH: u64 = 20
+pub const PASSWORD_ALPHABET: str = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*-_"
+pub const UUID_BYTES: u64 = 16
+pub const PASSWORD_BYTES: u64 = 1024
+
+pub struct Answer {
+    pub title: str
+    pub subtitle: str
+    pub copy_text: str
+    pub category: str
+    pub symbol: str
+    pub source: str = ""
+    pub sensitive: bool = false
+}
+
+@derive(Copy, Eq)
+pub enum RandomKind { Uuid, Password }
+
+priv fn word_kind(w: str) -> Option<RandomKind> {
+    if equals_fold(w, "uuid") || equals_fold(w, "uuid4") || equals_fold(w, "guid") {
+        .Some(RandomKind.Uuid)
+    } else if equals_fold(w, "pw") || equals_fold(w, "password") || equals_fold(w, "genpass") {
+        .Some(RandomKind.Password)
+    } else {
+        .None
+    }
+}
+
+pub fn random_kind(text: str) -> Option<RandomKind> {
+    let s: view str = std.text.trim_view(text)
+    if s.len() < 2 || s.len() > 16 { return .None }
+    if is_ascii_only(s) { return word_kind(s) }
+    word_kind(std.text.lower(s))
+}
+
+pub fn password(random: [u8]) -> Option<str> {
+    let out = std.bytes.Bytes.with_capacity(PASSWORD_LENGTH)
+    let n = PASSWORD_ALPHABET.len()
+    let limit = (256 / n) * n
+    let end = std.num.min(random.len(), PASSWORD_BYTES)
+    for i: u64 in 0..end {
+        let v = random[i].to_u64()
+        if v >= limit { continue }
+        out.push_byte(PASSWORD_ALPHABET.byte(v % n))
+        if out.len() == PASSWORD_LENGTH { return .Some(into_str(move out)) }
+    }
+    .None
+}
+
+pub fn uuid(random: [u8]) -> Option<str> {
+    if random.len() < UUID_BYTES { return .None }
+    let out = std.bytes.Bytes.with_capacity(36)
+    for i: u64 in 0..16 {
+        if i == 4 || i == 6 || i == 8 || i == 10 { out.push_byte('-') }
+        let b = random[i]
+        let v = if i == 6 { (b & 0x0f) | 0x40 } else if i == 8 { (b & 0x3f) | 0x80 } else { b }
+        out.push_hex(v.to_u64(), 2, std.enc.Case.Lower)
+    }
+    .Some(into_str(move out))
+}
+
+priv fn random_answer(kind: RandomKind, random: [u8]) -> Option<Answer> {
+    match kind {
+        RandomKind.Uuid => {
+            let v = uuid(random) ?? return .None
+            .Some(Answer { title: v.clone(), subtitle: "UUID v4 · press Enter to copy", copy_text: v, category: "UUID", symbol: "number.square" })
+        }
+        RandomKind.Password => {
+            let v = password(random) ?? return .None
+            .Some(Answer { title: v.clone(), subtitle: "20-char password · press Enter to copy", copy_text: v, category: "Password", symbol: "lock.fill", sensitive: true })
+        }
+    }
+}
+
+priv fn base64_answer(title: str, subtitle: str, move value: str) -> Answer {
+    Answer { title: title.clone(), subtitle: subtitle.clone(), copy_text: value, category: "Base64", symbol: "chevron.left.forwardslash.chevron.right" }
+}
+
+priv fn json_answer(s: str) -> Option<Answer> {
+    let shape = json_container(s) ?? return .None
+    let n = shape.count
+    let source: str = if shape.object {
+        if n == 1 { "JSON Object · 1 key" } else { "JSON Object · $n keys" }
+    } else {
+        if n == 1 { "JSON Array · 1 item" } else { "JSON Array · $n items" }
+    }
+    .Some(Answer { title: json_preview(s), subtitle: "${s.len()} B · Tab to inspect", copy_text: pretty_valid(s), category: "JSON", symbol: "curlybraces", source })
+}
+
+priv fn jwt_answer(s: str, now_s: i64) -> Option<Answer> {
+    let jwt = jwt_parts(s) ?? return .None
+    let expiry: str = match claim_date(jwt.payload, "exp") {
+        .Some(e) => {
+            let diff = std.i64.saturating_sub(e, now_s)
+            if diff >= 0 { "Expires in ${delta_short(diff)}" } else { "Expired ${delta_short(diff)} ago" }
+        }
+        .None => "No exp claim"
+    }
+    let title = if jwt.ident.len() > 0 { "JWT · ${jwt.ident}" } else { "JWT · $expiry" }
+    let subtitle = if jwt.ident.len() > 0 { "Not verified · $expiry · ${jwt.payload_raw}" } else { "Not verified · ${jwt.payload_raw}" }
+    .Some(Answer { title, subtitle, copy_text: jwt.payload_raw.clone(), category: "JWT", symbol: "key.fill", sensitive: true })
+}
+
+priv fn url_answer(s: str) -> Option<Answer> {
+    if !inspectable_url(s) { return .None }
+    let clean = strip_tracking(s) ?? "$s"
+    let subtitle: str = if clean != s { "Tracking params stripped · Tab to inspect" } else { "URL query · Tab to inspect" }
+    .Some(Answer { title: preview(clean), subtitle, copy_text: clean, category: "URL", symbol: "link" })
+}
+
+priv fn cidr_answer(s: str) -> Option<Answer> {
+    let c = cidr(s) ?? return .None
+    let range = std.bytes.Bytes.with_capacity(40)
+    push_ipv4(mut range, c.first)
+    range.push_str(" - ")
+    push_ipv4(mut range, c.last)
+    let title = std.bytes.Bytes.with_capacity(64)
+    title.push_bytes(range.view_of())
+    title.push_str(" · ")
+    push_commas(mut title, c.usable)
+    title.push_str(" hosts")
+    let subtitle = std.bytes.Bytes.with_capacity(80)
+    subtitle.push_str("Mask ")
+    push_ipv4(mut subtitle, c.mask)
+    subtitle.push_str(" · Net ")
+    push_ipv4(mut subtitle, c.net)
+    subtitle.push_str(" · Bcast ")
+    push_ipv4(mut subtitle, c.bcast)
+    .Some(Answer { title: into_str(move title), subtitle: into_str(move subtitle), copy_text: into_str(move range), category: "CIDR", symbol: "network" })
+}
+
+priv fn cron_answer(s: str) -> Option<Answer> {
+    let c = cron_parse(s) ?? return .None
+    let title = cron_title(c)
+    .Some(Answer { title: title.clone(), subtitle: "", copy_text: title, category: "Cron", symbol: "clock.badge.checkmark", source: "$s" })
+}
+
+priv fn explicit_url_change(s: str) -> bool {
+    match inline_change(s) {
+        .Some(found) => found.change == Change.UrlEncode || found.change == Change.UrlDecode
+        .None => false
+    }
+}
+
+priv fn command_answer(s: str) -> Option<Answer> {
+    let first = std.text.ascii_lower(s.byte(0))
+    if first == 'b' && s.len() > 4 && starts_fold(s, "b64 ") {
+        return .Some(base64_answer_encoded(s[4..s.len()]))
+    }
+    if first == 'u' && s.len() > 6 && starts_fold(s, "unb64 ") {
+        if base64_decode(s[6..s.len()]) is .Some(dec) {
+            return .Some(base64_answer(dec, "Base64 decoded", dec.clone()))
+        }
+    }
+    if first == 'u' && s.len() > 4 && starts_fold(s, "url ") && !explicit_url_change(s) {
+        let enc = percent_encode(s[4..s.len()])
+        return .Some(Answer { title: enc.clone(), subtitle: "URL percent-encoded", copy_text: enc, category: "URL", symbol: "link" })
+    }
+    .None
+}
+
+priv fn base64_answer_encoded(src: str) -> Answer {
+    let enc = base64_encode(src)
+    base64_answer(enc, "Base64 encoded", enc.clone())
+}
+
+pub fn answer(text: str, now_s: i64, random: [u8]) -> Option<Answer> {
+    let s: view str = std.text.trim_view(text)
+    if s.len() < 2 || s.len() > MAX_TEXT { return .None }
+    let first = s.byte(0)
+    if first == '{' || first == '[' {
+        if json_answer(s) is .Some(a) { return .Some(a) }
+    }
+    match std.text.ascii_lower(first) {
+        'u' | 'g' | 'p' => {
+            if random_kind(s) is .Some(kind) { return random_answer(kind, random) }
+            if command_answer(s) is .Some(a) { return .Some(a) }
+        }
+        'b' => if command_answer(s) is .Some(a) { return .Some(a) },
+        'e' => if jwt_answer(s, now_s) is .Some(a) { return .Some(a) },
+        'h' => if url_answer(s) is .Some(a) { return .Some(a) },
+        _ => (),
+    }
+    if std.text.is_ascii_digit(first) {
+        if cidr_answer(s) is .Some(a) { return .Some(a) }
+    }
+    if bare_base64(s) is .Some(dec) {
+        return .Some(base64_answer(preview(dec), "Base64 decoded · ${dec.len()} B", dec.clone()))
+    }
+    if first != '*' && !std.text.is_ascii_digit(first) { return .None }
+    cron_answer(s)
+}

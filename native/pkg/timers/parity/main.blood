@@ -1,0 +1,263 @@
+namespace timers.parity
+
+pub fn main() needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, timers.Unreadable } {
+    let args = std.os.args()
+    let mode = args[0].clone()
+    let out = std.bytes.Bytes.new()
+    if mode == "measure" {
+        measure(mut out, number(args[1]) != 0, number(args[2]).to_u64())
+    } else {
+        let script = std.sys.Fs.read_text(args[1])?
+        if mode == "zones" { zones(mut out, script) }
+        else { sessions(mut out, script, mode == "wake")? }
+    }
+    std.sys.Stdio.write_out(out.view_of())?
+}
+
+priv fn zone_of(spec: str) -> timers.Zone {
+    let parts = std.text.split(spec, ";")
+    let zone = timers.Zone { offset_s: number(parts[0]) }
+    for i in 1..parts.len() {
+        let change = std.text.split(parts[i], "=")
+        zone.changes.push(timers.ZoneChange { at_s: number(change[0]), offset_s: number(change[1]) })
+    }
+    zone
+}
+
+// A time is `wall` or `wall/steady`, in seconds.
+priv fn now_of(spec: str) -> timers.Now {
+    let parts = std.text.split(spec, "/")
+    let wall = number(parts[0])
+    let steady = if parts.len() > 1 { number(parts[1]) } else { wall }
+    timers.Now { wall_ms: wall * 1000, steady_ms: steady * 1000 }
+}
+
+priv fn sessions(mut out: std.bytes.Bytes, script: str, check_wake: bool) fails { timers.Unreadable } {
+    let t = timers.Timers.new()
+    let checked: u64 = 0
+    let early: u64 = 0
+    let idle: u64 = 0
+    let step: u64 = 0
+    for line in std.text.split(script, "\n") {
+        if line.len() == 0 { continue }
+        let parts = std.text.split(line, "\t")
+        if parts[0] == "session" {
+            t = timers.Timers.new()
+            emit(mut out, "session ${parts[1]}")
+            continue
+        }
+        let now = now_of(parts[1])
+        // Theirs counts whole seconds, so only the check of the sleeps gets times in between.
+        if check_wake {
+            step += 1
+            now = later(now, (step * 389 % 1000).to_i64())
+        }
+        let zone = zone_of(parts[2])
+        emit(mut out, "@ ${parts[0]}")
+        run(mut t, mut out, parts, now, zone)?
+        if !check_wake {
+            dump(t, mut out, now, zone)
+            continue
+        }
+        let _ = t.advance(now)
+        let .Some(sleep) = t.wake(now, true, zone) else { continue }
+        if sleep <= 0 { continue }
+        checked += 1
+        let before = screen(t, later(now, sleep - 1), zone)
+        if before != screen(t, now, zone) { early += 1 }
+        let next = t.next_due(now)
+        let due = next is .Some(ms) && ms == sleep
+        if !due && screen(t, later(now, sleep), zone) == before { idle += 1 }
+    }
+    if check_wake { emit(mut out, "wake checked=$checked changed_before_waking=$early woke_for_nothing=$idle") }
+}
+
+priv fn later(now: timers.Now, ms: i64) -> timers.Now { timers.Now { wall_ms: now.wall_ms + ms, steady_ms: now.steady_ms + ms } }
+
+priv fn screen(t: timers.Timers, now: timers.Now, zone: timers.Zone) -> str {
+    let text = t.menu_title(now)
+    for it in t.items {
+        text.push("|${it.row_clock(now)}|${it.row_meta(now, zone)}|${it.subtitle(now, zone)}")
+        if it.kind.is_scheduled() { text.push(timers.due_short_text(it.ends_ms, now, zone)) }
+    }
+    text
+}
+
+priv fn zones(mut out: std.bytes.Bytes, script: str) {
+    let zone = timers.Zone { offset_s: 0 }
+    for line in std.text.split(script, "\n") {
+        if line.len() == 0 { continue }
+        let parts = std.text.split(line, "\t")
+        if parts[0] == "zone" {
+            let real = zone_of(parts[1])
+            let from = number(parts[2])
+            let to = number(parts[3])
+            zone = timers.Zone.between(from, to) { (at: i64) -> i64 => real.offset_at(at) }
+            let same = zone.offset_s == real.offset_at(from) && zone.changes.len() == real.changes.len()
+            if same {
+                for i in 0..zone.changes.len() {
+                    if zone.changes[i].at_s != real.changes[i].at_s || zone.changes[i].offset_s != real.changes[i].offset_s { same = false }
+                }
+            }
+            emit(mut out, "between ${if same { "same" } else { "differs" }}")
+            continue
+        }
+        let (first, second) = zone.instants(number(parts[1]))
+        let other: str = if second is .Some(s) { "$s" } else { "-" }
+        emit(mut out, "$first $other")
+    }
+}
+
+priv fn lengths(t: timers.Timers, now: timers.Now, zone: timers.Zone) -> u64 {
+    let bytes = t.menu_title(now).len()
+    for it in t.items { bytes += it.row_clock(now).len() + it.row_meta(now, zone).len() + it.subtitle(now, zone).len() }
+    bytes
+}
+
+priv fn measure(mut out: std.bytes.Bytes, shown: bool, rounds: u64) needs { std.sys.Clock } {
+    let zone = timers.Zone { offset_s: 0 }
+    let wakes: u64 = 0
+    let bytes: u64 = 0
+    let before = std.sys.Clock.now()
+    for _ in 0..rounds {
+        let start: i64 = 1_800_000_000_000
+        let t = timers.Timers.new()
+        let now = timers.Now { wall_ms: start, steady_ms: start }
+        for minutes in [10i64, 25, 90] { let _ = t.start(timers.Entry { kind: .Countdown, ms: minutes * 60000 }, now) }
+        wakes = 0
+        while now.wall_ms < start + 3_600_000 {
+            let sleep = t.wake(now, shown, zone) ?? 3_600_000
+            now = later(now, sleep)
+            if now.wall_ms >= start + 3_600_000 { break () }
+            wakes += 1
+            let due = t.advance(now)
+            bytes += timers.due_toast(due).len()
+            if shown { bytes += lengths(t, now, zone) }
+        }
+    }
+    let spent = std.sys.Clock.now() - before
+    emit(mut out, "wakes=$wakes ns_per_hour=${spent / rounds} bytes=$bytes")
+}
+
+priv fn number(s: str) -> i64 { std.num.parse_i64(s) ?? 0 }
+
+priv fn emit(mut out: std.bytes.Bytes, line: str) {
+    out.push_str(line.replace("\n", "\\n").replace("\t", "\\t"))
+    out.push_str("\n")
+}
+
+priv fn argument(parts: Vec<str>, i: u64) -> str {
+    if i >= parts.len() { return "" }
+    parts[i].replace("\\t", "\t")
+}
+
+priv fn kind_word(k: timers.Kind) -> str {
+    match k { .Countdown => "countdown", .Alarm => "alarm", .Reminder => "reminder", .Stopwatch => "stopwatch" }
+}
+
+priv fn state_word(s: timers.State) -> str {
+    match s { .Running => "running", .Paused => "paused", .Done => "done" }
+}
+
+priv fn show_entry(mut out: std.bytes.Bytes, found: Option<timers.Entry>, now: timers.Now, zone: timers.Zone) {
+    let .Some(e) = found else {
+        emit(mut out, "entry none")
+        return
+    }
+    let ends = if e.kind.is_scheduled() { e.ends_ms / 1000 } else { 0 }
+    let secs = if e.kind == .Stopwatch { 0 } else { e.ms / 1000 }
+    emit(mut out, "entry ${kind_word(e.kind)}|$secs|$ends|${e.label}")
+    let p = timers.preview(e, now, zone)
+    emit(mut out, "preview ${p.title}|${p.meta}|${p.clock}")
+    let r = timers.row(e, now, zone)
+    emit(mut out, "row ${r.title}|${r.subtitle}|${r.copy_text}|${r.category}")
+    emit(mut out, "toast ${timers.started_text(e, now, zone, true)}")
+}
+
+priv fn run(mut t: timers.Timers, mut out: std.bytes.Bytes, parts: Vec<str>, now: timers.Now, zone: timers.Zone) fails { timers.Unreadable } {
+    let op = parts[0].clone()
+    if op == "read" {
+        show_entry(mut out, timers.read(argument(parts, 3), now, zone), now, zone)
+        return
+    }
+    if op == "view" {
+        show_entry(mut out, timers.read_in_timers(argument(parts, 3), now, zone), now, zone)
+        return
+    }
+    if op == "tick" {
+        let due = t.advance(now)
+        for d in due { emit(mut out, "due ${kind_word(d.kind)}|${d.label}") }
+        emit(mut out, "said ${timers.due_toast(due)}")
+        return
+    }
+    if op == "reload" {
+        let later = number(argument(parts, 3))
+        let text = timers.save(mut t, now)
+        let then = timers.Now { wall_ms: now.wall_ms + later * 1000, steady_ms: now.steady_ms + later * 1000 }
+        let loaded = timers.load(text, then)?
+        if timers.missed_notice(loaded.missed, then, zone) is .Some(n) { emit(mut out, "missed ${n.title}|${n.body}|${n.toast}") }
+        t = loaded.timers
+        return
+    }
+    if op == "load" {
+        let saved = argument(parts, 3)
+        let loaded = try timers.load(saved, now)
+        if loaded is .Ok(found) {
+            t = move found.timers
+            emit(mut out, "saved ${timers.save(mut t, now)}")
+        } else {
+            emit(mut out, "unreadable")
+        }
+        return
+    }
+    if op == "root" {
+        if timers.read(argument(parts, 3), now, zone) is .Some(e) { let _ = t.start(e, now) }
+        return
+    }
+    if op == "clear" {
+        let _ = t.clear_done()
+        return
+    }
+    let i = number(argument(parts, 3)).to_u64()
+    let id = if i < t.items.len() { t.items[i].id } else { 0 }
+    if op == "enter" {
+        if timers.read_in_timers(argument(parts, 4), now, zone) is .Some(e) {
+            let _ = t.start(e, now)
+            emit(mut out, "said ${timers.started_text(e, now, zone, true)}")
+        } else if t.press(id, now, zone) is .Some(said) {
+            emit(mut out, "said $said")
+        }
+        return
+    }
+    let amount = number(argument(parts, 4))
+    let ok = if op == "toggle" { t.toggle(id, now, zone) }
+        else if op == "add" { t.extend(id, amount * 1000, now) }
+        else if op == "restart" { t.restart(id, now) }
+        else if op == "snooze" { t.snooze(id, amount * 1000, now) }
+        else if op == "remove" { t.remove(id) }
+        else { false }
+    if op == "lap" && t.lap(id, now) is .Some(lap) { emit(mut out, "lap ${lap.number}|${lap.split_s}") }
+    if op == "add" || op == "snooze" { emit(mut out, "ok $ok") }
+}
+
+priv fn dump(t: timers.Timers, mut out: std.bytes.Bytes, now: timers.Now, zone: timers.Zone) {
+    for it in t.items {
+        let ends = if it.kind == .Stopwatch { 0 } else { it.ends_ms / 1000 }
+        let left = if it.state == .Paused { it.left_ms / 1000 } else { 0 }
+        let laps: str = ""
+        for at in it.laps_ms { laps.push("${at / 1000},") }
+        emit(mut out, "item ${kind_word(it.kind)}|${state_word(it.state)}|${it.label}|${it.total_ms / 1000}|$ends|$left|$laps")
+        emit(mut out, "shows ${it.shown_secs(now)}|${it.progress(now).to_f64()}|${it.row_clock(now)}|${it.row_meta(now, zone)}|${it.subtitle(now, zone)}")
+        if it.kind == .Stopwatch { emit(mut out, "laps ${it.laps_text(now)}") }
+        if it.kind.is_scheduled() { emit(mut out, "badge ${timers.due_short_text(it.ends_ms, now, zone)}") }
+    }
+    let primary: str = "none"
+    if t.primary() is .Some(id) {
+        for i in 0..t.items.len() {
+            if t.items[i].id == id { primary = "$i" }
+        }
+    }
+    let due: str = if t.next_due(now) is .Some(ms) { "${ms / 1000}" } else { "none" }
+    emit(mut out, "menu ${t.menu_title(now)}|$primary|$due")
+}

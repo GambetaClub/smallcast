@@ -1,0 +1,191 @@
+namespace online
+
+const PANE_EDGE: f32 = 19.0
+const HALF: f32 = 375.0
+const PANE_W: f32 = 337.0
+const CAPTION_H: f32 = 24.0
+const LINE_H: f32 = 21.0
+const CHOICES_SHOWN: u64 = 6
+
+priv fn source_label(t: Translator) -> str {
+    if t.from == DETECT && language(t.detected) is .Some(i) && i != DETECT { return "${language_name(i)} (Detected)" }
+    language_name(t.from)
+}
+
+/// "97 characters · 19 words".
+priv fn counts(text: str) -> str {
+    let characters: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        at = ui.next_utf8_cluster(text, at, text.len())
+        characters += 1
+    }
+    let words: u64 = 0
+    let inside = false
+    for c in text.chars() {
+        let blank = std.text.is_whitespace(std.text.Char(c))
+        if !blank && !inside { words += 1 }
+        inside = !blank
+    }
+    let a = "${grouped("$characters")} ${if characters == 1 { "character" } else { "characters" }}"
+    "$a · ${grouped("$words")} ${if words == 1 { "word" } else { "words" }}"
+}
+
+priv fn wrap(mut v: ui.View<TranslateMsg>, text: str, font: ui.Font, width: f32) -> Vec<str> {
+    let lines: Vec<str> = []
+    for paragraph in text.split("\n") {
+        let line = ""
+        for word in paragraph.split(" ") {
+            let longer = if line.is_empty() { word.clone() } else { "$line $word" }
+            if v.measure_text(longer, font) <= width {
+                line = move longer
+                continue
+            }
+            if !line.is_empty() { lines.push(line.clone()) }
+            line = ""
+            // A word wider than the pane, and text without spaces, break between letters.
+            let at: u64 = 0
+            while at < word.len() {
+                let next = ui.next_utf8_cluster(word, at, word.len())
+                let wider = "$line${word[at..next]}"
+                if !line.is_empty() && v.measure_text(wider, font) > width {
+                    lines.push(line.clone())
+                    line = word[at..next].clone()
+                } else { line = move wider }
+                at = next
+            }
+        }
+        lines.push(move line)
+    }
+    lines
+}
+
+priv fn pill(mut v: ui.View<TranslateMsg>, key: str, symbol_name: str, label: str, c: look.Colors, move msg: TranslateMsg) {
+    let back = v.style(ui.Style { bg: .Some(c.fill_3), hover_bg: .Some(c.fill_4), radius: look.PILL_RADIUS, font: ui.Font.sized(0.0, ui.FACE_REGULAR), pad: ui.Insets.zero() })
+    let wide = if label.is_empty() { 32.0 } else { v.measure_text(label, ui.Font.sized(look.TYPE_LABEL, ui.FACE_MEDIUM)) + 46.0 }
+    let name = if label.is_empty() { "Swap Languages" } else { label.clone() }
+    v.stack(key, ui.Box { w: .Fixed(wide), h: .Fixed(32.0) }) { mut v =>
+        v.button_box("pick", name, .Fill, .Fill, back, move msg)
+        v.row("words", ui.Box { h: .Fill, gap: 8.0, align: .Center, justify: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+            let ink = v.style(ui.Style { color: .Some(c.dim) })
+            v.icon_styled("symbol", symbol_name, ui.Size { w: 16.0, h: 16.0 }, ui.IconSpec {}, ink)
+            if !label.is_empty() {
+                let text = look.text_style(mut v, look.TYPE_LABEL, ui.FACE_MEDIUM, c.dim)
+                v.text_box("label", label, .Hug, .Hug, text)
+            }
+        }
+    }
+}
+
+priv fn language_bar(t: Translator, mut v: ui.View<TranslateMsg>, c: look.Colors) {
+    v.stack("head", ui.Box { h: .Fixed(look.SEARCH_H - look.BORDER) }) { mut v =>
+        v.row("pills", ui.Box { h: .Fill, align: .Center }) { mut v =>
+            v.row("from", ui.Box { w: .Fixed(HALF - 16.0), justify: .Center }) { mut v => pill(mut v, "pill", "globe", source_label(t), c, .Languages { target: false }) }
+            pill(mut v, "swap", "arrow.left.arrow.right", "", c, .Swap)
+            v.row("to", ui.Box { w: .Fixed(HALF - 16.0), justify: .Center }) { mut v => pill(mut v, "pill", "globe", language_name(t.to), c, .Languages { target: true }) }
+        }
+        v.row("header", ui.Box { w: .Hug, ..look.header_box() }) { mut v => look.back(mut v, c, .Close) }
+    }
+}
+
+priv fn panes(t: Translator, mut v: ui.View<TranslateMsg>, c: look.Colors) {
+    let text = source_text(t)
+    let height = look.HEIGHT - look.SEARCH_H - look.FOOTER_H - CAPTION_H
+    v.row("panes", ui.Box { h: .Fixed(height + CAPTION_H) }) { mut v =>
+        v.col("left", ui.Box { w: .Fixed(HALF), pad: ui.Insets.xy(PANE_EDGE, 0.0) }) { mut v =>
+            look.area(mut v, "source", "Type or paste text", t.source, look.AreaSpec { w: PANE_W, h: height }, c) { move change => .Edit { change: move change } }
+            let small = look.text_style(mut v, look.TYPE_MICRO, ui.FACE_REGULAR, c.faint)
+            let cut = if std.text.trim(text).len() > TEXT_MAX { " · ${grouped("$TEXT_MAX")}-byte limit" } else { "" }
+            v.text_box("counts", "${counts(text)}$cut", .Fill, .Fixed(CAPTION_H), small)
+        }
+        let divider = v.style(ui.Style { bg: .Some(c.line) })
+        v.rect("divider", ui.Box { w: .Fixed(look.RULE_W), h: .Fill, style: divider })
+        v.col("right", ui.Box { w: .Fill, pad: ui.Insets.xy(PANE_EDGE, 0.0) }) { mut v =>
+            let font = ui.Font.sized(look.TYPE_HEADLINE, ui.FACE_REGULAR)
+            let ready = t.ready()
+            let (shown, ink) = if ready { (t.result.clone(), c.title) }
+                else if t.stage == .Failed { (t.error.clone(), c.warn) }
+                else if t.stage == .Translating { ("Translating…", c.faint) }
+                else if !std.text.trim(text).is_empty() && !t.armed { ("⌘↵ sends this text to Google Translate", c.faint) }
+                else { ("Translation", c.faint) }
+            let style = v.style(ui.Style { font, color: .Some(ink) })
+            let lines = wrap(mut v, shown, font, PANE_W - 4.0)
+            v.scroll("result", ui.Box { h: .Fixed(height) }) { mut v =>
+                for i in 0..lines.len() {
+                    v.row_ix(i, ui.Box { h: .Fixed(LINE_H) }) { mut v => v.text_box("line", lines[i], .Fill, .Fill, style) }
+                }
+            }
+            let small = look.text_style(mut v, look.TYPE_MICRO, ui.FACE_REGULAR, c.faint)
+            v.text_box("counts", if ready { "${counts(t.result)} · Google Translate" } else { "Google Translate" }, .Fill, .Fixed(CAPTION_H), small)
+        }
+    }
+}
+
+priv fn picker(t: Translator, mut v: ui.View<TranslateMsg>, c: look.Colors) {
+    let .Some(p) = t.picker else { return }
+    let offered = offered_languages(t)
+    let selected = if offered.is_empty() { 0 } else { std.num.min(p.selected, offered.len() - 1) }
+    let first = if selected >= CHOICES_SHOWN { selected + 1 - CHOICES_SHOWN } else { 0 }
+    let current = if p.target { t.to } else { t.from }
+    let sheet = v.style(ui.Style { bg: .Some(c.popover), radius: look.POPOVER_RADIUS, border_w: 1.0, border: .Some(c.popover_rim), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.3 })
+    let at_right: f32 = if p.target { look.POPOVER_INSET } else { look.WIDTH - look.POPOVER_W - look.POPOVER_INSET }
+    v.col("over", ui.Box { h: .Fill, justify: .End, align: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: at_right, bottom: look.POPOVER_INSET } }) { mut v =>
+        v.col("languages", ui.Box { w: .Fixed(look.POPOVER_W), style: sheet, pad: ui.Insets.all(look.POPOVER_PAD) }) { mut v =>
+            for k in first..std.num.min(offered.len(), first + CHOICES_SHOWN) {
+                let i = offered[k]
+                let back = v.style(ui.Style { font: ui.Font.sized(0.0, ui.FACE_REGULAR), pad: ui.Insets.zero(), ..look.row_style(c, k == selected) })
+                v.stack_ix(k, ui.Box { h: .Fixed(look.POPOVER_ROW_H) }) { mut v =>
+                    v.button_box("choose", language_name(i), .Fill, .Fill, back, .Choose { at: k })
+                    v.row("words", ui.Box { h: .Fill, gap: 10.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+                        let ink = v.style(ui.Style { color: .Some(c.dim) })
+                        v.icon_styled("mark", if i == current { "checkmark" } else { "globe" }, ui.Size { w: 13.0, h: 13.0 }, ui.IconSpec {}, ink)
+                        let name = look.text_style(mut v, look.TYPE_LABEL, ui.FACE_REGULAR, c.ink)
+                        v.text_box("name", language_name(i), .Fill, .Hug, name)
+                    }
+                }
+            }
+            look.rule(mut v, "rule", c)
+            look.field(mut v, "filter", "Filter languages…", p.filter, c) { move change => .Filter { change: move change } }
+        }
+    }
+}
+
+priv fn shortcuts(t: Translator, mut v: ui.View<TranslateMsg>) {
+    let plain = ui.Mods {}
+    let cmd = ui.Mods { cmd: true }
+    if t.picker.is_some() {
+        v.key(.Escape, plain, .Dismiss)
+        v.key(.Up, plain, .Up)
+        v.key(.Down, plain, .Down)
+        v.key(.Enter, plain, .Choose { at: match t.picker { .Some(p) => p.selected, .None => 0 } })
+        return
+    }
+    v.key(.Escape, plain, .Close)
+    v.key(.Enter, plain, if t.ready() { .Copy } else { .Translate })
+    v.key(.Enter, cmd, if t.ready() { .Copy } else { .Translate })
+    v.key(.Enter, ui.Mods { cmd: true, shift: true }, .Paste)
+    v.key(.Char('s'), cmd, .Swap)
+    v.key(.Char('l'), cmd, .Languages { target: true })
+    v.key(.Char('l'), ui.Mods { cmd: true, shift: true }, .Languages { target: false })
+    v.key(.Char('o'), cmd, .OpenPage)
+}
+
+/// The whole view at the panel's size.
+pub fn draw_translator(t: Translator, mut v: ui.View<TranslateMsg>, c: look.Colors) {
+    shortcuts(t, mut v)
+    let outer = look.frame_box(mut v, c)
+    let inner = look.rim_box(mut v, c)
+    v.col("translator", outer) { mut v => v.stack("rim", inner) { mut v =>
+        v.col("front", ui.Box { h: .Fill }) { mut v =>
+            language_bar(t, mut v, c)
+            panes(t, mut v, c)
+            let hints = if t.ready() {
+                [look.Hint { keys: "⌘↵", what: "Copy" }, look.Hint { keys: "⌘⇧↵", what: "Paste" }, look.Hint { keys: "⌘S", what: "Swap" }]
+            } else {
+                [look.Hint { keys: "⌘↵", what: if t.stage == .Failed { "Retry" } else { "Translate" } }, look.Hint { keys: "⌘S", what: "Swap" }, look.Hint { keys: "⌘O", what: "Open in Browser" }]
+            }
+            look.footer(mut v, c, hints, "character.bubble", "Translate")
+        }
+        picker(t, mut v, c)
+    } }
+}

@@ -1,0 +1,149 @@
+namespace switchblade
+
+priv fn pz_line(mut out: std.bytes.Bytes, text: str) {
+    out.push_str(text.replace("\n", "\\n").replace("\t", "\\t"))
+    out.push_str("\n")
+}
+
+priv fn pz_number(s: str) -> u64 { (try std.num.parse_u64(s)).ok() ?? 0 }
+
+priv fn pz_history32(h: Vec<u32>) -> str {
+    let out = ""
+    for v in h { out.push("$v,") }
+    out
+}
+
+priv fn pz_history64(h: Vec<u64>) -> str {
+    let out = ""
+    for v in h { out.push("$v,") }
+    out
+}
+
+priv fn pz_values32(values: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for v in std.text.split(values, ",") { if !v.is_empty() { sysmon_hist_push(mut out, pz_number(v).to_u32(), SYSMON_HIST_LEN) } }
+    out
+}
+
+priv fn pz_values64(values: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for v in std.text.split(values, ",") { if !v.is_empty() { sysmon_hist_push64(mut out, pz_number(v), SYSMON_HIST_LEN) } }
+    out
+}
+
+priv fn pz_milli(v: f32) -> i64 { (v * 100.0).round().to_i64() }
+
+priv fn pz_curve(mut out: std.bytes.Bytes, vals: Vec<f32>) {
+    let vs = LauncherViewState.new()
+    sysmon_emit_spark(mut vs, ui.Rect.new(0.0, 0.0, 218.0, 136.0), vals, ui.Color.from_rgb(0x69b5ff, 0.95), true, 1.1)
+    let text = "curve"
+    for s in vs.buffers.strokes {
+        let a = std.simd.f32x4.to_array(s.ctrl)
+        let b = std.simd.f32x4.to_array(s.end_w)
+        text.push(" ${pz_milli(a[0])} ${pz_milli(a[1])} ${pz_milli(a[2])} ${pz_milli(a[3])} ${pz_milli(b[0])} ${pz_milli(b[1])}")
+    }
+    pz_line(mut out, text)
+    let fill = "fill"
+    for t in vs.buffers.tris {
+        let a = std.simd.f32x2.to_array(t.a)
+        let b = std.simd.f32x2.to_array(t.b)
+        let d = std.simd.f32x2.to_array(t.c)
+        let ia = std.simd.f16x4.to_array(t.ink_a)
+        let ib = std.simd.f16x4.to_array(t.ink_b)
+        fill.push(" ${pz_milli(a[0])} ${pz_milli(a[1])} ${pz_milli(b[0])} ${pz_milli(b[1])} ${pz_milli(d[0])} ${pz_milli(d[1])} ${pz_milli(ia[3].to_f32())} ${pz_milli(ib[3].to_f32())}")
+    }
+    pz_line(mut out, fill)
+}
+
+test "parity evaluate" {
+    provide { std.sys.Host } {
+        let cases = std.sys.Fs.read_text("@CASES@")?
+        let out = std.bytes.Bytes.new()
+        let system = SysMonState {}
+        for row in std.text.split(cases, "\n") {
+            if row.is_empty() { continue }
+            let parts = std.text.split(row, "\t")
+            match parts[0] {
+                "reset" => system = SysMonState {}
+                "sample" => {
+                    let raw = parts[2].replace("\\t", "\t").replace("\\n", "\n")
+                    if parse_sysmon_sample(raw) is .Some(sample) { SysMonState.apply(mut system, sample) }
+                    pz_line(mut out, "${sysmon_summary(system)}|cpu ${pz_history32(system.cpu_hist)}|mem ${pz_history32(system.mem_hist)}|rx ${pz_history64(system.rx_hist)}|tx ${pz_history64(system.tx_hist)}")
+                }
+                "format" => {
+                    let v = pz_number(parts[1])
+                    let minutes = (v % 100_000).to_i32() - 10
+                    pz_line(mut out, "${sysmon_fmt_pct((v % 1001).to_u32())}|${sysmon_fmt_mem(v)}|${sysmon_fmt_disk(v)}|${sysmon_fmt_rate(v)}|${sysmon_fmt_minutes(minutes)}")
+                }
+                "rate" => pz_line(mut out, "${sysmon_rate_bps(pz_number(parts[1]), pz_number(parts[2]), pz_number(parts[3]))} ${sysmon_pct_x10(pz_number(parts[1]), pz_number(parts[2]))}")
+                "iface" => pz_line(mut out, "${sysmon_net_counted(parts[1])}")
+                "cpu" => {
+                    let h = pz_values32(parts[1])
+                    pz_curve(mut out, sysmon_unit_x10(h, sysmon_cpu_scale(sysmon_hist_peak(h))))
+                }
+                "memory" => pz_curve(mut out, sysmon_unit_x10(pz_values32(parts[1]), 1000))
+                "network" => {
+                    let rx = pz_values64(parts[1])
+                    let tx = pz_values64(parts[2])
+                    let peak = sysmon_peak(rx, tx)
+                    pz_curve(mut out, sysmon_unit_rate(rx, peak))
+                    pz_curve(mut out, sysmon_unit_rate(tx, peak))
+                }
+                "flow" => provide { AppTest } {
+                    let host = HostHandle { raw: 0 }
+                    let st = test_launcher(ViewMode.Processes, true)
+                    let vs = LauncherViewState.new()
+                    st.catalog.cmds = builtin_commands()
+                    st.visible = true
+                    st.live.procs = parse_processes_tsv(parts[1].replace("\\t", "\t").replace("\\n", "\n"), 0)
+                    st.live.proc_indices = process_view_indices(st.live.procs, "", false)
+                    let now: u64 = 1_000_000_000
+                    for op in std.text.split(parts[2], ",") {
+                        now += if op == "wait" { 6_000_000_000 } else { 100_000_000 }
+                        if st.overlay.toast_until_ns > 0 && now >= st.overlay.toast_until_ns { app_clear_toast(mut st) }
+                        // Their question also lapses with time, which their key handler alone does not see.
+                        if st.overlay.confirm_until_ns > 0 && now > st.overlay.confirm_until_ns { let _ = app_clear_system_confirm(mut st) }
+                        let key: u32 = match op {
+                            "down" => KEY_DOWN, "up" => KEY_UP, "pagedown" => KEY_PAGEDOWN, "pageup" => KEY_PAGEUP, "top" => KEY_HOME, "bottom" => KEY_END,
+                            "enter" | "force" => KEY_RETURN, "tab" => KEY_TAB, "esc" => KEY_ESCAPE, "erase" | "back" => KEY_BACKSPACE, _ => 0,
+                        }
+                        if op == "force" || (op == "erase" && st.query.len() == 0) {
+                            app_handle_key(mut st, mut vs, host, key, MOD_CMD, now)
+                        } else if op == "copy" {
+                            app_handle_key(mut st, mut vs, host, 'c', MOD_CMD | MOD_SHIFT, now)
+                        } else if op == "refresh" {
+                            app_handle_key(mut st, mut vs, host, 'r', MOD_CMD, now)
+                        } else if key != 0 && op != "erase" {
+                            app_handle_key(mut st, mut vs, host, key, 0, now)
+                        } else if key == 0 && op != "wait" {
+                            app_handle_text(mut st, mut vs, host, op.byte(0).to_i32(), now)
+                        }
+                        if !(st.mode is ViewMode.Processes) {
+                            pz_line(mut out, "$op: left")
+                            break
+                        }
+                        let chosen = if st.selected < st.live.proc_indices.len() { "${st.live.procs[st.live.proc_indices[st.selected]].pid}" } else { "-" }
+                        pz_line(mut out, "$op: ${st.live.proc_indices.len()} rows, at $chosen, scroll ${pz_milli(st.scroll_y)}, '${st.query}', ${st.overlay.toast}")
+                    }
+                }
+                "list" => {
+                    let raw = parts[5].replace("\\t", "\t").replace("\\n", "\n")
+                    let all = parse_processes_tsv(raw, pz_number(parts[6]).to_u32())
+                    let query = parts[3].replace("\\t", "\t")
+                    let shown = process_view_indices(all, query, parts[4] == "1")
+                    let ids = "rows ${shown.len()}:"
+                    for i in shown { ids.push(" ${all[i].pid}") }
+                    pz_line(mut out, ids)
+                    for k in 0..std.num.min(shown.len(), 6) {
+                        let p = all[shown[k]]
+                        let refused = if proc_is_protected(p) { proc_protected_toast(p) } else { "" }
+                        let ask = if p.port > 0 { "${proc_kill_confirm_toast(p.name, p.pid, p.port, false, Platform.MacOS)}|${proc_kill_confirm_toast(p.name, p.pid, p.port, true, Platform.MacOS)}" } else { "" }
+                        pz_line(mut out, "${proc_title(p)}|${process_view_meta(p)}|${proc_app_bundle_path(p.command)}|$refused|$ask")
+                    }
+                }
+                _ => ()
+            }
+        }
+        std.sys.Fs.write("@OUTPUT@", out.into_vec())?
+    }
+}

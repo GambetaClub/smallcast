@@ -1,0 +1,202 @@
+namespace storage
+
+pub const BREW_PREFIXES: [str; 2] = ["/opt/homebrew", "/usr/local"]
+
+/// The Homebrew install that put an app where it is.
+@derive(Eq)
+pub struct Cask {
+    pub name: str
+    pub zap: bool
+    pub brew: str
+    /// The receipt, the definition and the settings, as read: a change in any of them is a changed install.
+    pub evidence: str
+}
+
+priv fn json(path: str) -> Option<(std.json.Value, str)> needs { Disk, std.sys.Fs } {
+    if Disk.canonical(path) == 0 { return .None }
+    let s = stat(path) ?? return .None
+    if s.kind != KIND_FILE || s.bytes > 4_194_304 { return .None }
+    let read: Option<str> = try std.sys.Fs.read_text(path)
+    let text = read ?? return .None
+    let .Ok(v) = try std.json.Value.parse(text) else { return .None }
+    if !(v is .Object { .. }) { return .None }
+    .Some((v, text))
+}
+
+priv fn field(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    let .Ok(x) = try v.get(key) else { return .None }
+    if x is .Null { return .None }
+    .Some(x)
+}
+
+priv fn text(v: std.json.Value, key: str) -> Option<str> {
+    if field(v, key) is .Some(.Str { value }) { .Some(value.clone()) } else { .None }
+}
+
+priv fn is_text(v: std.json.Value, want: str) -> bool {
+    if v is .Str { value } { value == want } else { false }
+}
+
+/// Absent, or exactly `want`.
+priv fn agrees(v: std.json.Value, key: str, want: str) -> bool {
+    if field(v, key) is .Some(x) { is_text(x, want) } else { true }
+}
+
+priv fn lower_or_digit(c: u8) -> bool { (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') }
+
+priv fn made_of(s: str, more: str) -> bool {
+    if s.len() == 0 || !lower_or_digit(s.byte(0)) { return false }
+    for i: u64 in 1..s.len() {
+        let c = s.byte(i)
+        if !lower_or_digit(c) && !(c < 128 && more.contains(s[i..i + 1])) { return false }
+    }
+    true
+}
+
+pub fn is_token(s: str) -> bool { s.len() < 128 && !s.contains("..") && made_of(s, "+_.@-") }
+
+/// `owner/repo`; neither part can start with a dash or a dot.
+pub fn is_tap(s: str) -> bool {
+    if s.len() < 3 || s.len() >= 160 || s.contains("..") { return false }
+    let parts = s.split("/")
+    parts.len() == 2 && made_of(parts[0], "._-") && made_of(parts[1], "._-")
+}
+
+pub fn is_cask_ref(s: str) -> bool {
+    let parts = s.split("/")
+    if parts.len() == 1 { return is_token(s) }
+    parts.len() == 3 && is_tap("${parts[0]}/${parts[1]}") && is_token(parts[2])
+}
+
+priv fn parent(path: str) -> str { std.path.parent(path) ?? "" }
+
+priv fn leaf(path: str) -> str {
+    let parts = path.split("/")
+    if parts.len() == 0 { "" } else { parts[parts.len() - 1].clone() }
+}
+
+/// What a staged link says was installed, and where.
+pub struct Install { pub token: str, pub version: str, pub source: str, pub app: str, pub home: str }
+
+/// The cask's full name and whether it has `zap`, if receipt, definition and settings agree on this app.
+pub fn match_receipt(install: Install, receipt: std.json.Value, definition: std.json.Value, config: Option<std.json.Value>) -> Option<(str, bool)> {
+    let token = install.token.clone()
+    let version = install.version.clone()
+    let source = install.source.clone()
+    let app = install.app.clone()
+    let home = install.home.clone()
+    let origin = field(receipt, "source") ?? return .None
+    let tap = text(origin, "tap") ?? return .None
+    if !is_token(token) || !(text(origin, "version") == .Some(version.clone())) || !is_tap(tap)
+        || !agrees(definition, "token", token) || !agrees(definition, "version", version) { return .None }
+    let full = if tap == "homebrew/cask" { token.clone() } else { "$tap/$token" }
+    if !agrees(definition, "tap", tap) || !agrees(definition, "full_token", full) { return .None }
+    let dir = "/Applications"
+    if config is .Some(c) {
+        for key in ["default", "env", "explicit"] {
+            if field(c, key) is .Some(options) {
+                if !(options is .Object { .. }) { return .None }
+                if field(options, "appdir") is .Some(d) {
+                    let .Str { value } = d else { return .None }
+                    dir = value.clone()
+                }
+            }
+        }
+    }
+    if dir.starts_with("~/") { dir = "$home${dir[1..dir.len()]}" }
+    if dir != parent(app) { return .None }
+    let artifacts = field(receipt, "uninstall_artifacts") ?? field(definition, "artifacts") ?? return .None
+    let .List { items } = artifacts else { return .None }
+    let found = false
+    let zap = false
+    for i: u64 in 0..items.len() {
+        let a = artifacts.at(i) ?? return .None
+        if !(a is .Object { .. }) { return .None }
+        if field(a, "zap").is_some() { zap = true }
+        let .Some(args) = field(a, "app") else { continue }
+        let .List { items: parts } = args else { return .None }
+        if found || parts.len() == 0 || parts.len() > 2 || !is_text(args.at(0) ?? return .None, source) { return .None }
+        let name = leaf(source)
+        if parts.len() == 2 {
+            let options = args.at(1) ?? return .None
+            if !(options is .Object { .. }) { return .None }
+            if field(options, "target") is .Some(t) {
+                let .Str { value } = t else { return .None }
+                name = value.clone()
+            }
+        }
+        if name != leaf(app) || !agrees(a, "target", app) { return .None }
+        found = true
+    }
+    if !found { return .None }
+    .Some((full, zap))
+}
+
+priv fn names(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let .Ok(entries) = try std.sys.Fs.list(dir) else { return [] }
+    let out: Vec<str> = []
+    for e in entries {
+        if !e.name.starts_with(".") { out.push(e.name.clone()) }
+    }
+    out.sort()
+    out
+}
+
+/// `Failed` is an app linked from a cask that cannot be proven: it must not be removed by hand.
+pub enum CaskFound {
+    None
+    One { cask: Cask }
+    Unclear
+}
+
+pub fn find_cask(app: str, home: str, prefixes: [str]) -> CaskFound needs { Disk, std.sys.Fs } {
+    let found: Option<Cask> = .None
+    for prefix in prefixes {
+        let room = "$prefix/Caskroom"
+        let brew = "$prefix/bin/brew"
+        for token in names(room) {
+            let root = "$room/$token"
+            if Disk.canonical(root) == 0 { continue }
+            for version in names(root) {
+                let stage = "$root/$version"
+                if Disk.canonical(stage) == 0 { continue }
+                for source in names(stage) {
+                    if !std.text.lower(source).ends_with(".app") { continue }
+                    let link = "$stage/$source"
+                    let buf = scratch(4096)
+                    let n = Disk.link(link, mut buf)
+                    if n == 0 || Disk.same(link, app) == 0 { continue }
+                    if found.is_some() || text_of(buf, n) != app || stat(brew).is_none() { return .Unclear }
+                    let install = Install { token: token.clone(), version: version.clone(), source: source.clone(), app: app.clone(), home: home.clone() }
+                    let cask = proven(root, install, brew) ?? return .Unclear
+                    found = .Some(cask)
+                }
+            }
+        }
+    }
+    if found is .Some(cask) { .One { cask: cask.clone() } } else { .None }
+}
+
+priv fn proven(root: str, install: Install, brew: str) -> Option<Cask> needs { Disk, std.sys.Fs } {
+    let token = install.token.clone()
+    let version = install.version.clone()
+    let meta = "$root/.metadata"
+    let (receipt, receipt_text) = json("$meta/INSTALL_RECEIPT.json") ?? return .None
+    let settings = "$meta/config.json"
+    let config: Option<std.json.Value> = .None
+    let config_text = ""
+    if json(settings) is .Some(pair) {
+        config = .Some(pair.0.clone())
+        config_text = pair.1.clone()
+    } else if stat(settings).is_some() { return .None }
+    for other in names(meta) {
+        if other == version { continue }
+        if stat("$meta/$other") is .Some(s) && s.kind == KIND_FOLDER { return .None }
+    }
+    let history = "$meta/$version"
+    let times = names(history)
+    if times.len() != 1 { return .None }
+    let (definition, definition_text) = json("$history/${times[0]}/Casks/$token.json") ?? return .None
+    let (name, zap) = match_receipt(install, receipt, definition, config) ?? return .None
+    .Some(Cask { name, zap, brew: brew.clone(), evidence: "$receipt_text\n$definition_text\n$config_text" })
+}

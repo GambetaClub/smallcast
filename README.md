@@ -39,8 +39,8 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/theme-dark.webp"><img src="docs/assets/theme-light.webp" alt="The results for the word notes in the Simple theme"></picture>
-      <br><b>Simple</b><br>Follows the light or dark look of macOS.
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/theme-dark.webp"><img src="docs/assets/theme-light.webp" alt="The results for the word notes in the System theme"></picture>
+      <br><b>System</b><br>Follows the light or dark look of macOS.
     </td>
     <td width="50%" valign="top">
       <img src="docs/assets/theme-blood.webp" alt="The same results in the Blood theme: black, with a dark red row and a red cursor">
@@ -49,7 +49,7 @@
   </tr>
 </table>
 
-<p align="center">Two themes. Switch in Preferences (<kbd>⌘</kbd> <kbd>,</kbd>) → Theme.</p>
+<p align="center">Four themes: System, Light, Dark and Blood. Switch in Preferences (<kbd>⌘</kbd> <kbd>,</kbd>) → Theme.</p>
 
 ## The numbers
 
@@ -115,7 +115,7 @@ The goal was ten times faster, lighter and smaller. It got to about half the siz
   </tr>
 </table>
 
-**Also built in:** sums (`1280 * 0.75`), Claude Code skills, lock, sleep, restart and empty trash, ranking that learns from your use (off by default), import from Raycast, backup to a git repository, start at login, and a dark red theme called Blood.
+**Also built in:** sums (`1280 * 0.75`), Claude Code skills, lock, sleep, restart and empty trash, graphs of what the Mac is doing, a list of processes to search and quit, ranking that learns from your use (off by default), import from Raycast, backup to a git repository, start at login, and a dark red theme called Blood.
 
 ## Install
 
@@ -174,7 +174,7 @@ Until December 2026 smallcast was a [Tauri](https://tauri.app) app: a web page i
 5. Kept clipboard text, sensitive snippets and the learned ranking out of the git backup. The old app included them.
 6. Measured both apps, then moved the new one to this repository. The old code and its history are in [smallcast-tauri](https://github.com/GambetaClub/smallcast-tauri).
 
-**Left behind:** custom theme files, and the lists of coding agents, Vite servers, Docker containers, system stats and GitHub, which were [almost never used](docs/adr/0003-fewer-commands.md). [Why Blood, and what was rejected](docs/adr/0001-rewrite-in-blood-beside-the-tauri-app.md).
+**Left behind:** custom theme files, and the lists of coding agents, Vite servers, Docker containers and GitHub, which were [almost never used](docs/adr/0003-fewer-commands.md). [Why Blood, and what was rejected](docs/adr/0001-rewrite-in-blood-beside-the-tauri-app.md).
 
 ## Shortcuts
 

@@ -10,6 +10,7 @@ Package {
         Dep { name: "live", source: .Path { path: "../pkg/live" }, allow_ffi: true }
         Dep { name: "look", source: .Path { path: "../pkg/look" }, allow_ffi: true }
         Dep { name: "migrate", source: .Path { path: "../pkg/migrate" }, caps: [.Clock, .Fs, .Stdio] }
+        Dep { name: "monitor", source: .Path { path: "../pkg/monitor" }, allow_ffi: true }
         Dep { name: "preferences", source: .Path { path: "../pkg/preferences" }, allow_ffi: true }
         Dep { name: "rank", source: .Path { path: "../pkg/rank" }, allow_ffi: true }
         Dep { name: "reports", source: .Path { path: "../pkg/reports" }, allow_ffi: true }
@@ -19,9 +20,9 @@ Package {
     ffi: Ffi {
         symbols: ["blood_ui_post_event", "sc_*"]
         macos: Link {
-            c_sources: ["mac/native.m", "mac/pasteboard.m", "mac/paste.m", "mac/thumbnail.m", "mac/drag.m", "mac/question.m", "mac/chooser.m", "mac/login.m", "mac/updates.m"]
+            c_sources: ["mac/native.m", "mac/pasteboard.m", "mac/paste.m", "mac/thumbnail.m", "mac/drag.m", "mac/question.m", "mac/chooser.m", "mac/login.m", "mac/updates.m", "mac/monitor.m"]
             c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra"]
-            frameworks: ["Accelerate", "AppKit", "Carbon", "Foundation", "ImageIO", "QuartzCore", "ServiceManagement", "UniformTypeIdentifiers"]
+            frameworks: ["Accelerate", "AppKit", "Carbon", "CoreFoundation", "Foundation", "IOKit", "ImageIO", "QuartzCore", "ServiceManagement", "UniformTypeIdentifiers"]
         }
     }
 }

@@ -1,0 +1,122 @@
+namespace templates
+
+priv const DAY_S: i64 = 86400
+// 0001-01-01 and 9999-12-31 as days since 1970-01-01.
+priv const FIRST_DAY: i64 = -719162
+priv const LAST_DAY: i64 = 2932896
+
+priv const MONTHS: [str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+priv const WEEKDAYS: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+// An offset that leaves the calendar is dropped.
+priv fn shifted(local_s: i64, offset_secs: i64, offset_months: i64) -> i64 {
+    let to = local_s + offset_secs
+    if offset_months != 0 {
+        let (year, month, day) = civil(std.i64.div_floor(local_s, DAY_S))
+        let total = year * 12 + month - 1 + offset_months
+        let new_year = std.i64.div_floor(total, 12)
+        if new_year < 1 || new_year > 9999 { return local_s }
+        let new_month = std.i64.rem_floor(total, 12) + 1
+        to = day_number(new_year, new_month, std.num.min(day, month_length(new_year, new_month))) * DAY_S + std.i64.rem_floor(local_s, DAY_S)
+    }
+    let day = std.i64.div_floor(to, DAY_S)
+    if day < FIRST_DAY || day > LAST_DAY { local_s } else { to }
+}
+
+priv fn month_length(year: i64, month: i64) -> i64 {
+    let next = if month == 12 { day_number(year + 1, 1, 1) } else { day_number(year, month + 1, 1) }
+    next - day_number(year, month, 1)
+}
+
+// Howard Hinnant's civil_from_days and days_from_civil.
+priv fn civil(days: i64) -> (i64, i64, i64) {
+    let z = days + 719468
+    let era = std.i64.div_floor(z, 146097)
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let month = if mp < 10 { mp + 3 } else { mp - 9 }
+    (yoe + era * 400 + (if month <= 2 { 1 } else { 0 }), month, doy - (153 * mp + 2) / 5 + 1)
+}
+
+priv fn day_number(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year }
+    let era = std.i64.div_floor(y, 400)
+    let yoe = y - era * 400
+    let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1
+    era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
+}
+
+// The letters of UTS #35 that are filled are y M d E H h m s a; `'…'` is literal and `''` is one quote.
+priv fn push_date(mut out: std.bytes.Bytes, local_s: i64, format: str) {
+    let b: [u8] = format
+    let days = std.i64.div_floor(local_s, DAY_S)
+    let clock = std.i64.rem_floor(local_s, DAY_S)
+    let (year, month, day) = civil(days)
+    let weekday: str = WEEKDAYS[std.i64.rem_floor(days + 4, 7).to_u64()]
+    let month_name: str = MONTHS[(month - 1).to_u64()]
+    let hour = clock / 3600
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c == '\'' {
+            i = push_quoted(mut out, b, i)
+            continue
+        }
+        let run: u64 = 1
+        while i + run < b.len() && b[i + run] == c { run += 1 }
+        i += run
+        if c == 'y' {
+            if run == 2 { push_number(mut out, year % 100, 2) } else { push_number(mut out, year, if run == 1 { 1 } else { 4 }) }
+        } else if c == 'M' {
+            if run <= 2 { push_number(mut out, month, run) }
+            else { out.push_str(month_name[0..if run == 3 { 3 } else if run == 5 { 1 } else { month_name.len() }]) }
+        } else if c == 'd' {
+            push_number(mut out, day, if run == 1 { 1 } else { 2 })
+        } else if c == 'E' {
+            out.push_str(weekday[0..if run <= 3 { 3 } else if run == 5 { 1 } else if run == 6 { 2 } else { weekday.len() }])
+        } else if c == 'H' {
+            push_number(mut out, hour, if run == 1 { 1 } else { 2 })
+        } else if c == 'h' {
+            push_number(mut out, if hour % 12 == 0 { 12 } else { hour % 12 }, if run == 1 { 1 } else { 2 })
+        } else if c == 'm' {
+            push_number(mut out, clock / 60 % 60, if run == 1 { 1 } else { 2 })
+        } else if c == 's' {
+            push_number(mut out, clock % 60, if run == 1 { 1 } else { 2 })
+        } else if c == 'a' {
+            out.push_str(if hour < 12 { "AM" } else { "PM" })
+        } else {
+            for _ in 0..run { out.push_byte(c) }
+        }
+    }
+}
+
+priv fn push_number(mut out: std.bytes.Bytes, n: i64, width: u64) {
+    let floor: i64 = 1
+    for _ in 1..width {
+        floor *= 10
+        if n < floor { out.push_byte('0') }
+    }
+    out.push_i64(n)
+}
+
+priv fn push_quoted(mut out: std.bytes.Bytes, b: [u8], open: u64) -> u64 {
+    if open + 1 < b.len() && b[open + 1] == '\'' {
+        out.push_byte('\'')
+        return open + 2
+    }
+    let i = open + 1
+    while i < b.len() {
+        if b[i] != '\'' {
+            out.push_byte(b[i])
+            i += 1
+        } else if i + 1 < b.len() && b[i + 1] == '\'' {
+            out.push_byte('\'')
+            i += 2
+        } else {
+            return i + 1
+        }
+    }
+    i
+}

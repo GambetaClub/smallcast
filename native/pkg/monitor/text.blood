@@ -1,0 +1,53 @@
+namespace monitor
+
+pub fn percent(x10: u64) -> str { "${x10 / 10}.${x10 % 10}%" }
+
+// One decimal under 100.
+fn scaled(v: u64, base: u64, per: str) -> str {
+    if v < base { return "$v B$per" }
+    let units = ["KB", "MB", "GB", "TB", "PB"]
+    let div = base
+    let i: u64 = 0
+    while i + 1 < units.len() && v / div >= base {
+        div *= base
+        i += 1
+    }
+    let x10 = v / div * 10 + (v % div * 10 + div / 2) / div
+    if x10 >= 1000 { "${x10 / 10} ${units[i]}$per" } else { "${x10 / 10}.${x10 % 10} ${units[i]}$per" }
+}
+
+pub fn memory_size(b: u64) -> str { scaled(b, 1024, "") }
+/// In steps of 1000, as Finder counts.
+pub fn disk_size(b: u64) -> str { scaled(b, 1000, "") }
+pub fn link_rate(b: u64) -> str { scaled(b, 1000, "/s") }
+
+pub fn duration(minutes: i64) -> str {
+    if minutes < 0 { return "—" }
+    let m = minutes.to_u64()
+    if m >= 60 { "${m / 60}h ${m % 60}m" } else { "${m}m" }
+}
+
+pub fn pressure_name(p: Pressure) -> str {
+    match p { .Normal => "Normal", .Warn => "Elevated", .Critical => "Critical" }
+}
+
+pub fn power_name(p: Power) -> str {
+    match p {
+        .Absent => "No battery"
+        .Discharging => "On battery"
+        .Charging => "Charging"
+        .Charged => "Charged"
+        .OnAc => "Not charging"
+    }
+}
+
+/// What Copy Summary copies.
+pub fn System.summary(s: System) -> str {
+    let cpu = if s.cpu.len() > 0 { percent(s.cpu_x10) } else { "—" }
+    let mem = if s.mem_total == 0 { "—" } else { "${memory_size(s.mem_used)} of ${memory_size(s.mem_total)} (${pressure_name(s.pressure)})" }
+    let disk = if s.disk_total == 0 { "—" } else { "${disk_size(s.disk_free)} free of ${disk_size(s.disk_total)}" }
+    let b = s.battery
+    let bat = if b.state == .Absent { "No battery" } else if b.percent < 0 { power_name(b.state) } else { "${b.percent}% ${power_name(b.state)}" }
+    let net = if s.received.len() > 0 { "↓ ${link_rate(s.rx_rate)} ↑ ${link_rate(s.tx_rate)}" } else { "—" }
+    "CPU: $cpu\nMemory: $mem\nDisk: $disk\nBattery: $bat\nNetwork: $net"
+}

@@ -1,0 +1,423 @@
+namespace online
+
+// The sentences accepted are Switchblade's (MIT); see THIRD_PARTY_NOTICES.
+
+/// A currency or coin that a query names.
+priv struct Unit { code: str, coin: bool }
+
+/// "10k USD in EUR", understood but not yet worked out.
+pub struct Sum {
+    pub amount: f64,
+    pub from: str,
+    pub to: str,
+    pub from_coin: bool,
+    pub to_coin: bool,
+}
+
+priv const SIGNS: [(str, str); 9] = [("r$", "USD:BRL"), ("rp", "IDR"), ("$", "USD"), ("€", "EUR"), ("£", "GBP"), ("¥", "JPY"), ("₹", "INR"), ("₩", "KRW"), ("₦", "NGN")]
+
+priv fn sign_at(s: str, at: u64) -> Option<(str, u64)> {
+    for i in 0..SIGNS.len() {
+        let (sign, raw_code) = SIGNS[i]
+        let end = at + sign.len()
+        if end > s.len() { continue }
+        let same = true
+        for k in 0..sign.len() { if std.text.ascii_lower(s.byte(at + k)) != sign.byte(k) { same = false } }
+        if !same { continue }
+        // "rp" must not be found inside "xrp" or "rpm".
+        if std.text.is_ascii_alpha(sign.byte(sign.len() - 1)) && ((at > 0 && std.text.is_ascii_alpha(s.byte(at - 1))) || (end < s.len() && std.text.is_ascii_alpha(s.byte(end)))) { continue }
+        let code = if raw_code == "USD:BRL" { "BRL" } else { raw_code }
+        return .Some((code.clone(), end))
+    }
+    .None
+}
+
+priv fn fiat_word(word: str) -> Option<str> {
+    let code = match word {
+        "dollar" => "USD", "euro" => "EUR", "sterling" => "GBP", "yen" => "JPY", "rmb" => "CNY", "rupiah" | "rp" => "IDR",
+        "forint" | "forints" => "HUF", "reais" => "BRL", "naira" => "NGN",
+        _ => ""
+    }
+    if !code.is_empty() { return .Some(code.clone()) }
+    let upper = std.text.upper(word)
+    if fiat_index(upper).is_some() { .Some(upper) } else { .None }
+}
+
+priv fn coin_word(word: str) -> Option<str> {
+    let code = match word {
+        "bitcoin" => "BTC", "ethereum" => "ETH", "solana" => "SOL", "ripple" => "XRP", "binancecoin" => "BNB", "cardano" => "ADA",
+        "dogecoin" => "DOGE", "avalanche" => "AVAX", "polkadot" => "DOT", "chainlink" => "LINK", "litecoin" => "LTC", "tether" => "USDT",
+        _ => ""
+    }
+    if !code.is_empty() { return .Some(code.clone()) }
+    let upper = std.text.upper(word)
+    if coin_index(upper).is_some() { .Some(upper) } else { .None }
+}
+
+priv fn known(word: str) -> Option<Unit> {
+    if fiat_word(word) is .Some(code) { return .Some(Unit { code, coin: false }) }
+    if coin_word(word) is .Some(code) { return .Some(Unit { code, coin: true }) }
+    .None
+}
+
+/// A word or plural naming money: the main ones first, then any code the rates know.
+priv fn unit_of(word: str, r: Rates) -> Option<Unit> {
+    if known(word) is .Some(u) { return .Some(move u) }
+    if word.len() > 1 && word.ends_with("s") && known(word[0..word.len() - 1].clone()) is .Some(u) { return .Some(move u) }
+    extra(word, r)
+}
+
+priv fn extra(word: str, r: Rates) -> Option<Unit> {
+    if word.len() != 3 { return .None }
+    let upper = std.text.upper(word)
+    for x in r.fiat { if x.code == upper { return .Some(Unit { code: upper, coin: false }) } }
+    .None
+}
+
+priv const PARTIAL: [(str, str); 45] = [
+    ("usd", "usd"), ("dollars", "usd"), ("eur", "eur"), ("euros", "eur"),
+    ("gbp", "gbp"), ("sterling", "gbp"), ("jpy", "jpy"), ("yen", "jpy"),
+    ("cad", "cad"), ("aud", "aud"), ("chf", "chf"), ("cny", "cny"), ("rmb", "rmb"),
+    ("krw", "krw"), ("inr", "inr"), ("mxn", "mxn"), ("sek", "sek"), ("sgd", "sgd"), ("hkd", "hkd"),
+    ("idr", "idr"), ("rupiah", "idr"), ("huf", "huf"), ("forints", "huf"), ("brl", "brl"), ("reais", "brl"),
+    ("ngn", "ngn"), ("naira", "ngn"),
+    ("bitcoin", "btc"), ("btc", "btc"), ("ethereum", "eth"), ("eth", "eth"),
+    ("solana", "sol"), ("sol", "sol"), ("xrp", "xrp"), ("bnb", "bnb"),
+    ("ada", "ada"), ("dogecoin", "doge"), ("doge", "doge"), ("avax", "avax"),
+    ("dot", "dot"), ("link", "link"), ("ltc", "ltc"), ("bch", "bch"), ("usdc", "usdc"), ("usdt", "usdt"),
+]
+
+/// A half typed target such as "eu" counts while it is being typed.
+priv fn target_of(word: str, r: Rates, may_guess: bool) -> Option<Unit> {
+    if unit_of(word, r) is .Some(u) { return .Some(move u) }
+    if !may_guess { return .None }
+    for i in 0..PARTIAL.len() {
+        if PARTIAL[i].0.starts_with(word) { return known(PARTIAL[i].1) }
+    }
+    .None
+}
+
+/// Codes that are also everyday words: in lower case they need a target.
+priv fn ambiguous(code: str) -> bool {
+    match code {
+        "ALL" | "CUP" | "TOP" | "TRY" | "PEN" | "MAD" | "BAM" | "GEL" | "BOB" | "SOS"
+        | "RON" | "ANG" | "MOP" | "STD" | "IMP" | "ERN" | "KID" | "MAN" | "GIP"
+        | "BTN" | "YER" | "TON" | "BAR" | "BIT" => true
+        _ => false
+    }
+}
+
+priv fn all_capitals(raw: str) -> bool {
+    if raw.len() != 3 { return false }
+    for i in 0..3u64 { if !std.text.is_ascii_upper(raw.byte(i)) { return false } }
+    true
+}
+
+@derive(Copy)
+priv struct Amount { value: f64, end: u64, shorthand: bool }
+
+/// `[sign] number [magnitude]`, the magnitude also right before a sign as in "10kR$".
+priv fn amount_at(s: str, at: u64) -> Option<Amount> {
+    let i = at
+    let negative = i < s.len() && s.byte(i) == '-'
+    if i < s.len() && (s.byte(i) == '-' || s.byte(i) == '+') { i += 1 }
+    let span = scan_decimal(s, i, true) ?? return .None
+    let (shift, end) = magnitude(s, span.end)
+    if shift == 0 && span.end < s.len() && letter_magnitude(s.byte(span.end)) > 0 && sign_at(s, span.end + 1).is_some() {
+        shift = letter_magnitude(s.byte(span.end))
+        end = span.end + 1
+    }
+    let size = span_value(s, i, span, shift) ?? return .None
+    .Some(Amount { value: if negative { -size } else { size }, end, shorthand: shift > 0 || span.under })
+}
+
+/// A unit at `at`: a sign, or a word with its own case kept for `all_capitals`.
+priv fn unit_at(s: str, lower: str, at: u64) -> Option<(str, u64)> {
+    if sign_at(lower, at) is .Some((code, end)) { return .Some((std.text.lower(code), end)) }
+    let end = skip_letters(lower, at)
+    if end == at { return .None }
+    // "km/h" is a speed, never money.
+    if end < lower.len() && lower.byte(end) == '/' { return .None }
+    .Some((lower[at..end].clone(), end))
+}
+
+priv fn connector_end(s: str, at: u64) -> Option<u64> {
+    if at >= s.len() { return .None }
+    if s.byte(at) == '=' { return .Some(at + 1) }
+    let rest = s[at..s.len()].clone()
+    if rest.starts_with("->") { return .Some(at + 2) }
+    if rest.starts_with("→") { return .Some(at + 3) }
+    let end = skip_letters(s, at)
+    let word = s[at..end].clone()
+    if word == "to" || word == "in" || word == "as" || word == "into" { .Some(end) } else { .None }
+}
+
+priv fn unfinished_connector(tail: str) -> bool {
+    match tail { "i" | "in" | "int" | "into" | "t" | "to" | "a" | "as" | "-" | "->" | "=" | "→" => true, _ => false }
+}
+
+priv fn counterpart(from: Unit, standard: str) -> Unit {
+    let other = if from.code != standard { standard } else if from.code == "USD" { "EUR" } else { "USD" }
+    Unit { code: other.clone(), coin: false }
+}
+
+priv struct Quantity { value: f64, unit: Unit, end: u64, need_target: bool }
+
+priv fn needs_target(text: str, at: u64, end: u64, u: Unit) -> bool {
+    !u.coin && ambiguous(u.code) && !(end - at == 3 && all_capitals(text[at..end].clone()))
+}
+
+priv fn quantity_at(text: str, lower: str, at: u64, r: Rates) -> Option<Quantity> {
+    let start = if at < lower.len() && (lower.byte(at) == '-' || lower.byte(at) == '+') { at + 1 } else { at }
+    if sign_at(lower, start) is .Some((code, sign_end)) {
+        let number = skip_spaces(lower, sign_end)
+        if start > at && number < lower.len() && (lower.byte(number) == '-' || lower.byte(number) == '+') { return .None }
+        let a = amount_at(lower, number) ?? return .None
+        let value = if start > at && lower.byte(at) == '-' { -a.value } else { a.value }
+        let unit = unit_of(std.text.lower(code), r) ?? return .None
+        return .Some(Quantity { value, unit, end: a.end, need_target: false })
+    }
+    let a = amount_at(lower, at) ?? return .None
+    let word_at = skip_spaces(lower, a.end)
+    let (word, end) = unit_at(text, lower, word_at) ?? return .None
+    // "2 cup" is a volume; the Cuban peso can only be what is converted to.
+    if word == "cup" { return .None }
+    let unit = unit_of(word, r) ?? return .None
+    let need_target = needs_target(text, word_at, end, unit)
+    .Some(Quantity { value: a.value, unit, end, need_target })
+}
+
+priv fn sum_of(value: f64, from: Unit, to: Unit) -> Sum {
+    Sum { amount: value, from: from.code.clone(), to: to.code.clone(), from_coin: from.coin, to_coin: to.coin }
+}
+
+priv fn single(text: str, lower: str, r: Rates, standard: str) -> Option<Sum> {
+    let q = quantity_at(text, lower, 0, r) ?? return .None
+    let after = skip_spaces(lower, q.end)
+    let tail = lower[after..lower.len()].clone()
+    let target: Option<Unit> = .None
+    if tail.is_empty() || unfinished_connector(tail) {
+        if q.need_target { return .None }
+        target = .Some(counterpart(q.unit, standard))
+    } else {
+        let joined = connector_end(lower, after) ?? return .None
+        let at = skip_spaces(lower, joined)
+        if at == lower.len() {
+            if q.need_target { return .None }
+            target = .Some(counterpart(q.unit, standard))
+        } else {
+            let (word, end) = unit_at(text, lower, at) ?? return .None
+            if skip_spaces(lower, end) != lower.len() { return .None }
+            target = target_of(word, r, !q.need_target)
+        }
+    }
+    let to = target ?? return .None
+    .Some(sum_of(q.value, q.unit, to))
+}
+
+priv fn trimmed_length(s: str, end: u64) -> u64 {
+    let at = end
+    while at > 0 && std.text.is_ascii_space(s.byte(at - 1)) { at -= 1 }
+    at
+}
+
+priv fn split_target(text: str, lower: str) -> Option<(u64, str)> {
+    let depth: u64 = 0
+    let best: Option<(u64, str)> = .None
+    for i in 0..lower.len() {
+        let b = lower.byte(i)
+        if b == '(' { depth += 1 }
+        if b == ')' {
+            if depth == 0 { return .None }
+            depth -= 1
+        }
+        let word = b == 't' || b == 'i' || b == 'a'
+        if depth > 0 || i == 0 || !(word || b == '=' || b == '-' || b == 0xE2) { continue }
+        if word && std.text.is_ascii_alnum(lower.byte(i - 1)) { continue }
+        let after = connector_end(lower, i) ?? continue
+        if word && !(after < lower.len() && std.text.is_ascii_space(lower.byte(after))) { continue }
+        let (target, end) = unit_at(text, lower, skip_spaces(lower, after)) ?? continue
+        let lhs_end = trimmed_length(lower, i)
+        if skip_spaces(lower, end) == lower.len() && lhs_end > 0 { best = .Some((lhs_end, target)) }
+    }
+    if depth == 0 { best } else { .None }
+}
+
+priv struct Source { value: f64, unit: Unit, need_target: bool }
+
+priv fn added(text: str, lhs: str, r: Rates) -> Option<Source> {
+    let first = quantity_at(text, lhs, 0, r) ?? return .None
+    let total = first.value
+    let need_target = first.need_target
+    let at = skip_spaces(lhs, first.end)
+    if at >= lhs.len() { return .None }
+    while at < lhs.len() {
+        let op = lhs.byte(at)
+        if op != '+' && op != '-' { return .None }
+        let q = quantity_at(text, lhs, skip_spaces(lhs, at + 1), r) ?? return .None
+        if q.unit.code != first.unit.code || q.unit.coin != first.unit.coin { return .None }
+        total = if op == '+' { total + q.value } else { total - q.value }
+        need_target = need_target || q.need_target
+        at = skip_spaces(lhs, q.end)
+    }
+    .Some(Source { value: total, unit: first.unit.clone(), need_target })
+}
+
+priv fn changed(text: str, lhs: str, r: Rates) -> Option<Source> {
+    let first = quantity_at(text, lhs, 0, r) ?? return .None
+    let rest = skip_spaces(lhs, first.end)
+    let value = answers.adjusted(first.value, lhs[rest..lhs.len()].clone()) ?? return .None
+    .Some(Source { value, unit: first.unit.clone(), need_target: first.need_target })
+}
+
+priv fn worked(text: str, lhs: str, r: Rates) -> Option<Source> {
+    if sign_at(lhs, 0) is .Some((code, sign_end)) {
+        let at = skip_spaces(lhs, sign_end)
+        if at < lhs.len() && lhs.byte(at) == '(' {
+            let value = answers.value_of(lhs[at..lhs.len()].clone()) ?? return .None
+            let unit = unit_of(std.text.lower(code), r) ?? return .None
+            return .Some(Source { value, unit, need_target: false })
+        }
+    }
+    let n = lhs.len()
+    let from = n
+    for i in 0..SIGNS.len() {
+        let size = SIGNS[i].0.len()
+        if n > size && sign_at(lhs, n - size) is .Some((_, end)) && end == n {
+            from = n - size
+            break
+        }
+    }
+    if from == n { while from > 0 && std.text.is_ascii_alpha(lhs.byte(from - 1)) { from -= 1 } }
+    if from == 0 || from == n { return .None }
+    let (word, end) = unit_at(text, lhs, from) ?? return .None
+    if end != n || word == "cup" { return .None }
+    let unit = unit_of(word, r) ?? return .None
+    let value = answers.value_of(lhs[0..trimmed_length(lhs, from)].clone()) ?? return .None
+    let need_target = needs_target(text, from, end, unit)
+    .Some(Source { value, unit, need_target })
+}
+
+priv fn converted(found: Option<Source>, target: str, r: Rates) -> Option<Sum> {
+    let source = found ?? return .None
+    let to = target_of(target, r, !source.need_target) ?? return .None
+    .Some(sum_of(source.value, source.unit, to))
+}
+
+priv fn expression(text: str, lower: str, r: Rates) -> Option<Sum> {
+    let (lhs_end, target) = split_target(text, lower) ?? return .None
+    let lhs = lower[0..lhs_end].clone()
+    if converted(added(text, lhs, r), target, r) is .Some(s) { return .Some(move s) }
+    if converted(changed(text, lhs, r), target, r) is .Some(s) { return .Some(move s) }
+    converted(worked(text, lhs, r), target, r)
+}
+
+/// The money question in `query`, if it is one. `standard` is the currency wanted when none is named.
+pub fn understand(query: str, r: Rates, standard: str) -> Option<Sum> {
+    let at: u64 = 0
+    while at < query.len() && std.text.is_ascii_space(query.byte(at)) { at += 1 }
+    if at >= query.len() { return .None }
+    let lead = query.byte(at)
+    // Every money question starts with a number, a bracket or a sign; anything else is turned down before any work.
+    if !(std.text.is_ascii_digit(lead) || lead == '(' || lead == '-' || lead == '+' || lead == '.' || lead == 'r' || lead == 'R' || lead == '$' || lead >= 0x80) { return .None }
+    let text = std.text.trim(query)
+    if text.len() > 200 { return .None }
+    let lower = std.text.lower(text)
+    if lower.len() != text.len() { return .None }
+    if single(text, lower, r, standard) is .Some(s) { return .Some(move s) }
+    expression(text, lower, r)
+}
+
+/// The line under the search field.
+pub struct MoneyRow {
+    pub title: str,
+    pub subtitle: str,
+    /// Where the rate is from and how old it is.
+    pub note: str,
+    /// Empty when there is nothing to copy.
+    pub copy: str,
+    pub category: str,
+    pub old: bool,
+    /// Who the rates used are from; empty when none were fetched.
+    pub credits: Vec<Credit>,
+}
+
+/// A service's own wording and page, shown with its numbers.
+pub struct Credit { pub words: str, pub url: str }
+
+priv fn credits(s: Sum, r: Rates) -> Vec<Credit> {
+    let out: Vec<Credit> = []
+    if r.fiat_at > 0 && ((!s.from_coin && s.from != "USD") || (!s.to_coin && s.to != "USD")) {
+        out.push(if r.frankfurter { Credit { words: "Rates from Frankfurter", url: "https://frankfurter.app" } }
+            else { Credit { words: "Rates By Exchange Rate API", url: "https://www.exchangerate-api.com" } })
+    }
+    let coinbase = false
+    let gecko = false
+    for (code, coin) in [(s.from.clone(), s.from_coin), (s.to.clone(), s.to_coin)] {
+        if coin && coin_of(r, code) is .Some(c) {
+            if c.gecko { gecko = true } else { coinbase = true }
+        }
+    }
+    if coinbase { out.push(Credit { words: "Prices from Coinbase", url: "https://www.coinbase.com" }) }
+    if gecko { out.push(Credit { words: "Powered by CoinGecko", url: "https://www.coingecko.com" }) }
+    out
+}
+
+priv fn age_since(at: i64, now_s: i64) -> i64 { if now_s > at { now_s - at } else { 0 } }
+
+priv fn coin_name(code: str) -> str {
+    match coin_index(code) {
+        .Some(i) => COIN_NAMES[i].clone()
+        .None => code.clone()
+    }
+}
+
+priv fn usd_for(r: Rates, code: str, coin: bool) -> Option<f64> {
+    if !coin { return fiat_usd(r, code) }
+    let c = coin_of(r, code) ?? return .None
+    .Some(c.usd)
+}
+
+/// `.None` when the answer would not be a number.
+pub fn work_out(s: Sum, r: Rates, now_s: i64) -> Option<MoneyRow> {
+    let category = if s.from_coin || s.to_coin { "Crypto" } else { "Currency" }
+    let subtitle = if s.from_coin { "${grouped(coin_amount(s.amount))} ${s.from}" } else { money_text(money_precise(s.amount), s.from) }
+    let from = usd_for(r, s.from, s.from_coin)
+    let to = usd_for(r, s.to, s.to_coin)
+    let (.Some(a), .Some(b)) = (from, to) else {
+        let missing = if from.is_none() { s.from.clone() } else { s.to.clone() }
+        let coin = (from.is_none() && s.from_coin) || (to.is_none() && s.to_coin)
+        return .Some(MoneyRow {
+            title: if coin { "USD price unavailable" } else { "Rate unavailable" },
+            subtitle, note: if coin { coin_name(missing) } else { missing }, copy: "", category: category.clone(), old: false, credits: [],
+        })
+    }
+    let result = s.amount * a / b
+    if !result.is_finite() { return .None }
+    let at = coin_stamp(s, r)
+    let old = at > 0 && age_since(at, now_s) >= Kind.Crypto.rules().fresh_s
+    let fiat_old = r.fiat_at > 0 && age_since(r.fiat_at, now_s) >= 86_400
+    let day = if at > 0 { ymd(at) } else { r.day.clone() }
+    let note = if day.is_empty() || (at == 0 && r.fiat_at == 0) { "Reference rate" } else { "Rate · $day" }
+    if old { note.push(" · Updated ${age_text(age_since(at, now_s))}") }
+    else if fiat_old && !(s.from_coin || s.to_coin) { note.push(" · Updated ${age_text(age_since(r.fiat_at, now_s))}") }
+    let stale = old || fiat_old || note == "Reference rate"
+    let (title, copy) = if s.to_coin {
+        let amount = coin_amount(result)
+        ("${grouped(amount)} ${s.to}", amount)
+    } else if result == 0.0 || std.f64.abs(result) >= 0.01 || whole_units(s.to) {
+        (money_text(money_amount(result, s.to), s.to), decimals(result, if whole_units(s.to) { 0 } else { 2 }))
+    } else {
+        let small = money_precise(result)
+        (money_text(small, s.to), small.clone())
+    }
+    .Some(MoneyRow { title, subtitle, note, copy, category: category.clone(), old: stale, credits: credits(s, r) })
+}
+
+priv fn coin_stamp(s: Sum, r: Rates) -> i64 {
+    let at: i64 = 0
+    for (code, coin) in [(s.from.clone(), s.from_coin), (s.to.clone(), s.to_coin)] {
+        if coin && coin_of(r, code) is .Some(c) && (at == 0 || c.at < at) { at = c.at }
+    }
+    at
+}

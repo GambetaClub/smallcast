@@ -1,4 +1,4 @@
-import { ageless, same, sameRow } from "./compare.mjs";
+import { ADDED, ageless, same, sameRow } from "./compare.mjs";
 import { HIDES, Old, sorting } from "./old.mjs";
 
 const SEARCH = { query: "", extensions: [], category: "", roots: [], sort_by_mtime: false, limit: 100, folders: false };
@@ -17,7 +17,7 @@ export class Pair {
   async start(recents) {
     this.old = new Old({ now: this.now, recents: Object.fromEntries(recents.map((r) => [r.key, r.at_ms])), record: (call) => this.record(call) });
     await this.old.mount();
-    this.state = await this.ours.ask({ op: "new", session: "session-0", recents, now: this.now });
+    this.state = await this.ours.ask({ op: "new", session: "session-0", recents, now: this.now, without: ADDED });
     this.reconcile();
     await this.deliver(this.pending[0], true);
   }
@@ -206,7 +206,7 @@ export class Pair {
     same("menu", old.menu, state.menu);
     const lie = JSON.stringify(old.empty) === JSON.stringify(EMPTY.clipboard) && this.clips > 0;
     if (old.rows.length === 0) same("empty text", lie ? ["No matches", "Try a different search or ⌘N to create a new item."] : old.empty, state.empty);
-    same("footer", old.footer, state.footer.map((side) => side.map(([keys, label]) => keys + label)));
+    same("footer", old.footer.map((side) => side.map((hint) => hint.replace(/^esc/, "Esc"))), state.footer.map((side) => side.map(([keys, label]) => keys + label)));
     const preview = typeof state.preview === "string" ? [state.preview] : state.preview && state.preview.slice(0, -1).filter((t) => t);
     // The app loads the skill's text.
     same("preview", pane && pane.filter((t) => t !== "(empty body)").map(ageless), preview && preview.map(ageless));

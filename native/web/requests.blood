@@ -73,6 +73,8 @@ fn Session.leave_screen(mut s: Session) needs { rank.Libm } {
         .Preferences => "Opens Preferences"
         .Help => "Opens the list of commands and shortcuts"
         .Analytics => "Opens the numbers of your own use"
+        .Monitor => "Shows what the Mac is doing: processor, memory, disk, battery and network"
+        .Processes => "Lists what is running, to sort, search and quit"
     }
     s.outcome = outcome
     s.send(if s.launcher.view is .Placeholder { .. } { .Key { key: .Escape, mods: launcher.Mods {} } } else { .Back })

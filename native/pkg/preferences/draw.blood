@@ -1,69 +1,224 @@
 namespace preferences
 
-priv const FIELD_W: f32 = 320.0
+const COUNT_W: f32 = 66.0
+const PAGE_W: f32 = 560.0
+const PAGE_FIELD_Y: f32 = 72.0
+const PAGE_NOTE_Y: f32 = 114.0
+const VALUE_W: f32 = 520.0
+const ROW_GAP: f32 = 8.0
+const CMD: ui.Mods = ui.Mods { cmd: true }
 
 pub fn draw(p: Preferences, mut v: ui.View<Input>) {
     let c = look.colors(p.shade)
-    look.screen(mut v, "preferences", TITLE, c, Input.Close) { mut v =>
-        for section in sections(p) {
-            v.col(section.title, ui.Box { gap: 10.0, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 24.0 } }) { mut v =>
-                look.heading(mut v, "heading", section.title, c)
-                look.card(mut v, "card", c) { mut v =>
-                    for i in 0..section.rows.len() {
-                        if i > 0 { look.rule(mut v, "over $i", c) }
-                        draw_row(p, section.rows[i], i, mut v, c)
+    if p.at.page is .Some(field) { page(p, mut v, c, field) } else { list(p, mut v, c) }
+}
+
+priv fn list(p: Preferences, mut v: ui.View<Input>, c: look.Colors) {
+    let rows = listed(p)
+    let at = selected(p, rows)
+    let controls = control_of(p)
+    v.key(.Escape, ui.Mods {}, .Escape)
+    v.key(.Enter, ui.Mods {}, .Activate)
+    v.key(.Tab, ui.Mods {}, .Section { forward: true })
+    v.key(.Tab, ui.Mods { shift: true }, .Section { forward: false })
+    v.key(.Char(']'), CMD, .Section { forward: true })
+    v.key(.Char('['), CMD, .Section { forward: false })
+    let cycles = has_choice(controls)
+    if cycles {
+        v.key(.Left, ui.Mods {}, .Cycle { forward: false })
+        v.key(.Right, ui.Mods {}, .Cycle { forward: true })
+    }
+    let all = choosable(rows).to_i64()
+    v.key(.Up, ui.Mods {}, .Step { by: -1 })
+    v.key(.Down, ui.Mods {}, .Step { by: 1 })
+    v.key(.Up, CMD, .Step { by: -all })
+    v.key(.Down, CMD, .Step { by: all })
+    let outer = look.frame_box(mut v, c)
+    v.col("settings", outer) { mut v =>
+        let inner = look.rim_box(mut v, c)
+        v.col("rim", inner) { mut v =>
+            v.row("header", look.header_box()) { mut v =>
+                look.back(mut v, c, .Close)
+                v.col("search", ui.Box { w: .Fill }) { mut v =>
+                    look.search_field(mut v, "filter", "Filter preferences…", p.at.filter, c) { move change => .Filter(change) }
+                    arrows(mut v, rows)
+                    if p.at.filter.value.is_empty() { v.on_key(.Backspace, ui.Mods {}, .Close) }
+                    if cycles {
+                        v.on_key(.Left, ui.Mods {}, .Cycle { forward: false })
+                        v.on_key(.Right, ui.Mods {}, .Cycle { forward: true })
                     }
+                }
+                if !p.at.filter.value.is_empty() {
+                    let count = v.style(ui.Style { font: ui.Font.aligned(look.TYPE_MICRO, ui.FACE_REGULAR, .Right), color: .Some(c.faint) })
+                    let n = choosable(rows)
+                    v.text_box("count", if n == 1 { "1 match" } else { "$n matches" }, .Fixed(COUNT_W), .Hug, count)
+                }
+            }
+            tabs(p, mut v, c)
+            v.spacer("under tabs", .Fill, .Fixed(LIST_Y - look.SEARCH_H - look.TAB_H))
+            if rows.is_empty() {
+                look.empty(mut v, "none", SYMBOL, "No matching preferences", "Try another word, like backup or theme", p.height - LIST_Y - look.FOOTER_H, c)
+            } else {
+                rows_of(p, mut v, c, rows, at)
+                if at is .Some(i) { help(mut v, rows[i].row, c) }
+            }
+            if !rows.is_empty() { v.spacer("rest", .Fill, .Fill) }
+            // A result takes the footer's place for the name, as a toast does.
+            look.footer(mut v, c, hints(controls, p.at.pill), SYMBOL, if p.imported.is_empty() { TITLE } else { "✓ ${p.imported}" })
+        }
+    }
+}
+
+/// Also on the node with the focus: there they come before the app's keys that scroll.
+priv fn arrows(mut v: ui.View<Input>, rows: Vec<Shown>) {
+    let all = choosable(rows).to_i64()
+    v.on_key(.Up, ui.Mods {}, .Step { by: -1 })
+    v.on_key(.Down, ui.Mods {}, .Step { by: 1 })
+    v.on_key(.Up, CMD, .Step { by: -all })
+    v.on_key(.Down, CMD, .Step { by: all })
+}
+
+priv fn tabs(p: Preferences, mut v: ui.View<Input>, c: look.Colors) {
+    let names = [s.title.clone() for s in sections(p)]
+    // While the filter shows matches of every section, none is lit.
+    let on = if p.at.filter.value.is_empty() { p.at.tab } else { names.len() }
+    v.row("strip", ui.Box { h: .Fixed(look.TAB_H), pad: ui.Insets { left: look.SPINE_X, top: 0.0, right: look.SPINE_X, bottom: 0.0 } }) { mut v =>
+        look.choice(mut v, "tabs", names, on, c) { i => .ShowSection(i) }
+    }
+}
+
+priv fn rows_of(p: Preferences, mut v: ui.View<Input>, c: look.Colors, rows: Vec<Shown>, at: Option<u64>) {
+    let room = std.num.min(list_room(p), content_h(rows))
+    let top = std.num.clamp(p.at.scroll, 0.0, p.most_scroll(rows))
+    let first: u64 = 0
+    while first + 1 < rows.len() && rows[first + 1].top <= top { first += 1 }
+    let end = first
+    while end < rows.len() && rows[end].top < top + room { end += 1 }
+    let window = ui.ListAt { first, end, anchor: first, top: rows[first].top - top, sticky: .None, count: rows.len() }
+    let clip = v.style(ui.Style { clip_children: true })
+    let index: u64 = 0
+    for i in 0..first { if !rows[i].row.heading { index += 1 } }
+    v.list("list", ui.Box { h: .Fixed(room), style: clip }, window) { mut v =>
+        for i in first..end {
+            let r = rows[i].row
+            if r.heading {
+                v.stack_ix(i, ui.Box { h: .Fixed(look.SECTION_H), pad: ui.Insets { left: look.SPINE_X, top: look.SECTION_TEXT_Y, right: look.SPINE_X, bottom: 0.0 } }) { mut v =>
+                    let style = look.text_style(mut v, look.TYPE_CHIP, look.WEIGHT_SECTION, c.faint)
+                    v.text("title", r.title, style)
+                }
+            } else {
+                let number = index
+                v.stack_ix(i, ui.Box { h: .Fixed(look.ROW_H), pad: ui.Insets.xy(look.INSET, 0.0) }) { mut v => draw_row(p, mut v, c, rows, number, at == .Some(i), r) }
+                index += 1
+            }
+        }
+    }
+    v.on_input { move e => if e.kind is .Wheel { dy, .. } { .Send(.Wheel { dy }) } else { .Pass } }
+}
+
+priv fn draw_row(p: Preferences, mut v: ui.View<Input>, c: look.Colors, rows: Vec<Shown>, number: u64, on: bool, r: Row) {
+    v.stack("row", ui.Box { style: v.style(look.row_style(c, on)) }) { mut v =>
+        let owner = v.scope_id().child("press")
+        // Size zero paints nothing and still names the row for a screen reader.
+        v.button_box("press", r.title, .Fill, .Fill, v.style(ui.Style { font: ui.Font.sized(0.0, ui.FACE_REGULAR), bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() }), .Press { row: number, pill: 0 })
+        if r.controls.get_view(0) is .Some(.Switch { on: checked, .. }) { v.describe_switch(checked) }
+        arrows(mut v, rows)
+        v.row("content", ui.Box { h: .Fixed(look.ROW_H), gap: ROW_GAP, align: .Center, pad: ui.Insets.xy(look.ROW_PAD, 0.0) }) { mut v =>
+            v.row("left", ui.Box { w: .Fixed(look.ROW_TEXT_X - look.SPINE_X - ROW_GAP) }) { mut v => tile(mut v, r.symbol, on, c) }
+            let name = look.text_style(mut v, look.TYPE_ROW, look.WEIGHT_ROW, if r.tone is .Danger { c.danger } else if on { c.title_selected } else { c.ink })
+            v.text_box("title", r.title, .Fill, .Hug, name)
+            let ink = if on { c.title_selected } else { c.dim }
+            let quiet = v.style(ui.Style { font: ui.Font.aligned(look.TYPE_LABEL, ui.FACE_REGULAR, .Right), color: .Some(ink) })
+            if !r.value.is_empty() { v.col("value", ui.Box { w: .Hug, max_w: VALUE_W }) { mut v => v.text_box("text", r.value, .Hug, .Hug, quiet) } }
+            for i in 0..r.controls.len() {
+                match r.controls[i] {
+                    .Switch { on: checked, .. } => look.track(mut v, checked, c, owner),
+                    .Themes { chosen } => v.text_box("theme", look.THEME_NAMES[look.THEMES.find_index { t => t == chosen } ?? 0], .Hug, .Hug, quiet),
+                    .Field { .. } => {
+                        let style = v.style(ui.Style { color: .Some(ink) })
+                        v.icon_styled("open", "chevron.right", ui.Size { w: 12.0, h: 13.0 }, ui.IconSpec { pt_size: 11.0, weight: 2 }, style)
+                    }
+                    .Button { label, kind, enabled, hint, .. } => pill(mut v, c, i, label, kind, enabled, on && i == p.at.pill, hint, .Press { row: number, pill: i }),
                 }
             }
         }
-        let small = v.style(ui.Style { font: ui.Font.aligned(11.0, ui.FACE_REGULAR, .Center), color: .Some(c.dim) })
-        v.text("store", "Store: ${p.folder}", small)
     }
 }
 
-priv fn draw_row(p: Preferences, r: Row, i: u64, mut v: ui.View<Input>, c: look.Colors) {
-    let key = "$i"
-    if r.controls.get_view(0) is .Some(.Switch { on, press }) {
-        look.switch_row(mut v, key, r.title, r.help, on, c, press.clone())
-    } else if r.controls.is_empty() {
-        v.col(key, ui.Box { gap: 2.0, pad: ui.Insets.xy(0.0, 12.0) }) { mut v => draw_words(r, mut v, c) }
-    } else if r.title.is_empty() {
-        v.row(key, ui.Box { gap: 8.0, align: .Center, pad: ui.Insets.xy(0.0, 12.0) }) { mut v => draw_controls(p, r, .Fill, mut v, c) }
-    } else {
-        look.row(mut v, key, r.title, r.help, c) { mut v => draw_controls(p, r, .Fixed(FIELD_W), mut v, c) }
+priv fn tile(mut v: ui.View<Input>, symbol: str, on: bool, c: look.Colors) {
+    let style = v.style(ui.Style { corners: .Circle, bg: .Some(if on { c.fill_4 } else { c.card_active }), border_w: look.RULE_W, border: .Some(c.chip_rim) })
+    v.row("tile", ui.Box { w: .Fixed(look.ROW_ICON), h: .Fixed(look.ROW_ICON), align: .Center, justify: .Center, style }) { mut v =>
+        look.symbol(mut v, "symbol", symbol, look.ROW_SYMBOL, look.ROW_SYMBOL_SPEC, if on { c.title_selected } else { c.ink })
     }
 }
 
-priv fn draw_words(r: Row, mut v: ui.View<Input>, c: look.Colors) {
-    let title = look.text_style(mut v, 14.0, ui.FACE_REGULAR, c.ink)
-    let help = look.text_style(mut v, 12.0, ui.FACE_REGULAR, match r.tone { .Dim => c.dim, .Warning => c.warn, .Good => c.good })
-    let trouble = look.text_style(mut v, 11.0, ui.FACE_REGULAR, c.danger)
-    let line = look.text_style(mut v, 12.0, ui.FACE_MONO, c.dim)
-    if !r.title.is_empty() { v.text("title", r.title, title) }
-    if !r.help.is_empty() { v.text("help", r.help, help) }
-    if !r.trouble.is_empty() { v.text("trouble", r.trouble, trouble) }
-    for l in r.lines {
-        v.row(l.name, ui.Box { gap: 12.0, pad: ui.Insets.xy(0.0, 2.0) }) { mut v =>
-            v.text_box("name", l.name, .Fill, .Hug, line)
-            v.text_box("value", l.value, .Hug, .Hug, line)
-        }
+/// The one that Return presses wears a ring.
+priv fn pill(mut v: ui.View<Input>, c: look.Colors, i: u64, label: str, kind: look.ButtonKind, enabled: bool, lit: bool, hint: str, move press: Input) {
+    let ring = v.style(ui.Style { radius: 8.0, border_w: 1.0, border: .Some(if lit { c.accent_rim } else { ui.Color.clear() }) })
+    v.col_ix(i, ui.Box { w: .Hug, style: ring, pad: ui.Insets.all(1.0) }) { mut v =>
+        look.button(mut v, "button", label, kind, enabled, c, move press)
+        if enabled && !hint.is_empty() { v.describe(0, hint) }
     }
-    if !r.note.is_empty() { look.note(mut v, "note", r.note, c) }
 }
 
-priv fn draw_controls(p: Preferences, r: Row, field_w: ui.Sizing, mut v: ui.View<Input>, c: look.Colors) {
-    for i in 0..r.controls.len() {
-        match r.controls[i] {
-            .Field { label, placeholder, field } => v.col("field", ui.Box { w: field_w }) { mut v =>
-                look.field(mut v, "text", if placeholder.is_empty() { label } else { placeholder }, p.text_in(field), c) { move change => .Typed { field, change } }
-                v.on_input { move e => if e.kind is .Blur { .Send(.Left(field)) } else { .Pass } }
-            },
-            .Button { label, kind, enabled, hint, press } => {
-                look.button(mut v, "button $i", label, kind, enabled, c, press.clone())
-                if enabled && !hint.is_empty() { v.describe(0, hint) }
+/// What the selected row says about itself, under the list.
+priv fn help(mut v: ui.View<Input>, r: Row, c: look.Colors) {
+    let pad = ui.Insets { left: look.SPINE_X, top: 8.0, right: look.SPINE_X, bottom: 0.0 }
+    v.col("help", ui.Box { h: .Fixed(HELP_H), gap: 2.0, pad, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        let tone = look.text_style(mut v, look.TYPE_UI, ui.FACE_REGULAR, match r.tone { .Dim => c.faint, .Warning => c.warn, .Danger => c.danger })
+        let faint = look.text_style(mut v, look.TYPE_UI, ui.FACE_REGULAR, c.faint)
+        if !r.help.is_empty() { v.text("help", r.help, tone) }
+        if !r.note.is_empty() { v.text("note", r.note, faint) }
+    }
+}
+
+/// Whether Left and Right go through something in the chosen row.
+priv fn has_choice(controls: Vec<Control>) -> bool { controls.len() > 1 || (controls.get_view(0) is .Some(.Themes { .. })) }
+
+priv fn hints(controls: Vec<Control>, at: u64) -> Vec<look.Hint> {
+    let out: Vec<look.Hint> = [look.Hint { keys: "⇥", what: "Section" }]
+    if has_choice(controls) { out.push(look.Hint { keys: "←→", what: "Change" }) }
+    let what: str = match controls.get_view(std.num.min(at, controls.len().saturating_sub(1))) {
+        .Some(.Switch { .. }) => "Toggle"
+        .Some(.Themes { .. }) => "Next"
+        .Some(.Field { .. }) => "Edit"
+        .Some(.Button { label, .. }) => label.clone()
+        .None => ""
+    }
+    if !what.is_empty() { out.push(look.Hint { keys: "↵", what }) }
+    out
+}
+
+priv fn page(p: Preferences, mut v: ui.View<Input>, c: look.Colors, field: Field) {
+    v.key(.Escape, ui.Mods {}, .Cancel)
+    v.key(.Enter, ui.Mods {}, .Commit)
+    v.key(.Char('s'), CMD, .Commit)
+    let (title, placeholder, tip) = match field {
+        .ScreenshotDirs => ("Screenshot folders", "/Users/you/Desktop, /Users/you/Pictures/Screenshots", "More folders for Find Screenshots, with commas between them. The folder where macOS saves screenshots, the Desktop and ~/Screenshots are searched anyway.")
+        .BackupRemote => ("Remote URL", REMOTE_EXAMPLE, "The address of an empty repository, such as $REMOTE_EXAMPLE. Connect makes the first copy.")
+        .BackupBranch => ("Branch", "Branch", "If this is empty, main is used.")
+    }
+    let outer = look.frame_box(mut v, c)
+    let side = (look.WIDTH - PAGE_W) / 2.0
+    v.col("settings", outer) { mut v =>
+        let inner = look.rim_box(mut v, c)
+        v.col("rim", inner) { mut v =>
+            v.col("header", ui.Box { h: .Fixed(PAGE_NOTE_Y - 8.0 - look.BORDER) }) { mut v =>
+                v.row("bar", look.header_box()) { mut v =>
+                    look.back(mut v, c, .Cancel)
+                    let name = look.text_style(mut v, look.TYPE_HEADLINE, look.WEIGHT_HEADLINE, c.title_selected)
+                    v.text_box("title", title, .Fill, .Hug, name)
+                }
+                v.col("search", ui.Box { pad: ui.Insets { left: side, top: PAGE_FIELD_Y - look.SEARCH_H, right: side, bottom: 0.0 } }) { mut v =>
+                    // The id of the filter: the focus stays where it was.
+                    look.field(mut v, "filter", placeholder, p.text_in(field), c) { move change => .Typed { field, change } }
+                    v.on_input { move e => if e.kind is .Blur { .Send(.Left(field)) } else { .Pass } }
+                }
             }
-            .Themes { chosen } => look.choice(mut v, "themes", look.THEME_NAMES, look.THEMES.find_index { t => t == chosen } ?? 0, c) { i => .PickTheme(look.THEMES[i]) },
-            .Switch { .. } => {},
+            let note = look.text_style(mut v, look.TYPE_MICRO, ui.FACE_REGULAR, c.faint)
+            v.col("note", ui.Box { pad: ui.Insets { left: side + look.FIELD_PAD_X, top: 0.0, right: side + look.FIELD_PAD_X, bottom: 0.0 } }) { mut v => v.text("text", tip, note) }
+            v.spacer("rest", .Fill, .Fill)
+            look.footer(mut v, c, [look.Hint { keys: "⎋", what: "Cancel" }, look.Hint { keys: "↵", what: "Save" }], SYMBOL, TITLE)
         }
     }
 }

@@ -1,0 +1,48 @@
+namespace windows
+
+@derive(Eq, Copy)
+pub enum Write {
+    Position { x: f32, y: f32 },
+    Size { w: f32, h: f32 },
+}
+
+@derive(Copy)
+priv struct Box64 { x0: f64, y0: f64, x1: f64, y1: f64 }
+
+priv fn box_at(x: f32, y: f32, w: f32, h: f32) -> Box64 {
+    Box64 { x0: x.to_f64(), y0: y.to_f64(), x1: x.to_f64() + w.to_f64(), y1: y.to_f64() + h.to_f64() }
+}
+
+priv fn holds(display: Rect, r: Box64) -> bool {
+    let d = box_at(display.x, display.y, display.w, display.h)
+    d.x0 - 1.0 <= r.x0 && d.y0 - 1.0 <= r.y0 && d.x1 + 1.0 >= r.x1 && d.y1 + 1.0 >= r.y1
+}
+
+pub fn writes(from: Rect, to: Rect, displays: [Display]) -> [Write; 3] {
+    let source: u64 = 0
+    let target: u64 = 0
+    let have = !displays.is_empty()
+    if have {
+        source = display_of(displays, from, false)
+        target = display_of(displays, to, false)
+    }
+    let growing = to.w > from.w || to.h > from.h
+    let position_first = if have {
+        let a = displays[source].frame
+        let b = displays[target].frame
+        let moved = holds(b, box_at(to.x, to.y, from.w, from.h))
+        let sized = holds(a, box_at(from.x, from.y, to.w, to.h))
+        if moved != sized { moved } else if !moved && !sized && a != b { false } else { growing }
+    } else {
+        growing && !(to.w < from.w || to.h < from.h)
+    }
+    let position = Write.Position { x: to.x, y: to.y }
+    let size = Write.Size { w: to.w, h: to.h }
+    if position_first { return [position, size, position] }
+    let first = if source != target && from.w > 0.0 && from.h > 0.0 {
+        Write.Size { w: std.num.min(from.w, to.w), h: std.num.min(from.h, to.h) }
+    } else {
+        size
+    }
+    [first, position, size]
+}

@@ -1,0 +1,111 @@
+namespace monitor.parity
+
+// Draws the screens without a window, on the made-up figures of the reference pictures.
+fn wave(i: u64, mid: f64, amp: f64, phase: f64) -> u64 {
+    let x = i.to_f64()
+    let v = mid + amp * (0.62 * std.f64.sin(x * 0.21 + phase) + 0.38 * std.f64.sin(x * 0.57 + phase * 1.7))
+    std.num.max(v, 0.0).to_u64()
+}
+
+fn demo(name: str) -> monitor.Monitor {
+    let m = monitor.Monitor.new()
+    let _ = m.update(.Open(.Monitor))
+    if name == "empty" { return m }
+    m.system.ready = true
+    m.system.mem_total = 34_359_738_368
+    m.system.mem_used = 21_260_088_115
+    m.system.disk_total = 994_662_584_320
+    m.system.disk_free = 412_400_000_000
+    m.system.battery = monitor.Battery { state: .Charging, percent: 84, minutes: 52 }
+    if name == "spikes" || name == "dense" {
+        let n: u64 = if name == "dense" { 60 } else { 7 }
+        for i in 0..n {
+            let even = i % 2 == 0
+            m.system.cpu.push(if even { 0 } else { 1000 })
+            m.system.memory.push(if even { 1000 } else { 0 })
+            m.system.received.push(if even { 98_400_000 } else { 0 })
+            m.system.sent.push(if even { 0 } else { 12_500_000 })
+        }
+        let last = n - 1
+        m.system.cpu_x10 = m.system.cpu.at(last)
+        m.system.mem_used = m.system.mem_total * m.system.memory.at(last) / 1000
+        m.system.rx_rate = m.system.received.at(last)
+        m.system.tx_rate = m.system.sent.at(last)
+        if name == "spikes" {
+            m.system.pressure = .Critical
+            m.system.battery = monitor.Battery { state: .Discharging, percent: 9 }
+        }
+        return m
+    }
+    if name == "desktop" { m.system.battery = monitor.Battery {} }
+    m.system.cpu_x10 = 246
+    m.system.rx_rate = 1_258_291
+    m.system.tx_rate = 188_416
+    for i in 0..60u64 {
+        let last = i == 59
+        m.system.cpu.push(if last { 246 } else { std.num.min(wave(i, 230.0, 90.0, 0.4), 1000) })
+        m.system.memory.push(if last { 618 } else { wave(i, 606.0, 24.0, 2.8) })
+        m.system.received.push(if last { 1_258_291 } else { wave(i, 900_000.0, 420_000.0, 1.3) })
+        m.system.sent.push(if last { 188_416 } else { wave(i, 150_000.0, 70_000.0, 2.1) })
+    }
+    m
+}
+
+fn listed_demo(rows: u64) -> monitor.Monitor {
+    let m = monitor.Monitor.new()
+    let visit: u64 = 0
+    for request in m.update(.Open(.Processes)) { if request is .ReadProcesses { visit: v, .. } { visit = v } }
+    let all: Vec<monitor.Process> = []
+    let names = [
+        (4821u64, 142u64, 218u64, 3000u64, "node", "/usr/local/bin/node next dev -p 3000"),
+        (5104, 86, 312, 5173, "vite", "/opt/homebrew/bin/bun run dev"),
+        (2910, 44, 480, 4096, "server", "/usr/local/bin/dev-server --port 4096"),
+        (6211, 18, 96, 8080, "python3", "/usr/bin/python3 -m http.server 8080"),
+        (7402, 12, 640, 0, "Browser", "/Applications/Browser.app/Contents/MacOS/Browser"),
+        (8120, 5, 128, 0, "Terminal", "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal"),
+    ]
+    for i in 0..rows {
+        let (pid, cpu, mem, port, name, command) = names[i % 6]
+        let p = monitor.Process.new(pid + i / 6 * 10_000, name.clone(), command.clone())
+        p.cpu_x10 = cpu
+        p.mem_mb = mem
+        p.port = port
+        all.push(move p)
+    }
+    for _ in m.listed(visit, .Some(monitor.Listing { mono_ns: 1_000_000_000, processes: move all })) {}
+    m
+}
+
+struct Stage { m: monitor.Monitor, colors: look.Colors }
+
+fn draw(s: Stage, mut v: ui.View<monitor.Msg>) { monitor.draw(s.m, mut v, s.colors) }
+
+fn shoot(move m: monitor.Monitor, shade: look.Shade, path: str) needs { ui.WindowHost, std.sys.Stdio } {
+    let stage = Stage { m: move m, colors: look.colors(shade) }
+    let theme: ui.tokens.Theme = if shade == .Light { .Light } else { .Dark }
+    let window = ui.Window.open(look.WIDTH, look.HEIGHT, "monitor", theme, .Headless { scale: .Retina2x })
+    defer window.close()
+    let scene = ui.Scene.open<monitor.Msg>(4096, look.WIDTH, look.HEIGHT)
+    scene.prefer(.Instant)
+    for _ in 0..3 {
+        scene.invalidate()
+        let k = scene.step_host_with(stage, mut window, draw)
+        let _ = window.present(mut scene, k, false)
+    }
+    if !window.screenshot(path) { std.sys.Stdio.eprintln("no picture: $path") }
+}
+
+pub fn render(folder: str) needs { ui.WindowHost, std.sys.Stdio } {
+    for shade in [look.Shade.Dark, look.Shade.Light, look.Shade.Blood] {
+        let suffix = match shade { .Light => "light", .Dark => "dark", .Blood => "blood" }
+        for name in ["", "spikes", "dense", "desktop", "empty"] {
+            let file = if name.is_empty() { "monitor" } else { "monitor-$name" }
+            shoot(demo(name), shade, "$folder/$file-$suffix.png")
+        }
+        shoot(listed_demo(6), shade, "$folder/processes-view-$suffix.png")
+        let long = listed_demo(30)
+        for _ in 0..14 { for _ in long.update(.Step(.Down)) {} }
+        for _ in long.update(.Quit(false)) {}
+        shoot(move long, shade, "$folder/processes-asking-$suffix.png")
+    }
+}

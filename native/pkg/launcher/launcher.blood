@@ -11,6 +11,8 @@ pub enum View {
     Preferences
     Help
     Analytics
+    Monitor
+    Processes
 }
 
 pub struct PendingDelete { pub id: str, pub name: str, priv snippet: bool, priv until: u64 }

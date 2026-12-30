@@ -8,7 +8,7 @@
 
 **Quicklink.** A saved address with a name. Words in braces, such as `{name}`, are asked for when it is run.
 
-**Theme.** The look the user picks in Preferences. Simple follows the light or dark look of macOS. Blood is always dark and red. The colours that a theme comes to at one moment are its shade: Light, Dark or Blood.
+**Theme.** The look the user picks in Preferences. System follows the light or dark look of macOS. Light and Dark stay so whatever macOS is set to. Blood is always dark and red. The colours that a theme comes to at one moment are its shade: Light, Dark or Blood.
 
 **Sensitive.** A mark on a snippet. Its text is hidden on screen, and it is never backed up. It does not mean encrypted.
 
@@ -18,6 +18,6 @@
 
 **Workspace.** A named set of snippets and quicklinks. The app uses the active one and has no way to switch yet.
 
-**Parity harness.** A program that gives the old app and the new one the same input and fails when their answers differ.
+**Parity harness.** A program that gives smallcast and the code it follows, the old app or Switchblade, the same input and fails when their answers differ for no known reason.
 
 **Backup.** A copy of the user's data in a git repository the user chose. Private data is not part of it. It is not a sync service: two machines can disagree, and then the user decides.

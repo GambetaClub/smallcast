@@ -1,0 +1,415 @@
+namespace switchblade
+
+priv fn p_flag(flags: str, name: str) -> bool {
+    for f in std.text.split(flags, ",") { if f == name { return true } }
+    false
+}
+
+priv fn p_number(s: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..s.len() { n = n * 10 + (s.byte(i) - 48).to_u64() }
+    n
+}
+
+priv fn p_row(kind: DisplayRowKind, title: str, path: str, key: str) -> DisplayRow {
+    DisplayRow { kind, title: title.clone(), subtitle: "", kind_label: "", copy_text: path.clone(), uri_key: key.clone() }
+}
+
+priv fn p_clip(flags: str) -> ClipEntry {
+    let e = ClipboardHistory.demo(1000).items[0].clone()
+    e.kind = if p_flag(flags, "image") { .Image } else if p_flag(flags, "link") { .Link } else { .Text }
+    e.pinned = p_flag(flags, "cpin")
+    e.link_meta = LinkPreview {}
+    if p_flag(flags, "body") { e.link_meta.body = "body" }
+    e.ocr_text = if p_flag(flags, "textread") { "read" } else { "" }
+    e.line_count = if p_flag(flags, "lines") { 3 } else { 1 }
+    e.text = if p_flag(flags, "blank") { "   " } else if p_flag(flags, "json") { "{\"a\":1}" } else if p_flag(flags, "tracked") { "https://example.com/?utm_source=a" } else if p_flag(flags, "link") { "https://example.com/" } else { "hello" }
+    e
+}
+
+/// Puts the launcher where `kind` is the selected row, with what is saved about it.
+priv fn p_state(kind: str, flags: str) -> LauncherState needs { std.sys.Fs, std.sys.Clock } {
+    let now = now_epoch_s()
+    let st = test_launcher(ViewMode.Root, true)
+    st.platform = Platform.MacOS
+    st.visible = true
+    st.overrides = OverrideStore.new()
+    st.catalog.usage = UsageStore.new()
+    st.catalog.quicklinks = builtin_quicklinks()
+    st.catalog.snippets = SnippetStore.demo()
+    st.idx = SearchIndex.from_entries([
+        new_entry_prelowered("Docs", "docs", IndexDir { path: "/Users/demo", lower: "~", disp: "~" }, true, 1),
+        new_entry_prelowered("notes.txt", "notes.txt", IndexDir { path: "/Users/demo", lower: "~", disp: "~" }, false, 1),
+    ])
+    if kind == "clip" || kind == "noclip" {
+        st.mode = ViewMode.Clipboard
+        return st
+    }
+    if kind == "snippetlist" {
+        st.mode = ViewMode.Snippets
+        st.catalog.snippets = SnippetStore.demo()
+        st.catalog.snippet_indices = if p_flag(flags, "sel") { [0] } else { [] }
+        if p_flag(flags, "sel") {
+            let key = snippet_key(st.catalog.snippets.items[0])
+            if p_flag(flags, "alias") { OverrideStore.set_alias(mut st.overrides, "zz", key) }
+            if p_flag(flags, "hot") { OverrideStore.set_hotkey(mut st.overrides, key, 9, 3, "⌘⇧V") }
+        }
+        if p_flag(flags, "imported") { st.catalog.last_import.file = "snippets.tsv" }
+        return st
+    }
+    if kind == "quicklinklist" {
+        st.mode = ViewMode.Quicklinks
+        st.catalog.quicklinks = builtin_quicklinks()
+        st.catalog.quicklink_indices = if p_flag(flags, "sel") { [0] } else { [] }
+        if p_flag(flags, "sel") {
+            let key = quicklink_key(st.catalog.quicklinks[0])
+            if p_flag(flags, "alias") { OverrideStore.set_alias(mut st.overrides, "zz", key) }
+            if p_flag(flags, "hot") { OverrideStore.set_hotkey(mut st.overrides, key, 9, 3, "⌘⇧V") }
+        }
+        if p_flag(flags, "imported") { st.catalog.last_import.file = "quicklinks.tsv" }
+        return st
+    }
+    let own = p_flag(flags, "own")
+    let app_path = if p_flag(flags, "protected") { "/System/Applications/Safari.app" } else { "/Applications/Safari.app" }
+    let row = match kind {
+        "app" | "run" => p_row(DisplayRowKind.App, if own { "Switchblade" } else { "Safari" }, app_path, "app:/Applications/Safari.app"),
+        "file" | "picture" => p_row(DisplayRowKind.Entry, "notes.txt", "/Users/demo/notes.txt", "file:/Users/demo/notes.txt"),
+        "folder" => p_row(DisplayRowKind.Entry, "Docs", "/Users/demo/Docs", "file:/Users/demo/Docs"),
+        "snippet" => p_row(DisplayRowKind.Snippet, "Sig", "", "snip:;sig"),
+        "quicklink" => p_row(DisplayRowKind.Quicklink, "Google", "", "ql:g"),
+        "command" => p_row(DisplayRowKind.Command, "Camera", "", "cmd:camera"),
+        "sum" => p_row(DisplayRowKind.Calc, "4", "4", ""),
+        "clipres" => p_row(DisplayRowKind.Clipboard, "hi", "hi", ""),
+        _ => p_row(DisplayRowKind.Pane, "Sound", "", "pane:sound"),
+    }
+    row.is_running = kind == "run"
+    row.entry_id = EntryId { raw: if kind == "folder" { 0 } else { 1 } }
+    row.quicklink_takes_arg = p_flag(flags, "takes")
+    if p_flag(flags, "label") { row.run_label = "Start Camera" }
+    if kind == "setting" { row.setting_row = .Some(SettingRow.DockIcon) }
+    if p_flag(flags, "shot") {
+        st.scope = SearchScope.Files
+        st.screenshots.active = true
+        row.entry_id = EntryId { raw: SCREENSHOT_ENTRY_SENTINEL }
+    } else if p_flag(flags, "grid") || p_flag(flags, "list") {
+        st.scope = SearchScope.Files
+        st.screenshots.active = true
+    }
+    st.overrides.screenshots_grid = p_flag(flags, "grid")
+    let key = row.uri_key.clone()
+    if key.len() > 0 {
+        if p_flag(flags, "pin") {
+            let _ = OverrideStore.toggle_pin(mut st.overrides, key)
+            row.is_pinned = true
+        }
+        if p_flag(flags, "learned") {
+            UsageStore.record_launch(mut st.catalog.usage, key, "sa", now)
+            st.query = "sa"
+        } else if p_flag(flags, "used") {
+            UsageStore.record_launch(mut st.catalog.usage, key, "", now)
+        }
+        if p_flag(flags, "alias") { OverrideStore.set_alias(mut st.overrides, "zz", key) }
+        if p_flag(flags, "hot") { OverrideStore.set_hotkey(mut st.overrides, key, 9, 3, "⌘⇧V") }
+    }
+    st.rows = []
+    if p_flag(flags, "up") {
+        let other = p_row(DisplayRowKind.Pane, "Above", "", "pane:above")
+        other.is_pinned = true
+        st.rows.push(other)
+    }
+    st.selected = st.rows.len()
+    st.rows.push(row)
+    if p_flag(flags, "down") {
+        let other = p_row(DisplayRowKind.Pane, "Below", "", "pane:below")
+        other.is_pinned = true
+        st.rows.push(other)
+    }
+    st
+}
+
+/// The row's actions as Switchblade's own menu lists them.
+priv fn p_list(kind: str, flags: str) -> Vec<RowAction> needs { AppServices, std.sys.Fs, std.sys.Clock } {
+    let stack: u64 = if p_flag(flags, "stack3") { 3 } else { 0 }
+    if kind == "clip" || kind == "noclip" {
+        let base = if kind == "clip" { build_clipboard_actions_full(p_clip(flags), stack) } else { build_clipboard_empty_actions(stack) }
+        let out = if stack > 1 { pt_insert_actions_before_tail(base, if kind == "clip" { 2 } else { 1 }) } else { base }
+        let st = p_state(kind, flags)
+        if p_flag(flags, "imported") { st.catalog.last_import.file = "clipboard.tsv" }
+        if out.len() > 0 { import_actions(st, mut out) }
+        return out
+    }
+    if kind == "summon" {
+        let st = test_launcher(ViewMode.Settings, true)
+        st.platform = Platform.MacOS
+        st.panel.spotlight_owns_cmd_space = p_flag(flags, "spot")
+        if p_flag(flags, "custom") { st.overrides.summon_hotkey = SummonHotkey.CmdSpace }
+        return build_summon_hotkey_actions(st)
+    }
+    if kind == "settingsrow" {
+        let st = test_launcher(ViewMode.Settings, true)
+        st.platform = Platform.MacOS
+        st.overrides = OverrideStore.new()
+        let binding = ItemBindings {
+            key: "cmd:clipboard",
+            alias: if p_flag(flags, "alias") { "zz" } else { "" },
+            hotkey: if p_flag(flags, "key") { .Some(UserHotkey { key: "cmd:clipboard", mac_keycode: 9, mods: 3, label: "⌘⇧V" }) } else { .None },
+        }
+        if p_flag(flags, "unbound") {
+            if p_flag(flags, "alias") { OverrideStore.set_alias(mut st.overrides, "zz", "cmd:clipboard") }
+            st.catalog.cmds = builtin_commands()
+            app_settings_select_hotkey(mut st, "cmd:clipboard")
+            return build_settings_actions(st)
+        }
+        if p_flag(flags, "aliases") { st.panel.settings.page = SettingsPage.Aliases { items: [], sel: 0, scroll: 0.0 } }
+        let out: Vec<RowAction> = []
+        push_list_bindings(mut out, st, binding)
+        return out
+    }
+    let st = p_state(kind, flags)
+    app_open_actions(mut st, HostHandle { raw: 0 })
+    let out = st.overlay.actions.all_items.clone()
+    if p_flag(flags, "quote") {
+        out = build_calc_root_actions()
+        act_push_refresh(mut out, RowActionKind.RefreshQuote, "Refresh Price")
+        out.push(act_make(RowActionKind.OpenWidgets, "Customize Root Widgets", "square.grid.2x2", ""))
+    }
+    out
+}
+
+priv fn p_dump(acts: Vec<RowAction>) -> str {
+    let out = ""
+    for i in 0..acts.len() {
+        let a = acts[i].clone()
+        let divided = i > 0 && a.divider_before
+        if i > 0 { out.push("~") }
+        out.push("${a.title}|${a.symbol}|${a.shortcut}|${a.keywords}|$divided|${action_is_destructive(a.kind)}")
+    }
+    out
+}
+
+priv fn p_key(name: str) -> u32 {
+    match name {
+        "Up" => KEY_UP, "Down" => KEY_DOWN, "Left" => KEY_LEFT, "Right" => KEY_RIGHT, "Home" => KEY_HOME, "End" => KEY_END,
+        "PageUp" => KEY_PAGEUP, "PageDown" => KEY_PAGEDOWN, "Enter" => KEY_RETURN, "Escape" => KEY_ESCAPE, "Backspace" => KEY_BACKSPACE, "Tab" => KEY_TAB,
+        "space" => ' ',
+        _ => name.byte(0).to_u32(),
+    }
+}
+
+priv fn p_run_name(toast: str, acts: Vec<RowAction>) -> str {
+    let want = toast[4..toast.len()].clone()
+    for a in acts { if "${a.kind}" == want { return "run:${a.title}" } }
+    "run:?$want"
+}
+
+priv fn p_press(f: Vec<str>, open: bool) -> str needs { AppServices, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let kind = f[1].clone()
+    let flags = f[2].clone()
+    let acts = p_list(kind, flags)
+    if acts.len() == 0 && open { return "none" }
+    let st = p_state(kind, flags)
+    if kind == "clip" {
+        st.clipboard = ClipboardHistory.demo(1000)
+        st.clipboard.items[0] = p_clip(flags)
+        st.input.clip_indices = [0]
+        st.selected = 0
+        if p_flag(flags, "stack3") { st.clipboard.paste_stack = [st.clipboard.items[0].id, st.clipboard.items[0].id, st.clipboard.items[0].id] }
+    }
+    let host = HostHandle { raw: 0 }
+    let vs = LauncherViewState.new()
+    let typed = st.query.clone()
+    if open {
+        ActionsMenuState.open_with(mut st.overlay.actions, acts.clone())
+        if f[3].len() > 0 { ActionsMenuState.set_query(mut st.overlay.actions, f[3]) }
+        let n = st.overlay.actions.filtered.len()
+        if n > 0 {
+            let sel = std.num.min(p_number(f[4]), n - 1)
+            st.overlay.actions.selected = sel
+            st.overlay.actions.scroll = if sel >= ACT_POP_MAX_VISIBLE { sel + 1 - ACT_POP_MAX_VISIBLE } else { 0 }
+        }
+    }
+    let mode = st.mode
+    let query = st.overlay.actions.query.clone()
+    let sel = st.overlay.actions.selected
+    let scroll = st.overlay.actions.scroll
+    app_handle_key(mut st, mut vs, host, p_key(f[5]), p_number(f[6]).to_u32(), 1000)
+    let ran = st.overlay.toast.starts_with("RUN:")
+    if st.should_quit { "quit" }
+        else if ran { p_run_name(st.overlay.toast, acts) }
+        else if !st.visible { "hide" }
+        else if st.mode != mode { "mode" }
+        else if !open { "none" }
+        else if !st.overlay.actions.open { "closed" }
+        else { "open q=${st.overlay.actions.query} sel=${st.overlay.actions.selected} scroll=${st.overlay.actions.scroll}" }
+}
+
+priv fn p_apps(spec: str) -> Vec<OpenWithApp> {
+    let out: Vec<OpenWithApp> = []
+    if spec.len() == 0 { return out }
+    for part in std.text.split(spec, "|") {
+        let is_default = part.starts_with("*")
+        let name: str = part[(if is_default { 1 } else { 0 })..part.len()].clone()
+        out.push(OpenWithApp { name, app_path: "/Applications/$name.app", is_default })
+    }
+    out
+}
+
+priv fn p_card(spec: str, sel: u64, name: str, bits: u64) -> str needs { AppServices, std.sys.Fs, std.sys.Clock } {
+    let st = test_launcher(ViewMode.Root, true)
+    st.visible = true
+    OpenWithState.open_for(mut st.overlay.open_with, "/tmp/demo/main.blood", p_apps(spec))
+    app_open_with_sync_card(mut st)
+    let n = st.overlay.open_with.filtered.len()
+    if n > 0 { st.overlay.open_with.selected = std.num.min(sel, n - 1) }
+    app_open_with_key(mut st, HostHandle { raw: 0 }, p_key(name), bits.to_u32(), 1000)
+    if st.should_quit { "quit" }
+    else if st.overlay.toast.starts_with("RUN:") { "run:${st.overlay.toast[4..st.overlay.toast.len()]}" }
+    else if !st.overlay.open_with.open { "closed" }
+    else { "open sel=${st.overlay.open_with.selected}" }
+}
+
+priv fn p_alias(current: str, name: str, bits: u64) -> str needs { AppServices, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let st = test_launcher(ViewMode.Root, true)
+    st.visible = true
+    st.overrides = OverrideStore.new()
+    if current.len() > 0 { OverrideStore.set_aliases(mut st.overrides, alias_parse_list(current), "cmd:camera") }
+    app_open_alias_editor(mut st, AliasTarget { key: "cmd:camera", title: "Ghostty", icon_path: "", symbol: "" })
+    let vs = LauncherViewState.new()
+    app_handle_key(mut st, mut vs, HostHandle { raw: 0 }, p_key(name), bits.to_u32(), 1000)
+    if st.should_quit { "quit" }
+    else if st.overlay.toast.starts_with("RUN:") { "run:${st.overlay.toast[4..st.overlay.toast.len()]}" }
+    else if !st.visible { "hide" }
+    else if !st.overlay.actions.open { "closed" }
+    else { "stay" }
+}
+
+priv fn p_answer(line: str) -> str needs { AppServices, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let f = std.text.split(line, "\t")
+    match f[0].clone() {
+        "L" => p_dump(p_list(f[1], f[2])),
+        "F" => {
+            let acts = p_list(f[1], f[2])
+            if acts.len() == 0 { return "" }
+            let m = ActionsMenuState {}
+            ActionsMenuState.open_with(mut m, acts)
+            ActionsMenuState.set_query(mut m, f[3])
+            let out = ""
+            for at in 0..m.filtered.len() {
+                if at > 0 { out.push("~") }
+                out.push(m.filtered[at].title)
+            }
+            out
+        }
+        "K" => p_press(f, true),
+        "O" => {
+            let ow = OpenWithState {}
+            OpenWithState.open_for(mut ow, "/tmp/demo/main.blood", p_apps(f[1]))
+            OpenWithState.set_query(mut ow, f[2])
+            let out = ""
+            for at in 0..ow.filtered.len() {
+                if at > 0 { out.push("~") }
+                out.push(ow.apps[ow.filtered[at]].name)
+            }
+            out
+        }
+        "P" => p_card(f[1], p_number(f[3]), f[4], p_number(f[5])),
+        "A" => p_alias(f[1], f[2], p_number(f[3])),
+        "W" => {
+            let st = p_state(f[1], f[2])
+            st.visible = true
+            ActionsMenuState.open_with(mut st.overlay.actions, p_list(f[1], f[2]))
+            let sel = std.num.min(p_number(f[3]), st.overlay.actions.filtered.len() - 1)
+            st.overlay.actions.selected = sel
+            st.overlay.actions.scroll = if sel >= ACT_POP_MAX_VISIBLE { sel + 1 - ACT_POP_MAX_VISIBLE } else { 0 }
+            let vs = LauncherViewState.new()
+            for step in std.text.split(f[4], ",") {
+                let up = step.starts_with("-")
+                let by = p_number(step[(if up { 1 } else { 0 })..step.len()].clone()).to_f32()
+                app_handle_scroll(mut st, mut vs, if up { -by } else { by }, 1000)
+            }
+            "${st.overlay.actions.selected} ${st.overlay.actions.scroll}"
+        }
+        "E" => alias_example(if f.len() > 1 { f[1] } else { "" }),
+        _ => p_press(f, false),
+    }
+}
+
+test "parity dump" {
+    provide { std.sys.Host, std.os.Libc } {
+        provide { AppTest } {
+        let cases = try { std.sys.Fs.read_text("@CASES@")? } catch {
+            std.sys.IoError { .. } => "",
+            std.Malformed { .. } => "",
+        }
+        let out = ""
+        for line in std.text.split(cases, "\n") {
+            if line.len() == 0 { continue }
+            out.push(p_answer(line))
+            out.push("\n")
+        }
+        try { std.sys.Fs.write("@OUT@", std.bytes.of_str(out))? } catch { std.sys.IoError { .. } => () }
+        }
+    }
+}
+
+priv fn p_report(what: str, mut ns: Vec<u64>, allocs: u64, ops: u64) needs { std.sys.Stdio } {
+    ns.sort()
+    std.sys.Stdio.eprintln("theirs\t$what\t${ns[ns.len() / 2]}\t${ns[ns.len() * 95 / 100]}\t${allocs / ops}")
+}
+
+priv const P_SAMPLES: u64 = 400
+priv const P_BATCH: u64 = 50
+
+test "parity bench" {
+    provide { std.sys.Host, std.os.Libc } {
+        provide { AppTest } {
+            let st = p_state("run", "pin,used,alias,hot")
+            let now = now_epoch_s()
+            let sink: u64 = 0
+            let ns: Vec<u64> = Vec.with_capacity(P_SAMPLES)
+            let allocs: u64 = 0
+            let m = ActionsMenuState {}
+            for _ in 0..P_SAMPLES {
+                let before = std.perf.heap_allocs()
+                let t = std.perf.now_ns()
+                for _ in 0..P_BATCH {
+                    let acts = build_actions_for_row(st.rows[st.selected], st.idx, st.catalog.usage, st.overrides, "", now, Platform.MacOS)
+                    ActionsMenuState.open_with(mut m, acts)
+                    sink += m.filtered.len()
+                }
+                ns.push((std.perf.now_ns() - t) / P_BATCH)
+                allocs += std.perf.heap_allocs() - before
+            }
+            p_report("open", mut ns, allocs, P_SAMPLES * P_BATCH)
+
+            let moving: Vec<u64> = Vec.with_capacity(P_SAMPLES)
+            allocs = 0
+            for _ in 0..P_SAMPLES {
+                let before = std.perf.heap_allocs()
+                let t = std.perf.now_ns()
+                for i in 0..P_BATCH {
+                    ActionsMenuState.move_selection(mut m, if i % 26 < 13 { 1 } else { -1 })
+                    sink += m.selected + m.scroll
+                }
+                moving.push((std.perf.now_ns() - t) / P_BATCH)
+                allocs += std.perf.heap_allocs() - before
+            }
+            p_report("move", mut moving, allocs, P_SAMPLES * P_BATCH)
+
+            let filtering: Vec<u64> = Vec.with_capacity(P_SAMPLES)
+            allocs = 0
+            for _ in 0..P_SAMPLES {
+                let before = std.perf.heap_allocs()
+                let t = std.perf.now_ns()
+                for i in 0..P_BATCH {
+                    ActionsMenuState.set_query(mut m, if i % 2 == 0 { "co" } else { "qui" })
+                    sink += m.filtered.len()
+                }
+                filtering.push((std.perf.now_ns() - t) / P_BATCH)
+                allocs += std.perf.heap_allocs() - before
+            }
+            p_report("filter", mut filtering, allocs, P_SAMPLES * P_BATCH)
+            assert sink > 0
+        }
+    }
+}

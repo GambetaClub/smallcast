@@ -1,0 +1,7 @@
+[
+  {
+    "screens": ["first", "selected-top", "selected-middle", "selected-bottom", "sum", "empty", "files", "error", "first-next", "selected-top-next", "files-next"],
+    "rect": [19, 429, 18, 18],
+    "reason": "Switchblade's own mark in the footer; smallcast shows its own mark there"
+  }
+]

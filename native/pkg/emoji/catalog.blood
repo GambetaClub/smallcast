@@ -1,0 +1,91 @@
+namespace emoji
+
+@derive(Copy, Eq)
+pub enum Category { Smileys, Gestures, Hearts, Nature, Food, Travel, Objects, Symbols, Unicode, Combos }
+
+pub fn Category.label(c: Category) -> str {
+    match c {
+        .Smileys => "Smileys",
+        .Gestures => "Gestures",
+        .Hearts => "Hearts",
+        .Nature => "Nature",
+        .Food => "Food",
+        .Travel => "Travel",
+        .Objects => "Objects",
+        .Symbols => "Symbols",
+        .Unicode => "Unicode Symbols",
+        .Combos => "Combo",
+    }
+}
+
+// Where one emoji lies in TEXT: its glyph, then its name, then its search words, which may start with the name, then its slang.
+@derive(Copy)
+priv struct Row { glyph: u64, name: u64, words: u64, vibes: u64, end: u64, place: u64 }
+
+@inline
+@budget(max_heap_allocs: 0)
+priv fn row(i: u64) -> Row {
+    let p = ROWS[i * 2]
+    let glyph = p & 0xff_ffff
+    let name = glyph + (p >> 24 & 63)
+    let after = name + (p >> 30 & 127)
+    let words = if p >> 58 & 1 == 1 { name } else { after }
+    let vibes = std.num.max(words + (p >> 37 & 255), after)
+    Row { glyph, name, words, vibes, end: vibes + (p >> 45 & 255), place: p }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn category_of(p: u64) -> Category {
+    match p >> 53 & 15 {
+        0 => .Smileys,
+        1 => .Gestures,
+        2 => .Hearts,
+        3 => .Nature,
+        4 => .Food,
+        5 => .Travel,
+        6 => .Objects,
+        7 => .Symbols,
+        _ => .Unicode,
+    }
+}
+
+priv fn owned(bytes: [u8]) -> str { std.bytes.to_str(bytes) ?? "" }
+
+/// The built-in emoji written exactly `glyph`.
+pub fn index_of(glyph: str) -> Option<u64> {
+    let want: [u8] = glyph
+    let low = 0u64
+    let high = BUILTIN
+    while low < high {
+        let mid = (low + high) / 2
+        let at = BY_GLYPH[mid].to_u64()
+        let r = row(at)
+        match compare(TEXT[r.glyph..r.name], want) {
+            .Less => { low = mid + 1 }
+            .Greater => { high = mid }
+            .Equal => { return .Some(at) }
+        }
+    }
+    .None
+}
+
+@budget(max_heap_allocs: 0)
+priv fn compare(a: [u8], b: [u8]) -> std.Ordering {
+    for i in 0..std.num.min(a.len(), b.len()) {
+        if a[i] < b[i] { return .Less }
+        if a[i] > b[i] { return .Greater }
+    }
+    std.Ord.cmp(a.len(), b.len())
+}
+
+priv fn builtin_name(i: u64) -> str {
+    let all: [u8] = TEXT
+    let r = row(i)
+    let capitals = ROWS[i * 2 + 1]
+    let out = std.bytes.Bytes.with_capacity(r.place >> 30 & 127)
+    for k in 0..(r.place >> 30 & 127) {
+        let b = all[r.name + k]
+        out.push_byte(if capitals >> k & 1 == 1 { b - 32 } else { b })
+    }
+    owned(out.view_of())
+}

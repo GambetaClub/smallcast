@@ -1,4 +1,4 @@
-import { Difference, same } from "./compare.mjs";
+import { ADDED, Difference, same } from "./compare.mjs";
 import { Old } from "./old.mjs";
 import { Random, World } from "./world.mjs";
 
@@ -19,7 +19,7 @@ class Case {
   async start(recents = []) {
     this.old = new Old({ now: NOW, recents: Object.fromEntries(recents.map((r) => [r.key, r.at_ms])), record: (call) => this.record(call) });
     await this.old.mount();
-    this.take(await this.ours.ask({ op: "new", session: "session-0", recents, now: NOW }));
+    this.take(await this.ours.ask({ op: "new", session: "session-0", recents, now: NOW, without: ADDED }));
     await this.lists();
   }
 

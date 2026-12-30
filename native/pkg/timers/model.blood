@@ -1,0 +1,265 @@
+namespace timers
+
+@derive(Copy, Eq)
+pub enum Kind { Countdown, Alarm, Reminder, Stopwatch }
+
+@derive(Copy, Eq)
+pub enum State { Running, Paused, Done }
+
+pub struct Member { pub key: str, pub value: std.json.Value }
+
+/// `left_ms` is what remains of a paused timer, or what a stopwatch had counted before `started_ms`.
+pub struct Timer {
+    pub id: u64,
+    pub kind: Kind,
+    pub state: State,
+    pub label: str,
+    pub total_ms: i64 = 0,
+    pub started_ms: i64 = 0,
+    pub ends_ms: i64 = 0,
+    pub left_ms: i64 = 0,
+    pub by_clock: bool = false,
+    pub laps_ms: Vec<i64> = [],
+    priv extra: Vec<Member> = [],
+    priv odd_kind: Option<str> = .None,
+    priv odd_state: Option<str> = .None,
+}
+
+pub struct Timers {
+    pub items: Vec<Timer> = [],
+    priv next_id: u64 = 1,
+    priv seen: Option<Now> = .None,
+    priv version: u64 = 1,
+    priv extra: Vec<Member> = [],
+    priv strays: Vec<std.json.Value> = [],
+}
+
+@derive(Copy)
+pub struct Lap { pub number: u64, pub split_s: i64 }
+
+pub const LAPS_MAX: u64 = 100
+pub const SNOOZE_MS: i64 = 300_000
+priv const COUNTDOWN_MAX_MS: i64 = COUNTDOWN_MAX_S * 1000
+priv const SCHEDULED_MAX_MS: i64 = SCHEDULED_MAX_S * 1000
+// 31 Dec 9999: no time or length goes past it, so the arithmetic cannot overflow.
+priv const TIME_MAX_MS: i64 = 253_402_300_799_999
+
+pub fn Timers.new() -> Timers { Timers {} }
+
+pub fn Kind.is_scheduled(k: Kind) -> bool { k == .Alarm || k == .Reminder }
+
+pub fn Kind.name(k: Kind) -> str {
+    match k {
+        .Countdown => "Timer",
+        .Alarm => "Alarm",
+        .Reminder => "Reminder",
+        .Stopwatch => "Stopwatch",
+    }
+}
+
+priv fn whole_second_up(ms: i64) -> i64 { floor_div(ms + 999, 1000) * 1000 }
+
+priv fn elapsed_ms(it: Timer, now: Now) -> i64 {
+    let banked = std.num.max(it.left_ms, 0)
+    if it.state == .Running { banked + std.num.max(now.wall_ms - it.started_ms, 0) } else { banked }
+}
+
+priv fn index_of(t: Timers, id: u64) -> Option<u64> {
+    for i in 0..t.items.len() {
+        if t.items[i].id == id { return .Some(i) }
+    }
+    .None
+}
+
+priv fn add(mut t: Timers, kind: Kind, label: str, total_ms: i64, started_ms: i64, ends_ms: i64, left_ms: i64, by_clock: bool) -> u64 {
+    let id = t.next_id
+    t.next_id += 1
+    let name = std.text.trim(label)
+    t.items.push(Timer {
+        id, kind, state: .Running, label: if name.len() > 0 { name } else { kind.name() },
+        total_ms, started_ms, ends_ms, left_ms, by_clock,
+    })
+    id
+}
+
+/// Starts what was typed. A countdown is kept between 1 s and 24 h, an alarm or reminder within 366 days.
+pub fn Timers.start(mut t: Timers, entry: Entry, now: Now) -> u64 {
+    t.sync(now)
+    let at = now.wall_ms
+    match entry.kind {
+        .Stopwatch => add(mut t, .Stopwatch, entry.label, 0, at, 0, 0, false),
+        .Countdown => {
+            let total = std.num.clamp(entry.ms, 1000, COUNTDOWN_MAX_MS)
+            let ends = whole_second_up(at + total)
+            add(mut t, .Countdown, entry.label, total, at, ends, total, false)
+        }
+        .Alarm | .Reminder => {
+            let wanted = if entry.by_clock { entry.ends_ms } else { whole_second_up(at + std.num.clamp(entry.ms, 1000, SCHEDULED_MAX_MS)) }
+            let ends = std.num.clamp(wanted, whole_second_up(at + 1000), whole_second_up(at + SCHEDULED_MAX_MS))
+            add(mut t, entry.kind, entry.label, ends - at, at, ends, ends - at, entry.by_clock)
+        }
+    }
+}
+
+// The same time of day, on the first day where that is still to come.
+priv fn next_day_at(ends_ms: i64, now: Now, zone: Zone) -> i64 {
+    let ends_s = floor_div(ends_ms, 1000)
+    let of_day = floor_mod(ends_s + zone.offset_at(ends_s), DAY_S)
+    let today = local_day(floor_div(now.wall_ms, 1000), zone)
+    loop (day: i64 = std.num.max(today, local_day(ends_s, zone))) {
+        let (first, second) = zone.instants(day * DAY_S + of_day)
+        if first * 1000 > now.wall_ms { break first * 1000 }
+        if second is .Some(later) && later * 1000 > now.wall_ms { break later * 1000 }
+        continue(day + 1)
+    }
+}
+
+/// False when there is nothing to pause: it is done, or its moment has come and `advance` has not run yet.
+pub fn Timers.pause(mut t: Timers, id: u64, now: Now) -> bool {
+    t.sync(now)
+    let i = index_of(t, id) ?? return false
+    if t.items[i].state != .Running { return false }
+    if t.items[i].kind == .Stopwatch {
+        t.items[i].left_ms = elapsed_ms(t.items[i], now)
+    } else {
+        if t.items[i].ends_ms <= now.wall_ms { return false }
+        t.items[i].left_ms = t.items[i].ends_ms - now.wall_ms
+    }
+    t.items[i].state = .Paused
+    true
+}
+
+/// An alarm or reminder keeps its moment. One that passed while paused moves to that time on a later day.
+pub fn Timers.resume(mut t: Timers, id: u64, now: Now, zone: Zone) -> bool {
+    t.sync(now)
+    let i = index_of(t, id) ?? return false
+    if t.items[i].state != .Paused { return false }
+    if t.items[i].kind == .Stopwatch {
+        t.items[i].started_ms = now.wall_ms
+    } else if t.items[i].kind.is_scheduled() {
+        if t.items[i].ends_ms <= now.wall_ms {
+            t.items[i].ends_ms = next_day_at(t.items[i].ends_ms, now, zone)
+            t.items[i].started_ms = now.wall_ms
+            t.items[i].total_ms = t.items[i].ends_ms - now.wall_ms
+        }
+        t.items[i].left_ms = t.items[i].ends_ms - now.wall_ms
+    } else {
+        t.items[i].ends_ms = whole_second_up(now.wall_ms + t.items[i].left_ms)
+    }
+    t.items[i].state = .Running
+    true
+}
+
+pub fn Timers.toggle(mut t: Timers, id: u64, now: Now, zone: Zone) -> bool {
+    let i = index_of(t, id) ?? return false
+    if t.items[i].state == .Paused { t.resume(id, now, zone) } else { t.pause(id, now) }
+}
+
+/// Adds time, or takes it off with a negative `delta_ms`. Not for a stopwatch or a finished timer.
+pub fn Timers.extend(mut t: Timers, id: u64, delta_ms: i64, now: Now) -> bool {
+    t.sync(now)
+    let i = index_of(t, id) ?? return false
+    if t.items[i].state == .Done || t.items[i].kind == .Stopwatch { return false }
+    let delta = std.num.clamp(delta_ms, -SCHEDULED_MAX_MS, SCHEDULED_MAX_MS)
+    t.items[i].total_ms = std.num.clamp(t.items[i].total_ms + delta, 1000, TIME_MAX_MS)
+    if t.items[i].state == .Running {
+        let ends = std.num.clamp(t.items[i].ends_ms + delta, now.wall_ms, TIME_MAX_MS)
+        t.items[i].ends_ms = ends
+        t.items[i].left_ms = ends - now.wall_ms
+    } else {
+        t.items[i].left_ms = std.num.clamp(t.items[i].left_ms + delta, 0, TIME_MAX_MS)
+        if t.items[i].kind.is_scheduled() { t.items[i].ends_ms = std.num.clamp(t.items[i].ends_ms + delta, 0, TIME_MAX_MS) }
+    }
+    true
+}
+
+/// A countdown starts again from its whole length. A stopwatch goes back to zero and waits.
+pub fn Timers.restart(mut t: Timers, id: u64, now: Now) -> bool {
+    t.sync(now)
+    let i = index_of(t, id) ?? return false
+    if t.items[i].kind.is_scheduled() { return false }
+    t.items[i].started_ms = now.wall_ms
+    if t.items[i].kind == .Stopwatch {
+        t.items[i].left_ms = 0
+        t.items[i].laps_ms = []
+        t.items[i].state = .Paused
+        return true
+    }
+    let total = std.num.max(t.items[i].total_ms, 1000)
+    t.items[i].ends_ms = whole_second_up(now.wall_ms + total)
+    t.items[i].left_ms = total
+    t.items[i].state = .Running
+    true
+}
+
+/// Alarms and reminders only. A finished one rings again `delta_ms` from now; a coming one rings that much later.
+pub fn Timers.snooze(mut t: Timers, id: u64, delta_ms: i64, now: Now) -> bool {
+    t.sync(now)
+    let i = index_of(t, id) ?? return false
+    if !t.items[i].kind.is_scheduled() { return false }
+    let delta = std.num.clamp(delta_ms, 1000, SCHEDULED_MAX_MS)
+    let done = t.items[i].state == .Done
+    let base = if done { now.wall_ms } else { std.num.max(t.items[i].ends_ms, now.wall_ms) }
+    let ends = whole_second_up(std.num.min(base + delta, now.wall_ms + SCHEDULED_MAX_MS))
+    let span = std.num.max(ends - now.wall_ms, 1000)
+    if done {
+        t.items[i].started_ms = now.wall_ms
+        t.items[i].total_ms = span
+        t.items[i].by_clock = false
+    } else {
+        t.items[i].total_ms = std.num.max(std.num.min(t.items[i].total_ms + delta, TIME_MAX_MS), span)
+    }
+    t.items[i].ends_ms = ends
+    t.items[i].left_ms = span
+    t.items[i].state = .Running
+    true
+}
+
+/// `.None` when it is not a running stopwatch or it already has 100 laps.
+pub fn Timers.lap(mut t: Timers, id: u64, now: Now) -> Option<Lap> {
+    t.sync(now)
+    let i = index_of(t, id) ?? return .None
+    if t.items[i].kind != .Stopwatch || t.items[i].state != .Running { return .None }
+    let n = t.items[i].laps_ms.len()
+    if n >= LAPS_MAX { return .None }
+    let previous = if n > 0 { t.items[i].laps_ms[n - 1] } else { 0 }
+    let at = std.num.max(elapsed_ms(t.items[i], now), previous)
+    t.items[i].laps_ms.push(at)
+    .Some(Lap { number: n + 1, split_s: at / 1000 - previous / 1000 })
+}
+
+pub fn Timers.rename(mut t: Timers, id: u64, label: str) -> bool {
+    let i = index_of(t, id) ?? return false
+    let name = cut_label(std.text.trim(label))
+    t.items[i].label = if name.len() > 0 { name } else { t.items[i].kind.name() }
+    true
+}
+
+pub fn Timers.remove(mut t: Timers, id: u64) -> bool {
+    if index_of(t, id) is .None { return false }
+    t.items.retain { x => x.id != id }
+    true
+}
+
+pub fn Timers.clear_done(mut t: Timers) -> u64 {
+    let before = t.items.len()
+    t.items.retain { x => x.state != .Done }
+    before - t.items.len()
+}
+
+/// What Return does on a timer, and the words to show for it.
+pub fn Timers.press(mut t: Timers, id: u64, now: Now, zone: Zone) -> Option<str> {
+    let i = index_of(t, id) ?? return .None
+    let name = t.items[i].label.clone()
+    let state = t.items[i].state
+    if state == .Done {
+        if t.items[i].kind.is_scheduled() {
+            let _ = t.remove(id)
+            return .Some("Dismissed $name")
+        }
+        let _ = t.restart(id, now)
+        return .Some("Restarted $name")
+    }
+    if !t.toggle(id, now, zone) { return .None }
+    .Some(if state == .Running { "Paused $name" } else { "Resumed $name" })
+}

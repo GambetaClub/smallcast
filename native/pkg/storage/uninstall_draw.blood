@@ -1,0 +1,73 @@
+namespace storage
+
+priv const ROWS_Y: f32 = 56.0
+
+pub fn Uninstall.draw(u: Uninstall, mut v: ui.View<UninstallInput>, shade: look.Shade) {
+    let c = look.colors(shade)
+    let outer = look.frame_box(mut v, c)
+    let inner = look.rim_box(mut v, c)
+    v.col("uninstall", outer) { mut v => v.col("rim", inner) { mut v => u.draw_body(mut v, c) } }
+}
+
+priv fn Uninstall.draw_body(u: Uninstall, mut v: ui.View<UninstallInput>, c: look.Colors) {
+    v.key(.Escape, ui.Mods {}, UninstallInput.Close)
+    v.key(.Up, ui.Mods {}, UninstallInput.Step { by: -1 })
+    v.key(.Down, ui.Mods {}, UninstallInput.Step { by: 1 })
+    v.key(.Space, ui.Mods {}, UninstallInput.Toggle { at: .None })
+    v.key(.Char('a'), ui.Mods { cmd: true }, UninstallInput.ToggleAll)
+    v.key(.Char('r'), ui.Mods { cmd: true }, UninstallInput.Rescan)
+    if u.can_commit() { v.key(.Enter, ui.Mods { cmd: true }, UninstallInput.Commit { ticket: u.ticket }) }
+    let shown = if u.has_detail() { LIST_ROWS - 1 } else { LIST_ROWS }
+    let width = look.WIDTH - look.INSET * 2.0
+    v.stack("body", ui.Box { h: .Fixed(BODY_H) }) { mut v =>
+        let title = fit(mut v, "Uninstall ${u.app_name}", 520.0, look.TYPE_HEADLINE, look.WEIGHT_HEADLINE)
+        titled(mut v, title, if u.items.is_empty() { "" } else { u.summary() }, look.TYPE_HEADLINE, look.WEIGHT_HEADLINE, c, UninstallInput.Close)
+        if u.items.len() == 0 {
+            v.col("under header", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: look.SEARCH_H - look.BORDER, right: 0.0, bottom: 0.0 } }) { mut v =>
+                look.empty(mut v, "empty", if u.phase == Phase.Scanning { "magnifyingglass" } else { "exclamationmark.triangle" }, u.empty_title(), u.note, look.HEIGHT - look.SEARCH_H - look.FOOTER_H, c)
+            }
+        } else {
+            for slot: u64 in 0..std.num.min(shown, u.row_count() - std.num.min(u.top, u.row_count())) {
+                let i = u.top + slot
+                let item = u.row(i)
+                let chosen = i == u.selected
+                let bold = if i == 0 || u.is_deep_row(i) { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }
+                at(mut v, "item $slot", look.INSET, ROWS_Y + look.ROW_H * slot.to_f32(), width, look.ROW_H) { mut v =>
+                    if chosen { plate(mut v, 0.0, 0.0, width, look.ROW_H, look.ROW_RADIUS, c.active) }
+                    if item.checked {
+                        plate(mut v, 10.0, 10.0, 16.0, 16.0, look.ROW_ICON_RADIUS, c.accent_fill)
+                        words(mut v, "✓", 10.0, 9.0, 16.0, 12.0, ui.FACE_BOLD, c.on_accent, .Center)
+                    } else {
+                        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(10.0, 10.0, 16.0, 16.0), fill: ui.Color.clear(), radius: look.ROW_ICON_RADIUS, border_w: 1.0, border_color: c.line_strong })
+                    }
+                    let label = fit(mut v, u.row_label(i), 458.0, look.TYPE_LABEL, bold)
+                    let ink = if u.is_deep_row(i) && u.zap { c.danger } else if chosen { c.title } else { c.ink }
+                    words(mut v, label, 39.0, 8.0, 458.0, look.TYPE_LABEL, bold, ink, .Left)
+                    words(mut v, u.row_kind(i), 513.0, 8.0, 118.0, look.TYPE_LABEL, ui.FACE_REGULAR, c.dim, .Left)
+                    words(mut v, u.row_size(i), width - 89.0, 8.0, 80.0, look.TYPE_LABEL, ui.FACE_REGULAR, c.dim, .Right)
+                    control(mut v, "${u.row_label(i)}, ${u.row_kind(i)}, ${u.row_size(i)}", UninstallInput.Toggle { at: .Some(i) })
+                    v.describe_switch(item.checked)
+                    v.on_input { move e => match e.kind {
+                        .Wheel { dy, .. } => .Send(.Scroll { rows: if dy > 0.0 { 1 } else { -1 } }),
+                        _ => .Pass,
+                    } }
+                }
+            }
+            if u.row_count() > shown {
+                scrollbar(mut v, c, ROWS_Y, look.ROW_H * shown.to_f32(), look.WIDTH - look.SCROLLBAR_INSET, u.top, shown, u.row_count())
+            }
+            if u.has_detail() {
+                words(mut v, u.detail(), look.SPINE_X, 390.0, look.WIDTH - look.SPINE_X * 2.0, look.TYPE_UI, ui.FACE_REGULAR, if u.uses_brew() { c.danger } else { c.dim }, .Left)
+            }
+        }
+    }
+    let hints: Vec<look.Hint> = []
+    if u.phase == Phase.Ready && u.items.len() > 0 {
+        hints.push(look.Hint { keys: "space", what: "Toggle" })
+        if u.can_commit() { hints.push(look.Hint { keys: "⌘↵", what: u.commit_label() }) }
+    }
+    if u.app_path.len() > 0 && (u.phase == Phase.Failed || (u.phase == Phase.Ready && u.items.len() == 0)) {
+        hints.push(look.Hint { keys: "⌘R", what: "Scan Again" })
+    }
+    look.footer(mut v, c, hints.view_of(), "trash", if u.toast.len() > 0 { u.toast.clone() } else { "Uninstall" })
+}

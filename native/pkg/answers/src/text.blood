@@ -1,0 +1,145 @@
+namespace answers
+
+@inline
+fn is_letter(b: u8) -> bool { let c = b | 32; c >= 'a' && c <= 'z' }
+
+@inline
+fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+@inline
+fn is_blank(b: u8) -> bool { b == ' ' || (b >= 9 && b <= 13 && b != 11) }
+
+fn skip_blanks(s: [u8], from: u64) -> u64 {
+    let at = from
+    while at < s.len() && is_blank(s[at]) { at += 1 }
+    at
+}
+
+fn blanks_before(s: [u8], end: u64) -> u64 {
+    let at = end
+    while at > 0 && is_blank(s[at - 1]) { at -= 1 }
+    at
+}
+
+fn skip_digits(s: [u8], from: u64) -> u64 {
+    let at = from
+    while at < s.len() && is_digit(s[at]) { at += 1 }
+    at
+}
+
+fn skip_letters(s: [u8], from: u64) -> u64 {
+    let at = from
+    while at < s.len() && is_letter(s[at]) { at += 1 }
+    at
+}
+
+fn letters_before(s: [u8], end: u64) -> u64 {
+    let at = end
+    while at > 0 && is_letter(s[at - 1]) { at -= 1 }
+    at
+}
+
+@inline
+fn has(s: [u8], at: u64, want: [u8]) -> bool {
+    if at + want.len() > s.len() { return false }
+    for i in 0..want.len() { if s[at + i] != want[i] { return false } }
+    true
+}
+
+fn ends(s: [u8], want: [u8]) -> bool { s.len() >= want.len() && has(s, s.len() - want.len(), want) }
+
+fn same(s: [u8], want: [u8]) -> bool { s.len() == want.len() && has(s, 0, want) }
+
+fn find(s: [u8], from: u64, want: [u8]) -> Option<u64> {
+    let at = from
+    while at + want.len() <= s.len() {
+        if s[at] == want[0] && has(s, at, want) { return .Some(at) }
+        at += 1
+    }
+    .None
+}
+
+const FOLDED_MAX: u64 = 256
+priv const UNFOLDED: u32 = 0x8000_0000
+// The bit of `letters` that no letter has: some byte is not a letter, digit, blank, point or comma.
+const MARKED: u32 = 1
+priv const CLASSES: [u32; 256] = classes()
+
+priv fn classes() -> [u32; 256] {
+    let table: [u32; 256] = [MARKED; 256]
+    for b in 0..256u64 {
+        if b >= 'a' && b <= 'z' { table[b] = 1u32 << (b & 31).to_u32() }
+        if b < ' ' || (b >= 'A' && b <= 'Z') || b == 0xce || b == 0xe2 { table[b] = UNFOLDED }
+        if (b >= '0' && b <= '9') || b == ' ' || b == '.' || b == ',' { table[b] = 0 }
+    }
+    table
+}
+
+// The set of letters in `s` with MARKED, or None when it holds capitals, a run of blanks or a character that folds to another.
+fn folded_letters(s: [u8]) -> Option<u32> {
+    let letters: u32 = 0
+    let blanks = false
+    for b in s {
+        letters = letters | CLASSES[b]
+        if b == ' ' {
+            if blanks { return .None }
+            blanks = true
+        } else {
+            blanks = false
+        }
+    }
+    if letters & UNFOLDED != 0 { .None } else { .Some(letters) }
+}
+
+// `low` and `cased` hold the same text byte for byte, so a position in one is valid in the other.
+struct Folded { low: [u8; 256], cased: [u8; 256], len: u64, letters: u32 }
+
+fn Folded.of(s: [u8]) -> Folded {
+    let f = Folded { low: [0; 256], cased: [0; 256], len: 0, letters: 0 }
+    let gap = false
+    let at: u64 = 0
+    while at < s.len() {
+        let b = s[at]
+        at += 1
+        if is_blank(b) {
+            gap = true
+            continue
+        }
+        if gap {
+            f.push(' ', ' ')
+            gap = false
+        }
+        // U+212A KELVIN SIGN lowercases to k.
+        if b == 0xe2 && at + 1 < s.len() && s[at] == 0x84 && s[at + 1] == 0xaa {
+            f.push('k', 'K')
+            f.letters = f.letters | (1u32 << 11)
+            at += 2
+        } else if b == 0xce && at < s.len() && s[at] == 0xa0 {
+            // Capital pi.
+            f.push(0xcf, 0xcf)
+            f.push(0x80, 0x80)
+            f.letters = f.letters | MARKED
+            at += 1
+        } else if is_letter(b) {
+            f.push(b | 32, b)
+            f.letters = f.letters | (1u32 << (b & 31).to_u32())
+        } else {
+            f.push(b, b)
+            f.letters = f.letters | (CLASSES[b] & MARKED)
+        }
+    }
+    f
+}
+
+@inline
+fn Folded.push(mut f: Folded, low: u8, cased: u8) {
+    f.low[f.len] = low
+    f.cased[f.len] = cased
+    f.len += 1
+}
+
+fn letters_of(word: str) -> u32 {
+    let mask: u32 = 0
+    for i in 0..word.len() { if is_letter(word.byte(i)) { mask = mask | (1u32 << (word.byte(i) & 31).to_u32()) } }
+    mask
+}

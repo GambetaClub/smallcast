@@ -239,6 +239,8 @@ priv fn view_of(command: str) -> Option<View> {
         "open.preferences" => .Some(.Preferences),
         "help.show" => .Some(.Help),
         "show.analytics" => .Some(.Analytics),
+        "show.monitor" => .Some(.Monitor),
+        "show.processes" => .Some(.Processes),
         _ => .None,
     }
 }

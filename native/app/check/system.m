@@ -43,6 +43,7 @@ static BOOL set_login(NSInteger to, NSError **error) {
 @property BOOL allowsMultipleSelection;
 @property(copy) NSArray<UTType *> *allowedContentTypes;
 @property NSInteger level;
+@property(strong) NSAppearance *appearance;
 @property NSWindowCollectionBehavior collectionBehavior;
 @property(copy) NSArray<NSURL *> *URLs;
 @property(copy) void (^answer)(NSModalResponse);
@@ -254,6 +255,28 @@ int32_t ck_paste(void) {
 }
 
 uint64_t ck_pastes(void) { return pastes; }
+
+static _Atomic uint64_t reads[2], killed[4], hangs_from;
+
+uint64_t ck_read(uint32_t of) {
+    uint64_t n = ++reads[of];
+    while (of == 0 && hangs_from && n >= hangs_from) usleep(1000);
+    return n;
+}
+
+uint64_t ck_reads(uint32_t of) { return reads[of]; }
+// Holds back every reading of the system from this one on; 0 holds back none.
+void ck_hang_disk(uint64_t from) { hangs_from = from; }
+
+// Only writes down which process it should have ended.
+void ck_kill(uint64_t pid, uint64_t started, uint64_t force) {
+    killed[1] = pid;
+    killed[2] = started;
+    killed[3] = force;
+    killed[0]++;
+}
+
+uint64_t ck_killed(uint32_t what) { return killed[what]; }
 
 static uint64_t installs;
 

@@ -1,8 +1,10 @@
 namespace smallcast
 
-pub const SEARCH_H: f32 = 52.0
-pub const LIST_GAP: f32 = 6.0
-pub const ROW_H: f32 = 48.0
+pub const SUM_H: f32 = 3.0 * look.ROW_H
+/// How far the last rows of a list that scrolls stay from its end, where it fades.
+pub const LIST_END: f32 = 14.0
+pub const COMPACT_LEAD: f32 = 8.0
+const REVEAL: f32 = 4.0
 pub const PREVIEW_W: f32 = 320.0
 pub const PREVIEW_PAD: f32 = 12.0
 const PULL: f32 = 4.0
@@ -18,12 +20,13 @@ pub enum Msg {
     Release { y: f32 }
     Menu { x: f32, y: f32, row_y: f32 }
     MenuCopy
-    Wheel { dy: f32 }
+    Wheel { dy: f32, y: f32 }
     CloseChip
     CloseError
     Form { inner: forms.Msg }
     Report { inner: reports.Msg }
     Preferences { inner: preferences.Input }
+    Monitor { inner: monitor.Msg }
     Scroll { dy: f32 }
     Back
     Zoom { steps: i64 }
@@ -38,6 +41,7 @@ pub enum Wish {
     Scroll { dy: f32 }
     Report { msg: reports.Msg }
     Prefer { request: preferences.Request }
+    Monitor { request: monitor.Request }
 }
 
 pub struct Shown { pub item: launcher.Item, pub row: launcher.Row, pub icon: ui.ImageId, pub kind: ui.ImageId }
@@ -64,6 +68,8 @@ pub struct Palette {
     pub hint: str = ""
     pub footer: launcher.Footer = launcher.Footer { left: [], right: [] }
     pub preview: Option<launcher.Preview> = .None
+    /// The row under the pointer, until a key is pressed.
+    pub hovered: Option<u64> = .None
     pub menu_x: f32 = 0.0
     pub menu_y: f32 = 0.0
     pub icons: Map<str, ui.ImageId> = Map.new<str, ui.ImageId>()
@@ -74,11 +80,13 @@ pub struct Palette {
     /// Tells an answer for this form from one for a form that has been closed.
     pub form_number: u64 = 0
     pub reports: reports.Reports
+    pub monitor: monitor.Monitor = monitor.Monitor.new()
     /// `.None` until the config is read.
     pub preferences: Option<preferences.Preferences> = .None
     /// Why nothing can be saved, if so.
     pub refusal: str = ""
     mode: Option<launcher.Mode> = .None
+    on_sum: bool = false
     pressed: Option<Press> = .None
     looked: Look = Look {}
 }
@@ -90,14 +98,59 @@ pub fn Palette.size(p: Palette) -> ui.Size {
 /// How wide the list and its footer are beside a preview.
 pub fn Palette.list_w(p: Palette) -> f32 { p.size().w - 2.0 * look.BORDER - (if p.preview.is_some() { PREVIEW_W } else { 0.0 }) }
 
-pub fn Palette.list_h(p: Palette) -> f32 { p.size().h - 2.0 * look.BORDER - SEARCH_H - look.FOOTER_H - 2.0 * LIST_GAP }
+pub fn Palette.list_h(p: Palette) -> f32 { p.size().h - look.SEARCH_H - look.FOOTER_H }
 
-priv fn Palette.row_at(p: Palette, y: f32) -> u64 { (std.num.max(y + p.offset, 0.0) / ROW_H).to_u64() }
+/// The first list and the files have higher rows than the lists of one kind.
+pub fn Palette.is_wide(p: Palette) -> bool { p.launcher.mode == .All || p.launcher.mode == .Files }
+
+pub fn Palette.row_h(p: Palette) -> f32 { if p.is_wide() { look.ROOT_ROW_H } else { look.ROW_H } }
+
+priv fn Palette.has_sum(p: Palette) -> bool { p.launcher.item(0) == .Some(launcher.Item.Calc) }
+
+/// The name over row `row` where a section begins with it. A section's name is no row.
+pub fn Palette.section(p: Palette, row: u64) -> Option<str> {
+    if p.launcher.mode != .All { return .None }
+    let sum = p.has_sum()
+    if row == 0 { return .Some(if sum { "Answer" } else if p.launcher.query.is_empty() { "Suggestions" } else { "Results" }) }
+    if row == 1 && sum { .Some("Results") } else { .None }
+}
+
+/// Where row `row` begins, from the top of the list as it is before it scrolls. One past the last row gives where that ends.
+pub fn Palette.row_top(p: Palette, row: u64) -> f32 {
+    if p.launcher.mode != .All { return (if p.is_wide() { 0.0 } else { COMPACT_LEAD }) + row.to_f32() * p.row_h() }
+    if row == 0 { return look.SECTION_H }
+    if !p.has_sum() { return look.SECTION_H + row.to_f32() * p.row_h() }
+    let end = look.SECTION_H + SUM_H
+    if p.launcher.len() == 1 { end } else { end + look.SECTION_GAP + look.SECTION_H + (row - 1).to_f32() * p.row_h() }
+}
+
+priv fn Palette.row_end(p: Palette, row: u64) -> f32 { p.row_top(row) + if row == 0 && p.has_sum() { SUM_H } else { p.row_h() } }
+
+pub fn Palette.content_h(p: Palette) -> f32 { if p.launcher.len() == 0 { 0.0 } else { p.row_end(p.launcher.len() - 1) } }
+
+pub fn Palette.most_scroll(p: Palette) -> f32 {
+    let over = p.content_h() - p.list_h()
+    if over > 0.0 { over + LIST_END } else { 0.0 }
+}
+
+/// The first row that ends below `y` of the list as it is before it scrolls, or one past the last.
+priv fn Palette.row_after(p: Palette, y: f32) -> u64 {
+    let after_sum = if p.has_sum() { 1u64 } else { 0u64 }
+    if after_sum == 1 && y < p.row_end(0) { return 0 }
+    std.num.min(after_sum + (std.num.max(y - p.row_top(after_sum), 0.0) / p.row_h()).to_u64(), p.launcher.len())
+}
+
+/// The row at `y` of the list on the screen. The name of a section is none.
+priv fn Palette.row_at(p: Palette, y: f32) -> Option<u64> {
+    if y < 0.0 || y >= p.list_h() { return .None }
+    let row = p.row_after(y + p.offset)
+    if row < p.launcher.len() && y + p.offset >= p.row_top(row) { .Some(row) } else { .None }
+}
 
 /// Names what stands at `y`, also after the lists have changed.
 priv fn Palette.thing_at(p: Palette, y: f32) -> Option<str> {
     let lists = p.launcher.lists
-    .Some(match p.launcher.item(p.row_at(y))? {
+    .Some(match p.launcher.item(p.row_at(y)?)? {
         .Calc => "sum ${p.launcher.query}"
         .Command { at } => "command ${lists.commands[at].id}"
         .Snippet { at } => "snippet ${lists.snippets[at].id}"
@@ -110,8 +163,7 @@ priv fn Palette.thing_at(p: Palette, y: f32) -> Option<str> {
 }
 
 priv fn Palette.scroll_to(mut p: Palette, offset: f32) {
-    let most = std.num.max(p.launcher.len().to_f32() * ROW_H - p.list_h(), 0.0)
-    p.offset = std.num.clamp(offset, 0.0, most)
+    p.offset = std.num.clamp(offset, 0.0, p.most_scroll())
 }
 
 priv fn Palette.step(mut p: Palette, move input: launcher.Input) { p.wishes.push(.Step(input)) }
@@ -119,20 +171,21 @@ priv fn Palette.step(mut p: Palette, move input: launcher.Input) { p.wishes.push
 priv fn Palette.point(mut p: Palette, x: f32, y: f32) {
     if p.pressed is .Some(press) {
         if std.num.max((x - press.x).abs(), (y - press.y).abs()) < PULL { return }
-        if p.launcher.item(p.row_at(press.y)) is .Some(.File { at }) && p.thing_at(press.y) == press.on {
+        if p.row_at(press.y) is .Some(row) && p.launcher.item(row) is .Some(.File { at }) && p.thing_at(press.y) == press.on {
             p.wishes.push(.Drag(p.launcher.lists.files[at].path.clone()))
             p.pressed = .None
         }
         return
     }
-    let row = p.row_at(y)
-    if row != p.launcher.selected && p.launcher.menu.is_none() { p.step(.Pointed(row)) }
+    p.hovered = p.row_at(y)
+    if p.hovered is .Some(row) && row != p.launcher.selected && p.launcher.menu.is_none() { p.step(.Pointed(row)) }
 }
 
 pub fn update(mut p: Palette, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match move msg {
         .Edit { change } => {
             let _ = p.query.apply_change(change)
+            p.hovered = .None
             if p.query.value != p.launcher.query { p.step(.Query(p.query.value.clone())) }
         }
         .Answer { change } => { let _ = p.answer.apply_change(change) }
@@ -140,21 +193,25 @@ pub fn update(mut p: Palette, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds
             p.step(.Answered(p.answer.value.clone()))
             p.answer = ui.TextField {}
         }
-        .Key { key, mods } => p.step(.Key { key, mods })
+        .Key { key, mods } => {
+            p.hovered = .None
+            p.step(.Key { key, mods })
+        }
         .Press { x, y } => {
             if p.launcher.menu.is_some() { p.step(.MenuClosed) }
             p.pressed = .Some(Press { on: p.thing_at(y), x, y })
         }
         .Move { x, y } => p.point(x, y)
-        .Release { y } => if std.mem.take(mut p.pressed) is .Some(press) && press.on.is_some() && press.on == p.thing_at(y) { p.step(.Clicked(p.row_at(y))) }
-        .Menu { x, y, row_y } => {
+        .Release { y } => if std.mem.take(mut p.pressed) is .Some(press) && press.on.is_some() && press.on == p.thing_at(y) && p.row_at(y) is .Some(row) { p.step(.Clicked(row)) }
+        .Menu { x, y, row_y } => if p.row_at(row_y) is .Some(row) {
             p.menu_x = x
             p.menu_y = y
-            p.step(.RightClicked(p.row_at(row_y)))
+            p.step(.RightClicked(row))
         }
         .MenuCopy => p.step(.MenuCopyPath)
-        .Wheel { dy } => {
+        .Wheel { dy, y } => {
             p.scroll_to(p.offset + dy)
+            p.hovered = p.row_at(y)
             p.show_rows(false)
         }
         .CloseChip => p.step(.ChipClosed)
@@ -163,12 +220,15 @@ pub fn update(mut p: Palette, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds
         .Zoom { steps } => p.wishes.push(.Zoom(if steps == 0 { 1.0 } else { std.num.clamp(p.zoom + steps.to_f64() * ZOOM_STEP, SMALLEST, LARGEST) }))
         .Focus => match p.launcher.view {
             .Palette => cmds.focus(ui.key("palette").child("main").child("search").child("query"))
-            .Placeholder { .. } => cmds.focus(ui.key("over").child("ask").child("body").child("answer"))
+            .Placeholder { .. } => cmds.focus(ui.key("over").child("ask").child("rim").child("body").child("answer"))
+            .Preferences => cmds.focus(ui.key("over").child("preferences").child("settings").child("rim").child("header").child("search").child("filter"))
+            .Monitor | .Processes => cmds.focus(monitor.search_field(ui.key("over").child("monitor")))
             _ => p.tell_form(.Open, mut cmds)
         }
         .Form { inner } => p.tell_form(move inner, mut cmds)
         .Report { inner } => p.wishes.push(.Report(move inner))
         .Preferences { inner } => p.prefer(move inner)
+        .Monitor { inner } => p.tell_monitor(move inner)
         .Scroll { dy } => p.wishes.push(.Scroll(dy))
     }
     cmds
@@ -188,6 +248,10 @@ pub fn Palette.prefer(mut p: Palette, move input: preferences.Input) {
     f.update(move input)
     for request in move std.mem.take(mut f.requests) { p.wishes.push(.Prefer(move request)) }
     p.preferences = .Some(move f)
+}
+
+pub fn Palette.tell_monitor(mut p: Palette, move msg: monitor.Msg) {
+    for request in move p.monitor.update(move msg) { p.wishes.push(.Monitor(move request)) }
 }
 
 /// Makes the form when its view opens and drops it when the view closes.
@@ -217,34 +281,53 @@ pub fn Palette.wanted_report(p: Palette) -> reports.Screen {
     }
 }
 
+/// The screen of the monitor to open. Nothing is read while the panel is hidden, so then it is none.
+pub fn Palette.wanted_monitor(p: Palette) -> monitor.Screen {
+    match p.launcher.view {
+        .Monitor if p.launcher.visible => .Monitor
+        .Processes if p.launcher.visible => .Processes
+        _ => .None
+    }
+}
+
 /// What an event leaves as it was: the lists themselves, or also which part of them is on screen.
 @derive(Copy, Eq)
 pub enum Kept { Nothing, Lists, Scroll }
 
+/// The offset that shows all of row `row`, clear of both ends of the list.
+priv fn Palette.revealed(p: Palette, row: u64) -> f32 {
+    if row == 0 { return 0.0 }
+    let lead = if p.is_wide() { REVEAL } else { 2.0 * COMPACT_LEAD }
+    std.num.min(std.num.max(p.offset, p.row_end(row) + LIST_END - p.list_h()), p.row_top(row) - lead)
+}
+
 /// Brings what is drawn in line with the launcher.
 pub fn Palette.follow(mut p: Palette, kept: Kept) {
     if p.query.value != p.launcher.query { p.query.set(p.launcher.query) }
-    if p.mode != .Some(p.launcher.mode) {
+    let sum = p.launcher.item(p.launcher.selected) == .Some(launcher.Item.Calc)
+    if p.mode != .Some(p.launcher.mode) || p.on_sum != sum {
         p.mode = .Some(p.launcher.mode)
         p.label = p.launcher.mode.label()
         p.hint = p.launcher.mode.placeholder()
+        p.on_sum = sum
         p.footer = p.launcher.mode.footer()
+        if sum { p.footer.left[0].label = "Copy" }
     }
     p.follow_form()
+    p.monitor.resize(p.size())
     if std.mem.take(mut p.preferences) is .Some(f) {
         f.shade = p.shade
         f.now_ms = p.now
         p.preferences = .Some(move f)
     }
-    let top = p.launcher.selected.to_f32() * ROW_H
-    p.scroll_to(if kept != .Scroll { std.num.clamp(p.offset, top + ROW_H - p.list_h(), top) } else { p.offset })
+    p.scroll_to(if kept != .Scroll { p.revealed(p.launcher.selected) } else { p.offset })
     p.show_rows(kept == .Nothing)
     p.preview = p.launcher.preview(p.now)
 }
 
 pub fn Palette.show_rows(mut p: Palette, renewed: bool) {
-    p.first = p.row_at(0.0)
-    let end = std.num.min(p.row_at(p.list_h()) + 1, p.launcher.len())
+    p.first = p.row_after(p.offset)
+    let end = std.num.min(p.row_after(p.offset + p.list_h()) + 1, p.launcher.len())
     let old = std.mem.take(mut p.shown)
     for row in p.first..end {
         let .Some(item) = p.launcher.item(row) else { break }

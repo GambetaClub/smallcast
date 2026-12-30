@@ -29,5 +29,8 @@ pub shareable extern service NativeSys {
     fn follow_updates(host: u64, event: u64, automatic: i32) = "sc_follow_updates"
     fn check_updates(host: u64, event: u64, number: i64) = "sc_check_updates"
     fn install_update(away_s: u64) = "sc_install_update"
+    fn monitor_system(mut out: [u8]) -> u64 = "sc_monitor_system"
+    fn monitor_processes(mut out: [u8]) -> u64 = "sc_monitor_processes"
+    fn monitor_kill(pid: u64, since: u64, force: i32) -> i32 = "sc_monitor_kill"
     fn post_event(host: u64, kind: u64, mods: u64, a: i64, b: i64) -> u64 = "blood_ui_post_event"
 }

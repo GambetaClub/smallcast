@@ -1,4 +1,4 @@
-import { Difference, same, sameRow } from "./compare.mjs";
+import { ADDED, Difference, same, sameRow } from "./compare.mjs";
 import { Old } from "./old.mjs";
 import { Ours } from "./ours.mjs";
 import { rust } from "./rust.mjs";
@@ -70,11 +70,14 @@ export async function lists(program, reference, seeds) {
     }
   };
   compare("commands that only the old app has", [...REMOVED].sort(), original[0].filter((x) => !isKept(x)).map((x) => x.id).sort());
-  compare("commands and settings panes", commands.map(({ id, name, subtitle, keyword = "" }) => ({ id, name, subtitle, keyword })), await ours.ask({ op: "commands" }));
+  const own = await ours.ask({ op: "commands" });
+  compare("commands that only the new app has", ADDED, own.filter((x) => ADDED.includes(x.id)).map((x) => x.id));
+  compare("commands and settings panes", commands.map(({ id, name, subtitle, keyword = "" }) => ({ id, name, subtitle, keyword })), own.filter((x) => !ADDED.includes(x.id)));
   for (const [i, { snippets, quicklinks, apps }] of worlds.entries()) {
     const keys = theirs[i].map((x) => KEYS[x.kind].replace(/:(\w+)/, (_, field) => `:${x[field]}`));
     const kept = (list) => list.filter((x) => !x.deleted);
-    compare(`list ${i}`, keys, await ours.ask({ op: "unfiltered", lists: { snippets: kept(snippets), quicklinks: kept(quicklinks), apps } }));
+    const listed = await ours.ask({ op: "unfiltered", lists: { snippets: kept(snippets), quicklinks: kept(quicklinks), apps } });
+    compare(`list ${i}`, keys, listed.filter((key) => !ADDED.some((id) => key === `cmd:${id}`)));
   }
   ours.close();
   return { commands, count: worlds.length, failures };

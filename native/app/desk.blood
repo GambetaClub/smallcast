@@ -2,7 +2,7 @@ namespace smallcast
 
 pub const ANSWERS: u32 = 0x5004
 
-pub bundle Work = { live.Programs, NativeSys, std.sys.Fs }
+pub bundle Work = { live.Programs, NativeSys, Machine, std.sys.Fs }
 
 pub enum Answer {
     Step { input: launcher.Input }
@@ -16,6 +16,9 @@ pub enum Answer {
     /// From now on nothing the user makes or sets is saved.
     Refusing { why: str }
     Preferences { input: preferences.Input }
+    Sampled { visit: u64, reading: Option<monitor.Reading> }
+    Listed { visit: u64, listing: Option<monitor.Listing> }
+    Killed { pid: u64, force: bool, ok: bool }
 }
 
 /// Pictures and the text for the rows on screen, the first the most wanted.
@@ -29,6 +32,12 @@ pub enum Errand {
     Ask { request: launcher.Request }
     Icons { ink: str, zoom: f32 }
     Prefer { request: preferences.Request }
+    OpenPage { url: str }
+}
+
+pub enum ProcessJob {
+    List { visit: u64 }
+    Kill { pid: u64, started: u64, force: bool }
 }
 
 /// One queue for each kind of work, so work that hangs holds up only its own kind.
@@ -47,6 +56,9 @@ pub struct Desk {
     pub lists: std.sync.Channel<launcher.Request>
     pub looks: std.sync.Channel<Look>
     pub backups: std.sync.Channel<BackupJob>
+    /// The visits of the system monitor that wait for a reading. The disk can be slow to answer, the processes never wait for it.
+    pub readings: std.sync.Channel<u64>
+    pub processes: std.sync.Channel<ProcessJob>
     /// Nothing is ever sent: it closes when the app ends.
     pub closing: std.sync.Channel<()>
 }
@@ -57,6 +69,7 @@ pub fn Desk.new(home: str, host: u64, board: Pasteboard) -> Desk {
         answers: std.sync.Channel.unbounded(), chores: std.sync.Channel.unbounded(), errands: std.sync.Channel.unbounded()
         scripts: std.sync.Channel.unbounded(), screenshots: std.sync.Channel.unbounded(), files: std.sync.Channel.unbounded()
         lists: std.sync.Channel.unbounded(), looks: std.sync.Channel.unbounded()
+        readings: std.sync.Channel.unbounded(), processes: std.sync.Channel.unbounded()
         backups: std.sync.Channel.unbounded(), closing: std.sync.Channel.unbounded()
     }
 }
@@ -70,11 +83,13 @@ pub fn Desk.close(d: Desk) {
     d.lists.close()
     d.looks.close()
     d.backups.close()
+    d.readings.close()
+    d.processes.close()
     d.closing.close()
 }
 
 pub fn Desk.release(move d: Desk) {
-    let Desk { places, answers, chores, errands, scripts, screenshots, files, lists, looks, backups, closing, .. } = move d
+    let Desk { places, answers, chores, errands, scripts, screenshots, files, lists, looks, backups, readings, processes, closing, .. } = move d
     let _ = std.sync.Mutex.into_inner(move places)
     std.sync.Channel.release(move answers)
     std.sync.Channel.release(move chores)
@@ -85,6 +100,8 @@ pub fn Desk.release(move d: Desk) {
     std.sync.Channel.release(move lists)
     std.sync.Channel.release(move looks)
     std.sync.Channel.release(move backups)
+    std.sync.Channel.release(move readings)
+    std.sync.Channel.release(move processes)
     std.sync.Channel.release(move closing)
 }
 

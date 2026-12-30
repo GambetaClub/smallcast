@@ -1,0 +1,435 @@
+namespace answers
+
+const COLORS: [(str, u32); 43] = [
+    ("red", 0xff0000), ("coral", 0xff7f50), ("tomato", 0xff6347), ("crimson", 0xdc143c), ("orange", 0xffa500), ("gold", 0xffd700),
+    ("yellow", 0xffff00), ("lime", 0x00ff00), ("green", 0x008000), ("teal", 0x008080), ("cyan", 0x00ffff), ("aqua", 0x00ffff),
+    ("skyblue", 0x87ceeb), ("dodgerblue", 0x1e90ff), ("blue", 0x0000ff), ("indigo", 0x4b0082), ("rebeccapurple", 0x663399),
+    ("purple", 0x800080), ("violet", 0xee82ee), ("magenta", 0xff00ff), ("fuchsia", 0xff00ff), ("pink", 0xffc0cb), ("hotpink", 0xff69b4),
+    ("salmon", 0xfa8072), ("brown", 0xa52a2a), ("tan", 0xd2b48c), ("beige", 0xf5f5dc), ("ivory", 0xfffff0), ("white", 0xffffff),
+    ("silver", 0xc0c0c0), ("gray", 0x808080), ("grey", 0x808080), ("slategray", 0x708090), ("slategrey", 0x708090),
+    ("darkgray", 0xa9a9a9), ("darkgrey", 0xa9a9a9), ("charcoal", 0x36454f), ("black", 0x000000), ("navy", 0x000080), ("olive", 0x808000),
+    ("maroon", 0x800000), ("turquoise", 0x40e0d0), ("lavender", 0xe6e6fa),
+]
+priv const LONGEST_COLOR: u64 = 160
+priv const DEGREES: f64 = 57.29577951308232
+priv const GAMUT_SLACK: f64 = 0.0005
+priv const GAMUT_STEPS: u64 = 14
+priv const LINEAR: [f64; 256] = linear_channels()
+
+@derive(Copy)
+priv struct Rgba { r: u8, g: u8, b: u8, a: u8 = 255 }
+
+@derive(Eq, Copy)
+priv enum Suffix { None, Percent, Degree, Grad, Radian, Turn }
+
+@derive(Copy)
+priv struct Part { negative: bool = false, mantissa: u64 = 0, places: u64 = 0, suffix: Suffix = .None }
+
+priv fn linear_channels() -> [f64; 256] {
+    let table: [f64; 256] = [0.0; 256]
+    for i in 0..256u64 {
+        let c = i.to_f64() / 255.0
+        table[i] = if c <= 0.04045 { c / 12.92 } else { std.f64.pow((c + 0.055) / 1.055, 2.4) }
+    }
+    table
+}
+
+priv fn hex_color(s: [u8]) -> Option<Rgba> {
+    let n = s.len() - 1
+    if n != 3 && n != 4 && n != 6 && n != 8 { return .None }
+    let v: u64 = 0
+    for i in 1..s.len() {
+        let digit = std.num.digit_value(s[i])
+        if digit > 15 { return .None }
+        v = if n < 6 { v * 256 + digit.to_u64() * 17 } else { v * 16 + digit.to_u64() }
+    }
+    if n == 3 || n == 6 { v = v * 256 + 255 }
+    .Some(Rgba { r: (v >> 24).to_u8(), g: (v >> 16 & 255).to_u8(), b: (v >> 8 & 255).to_u8(), a: (v & 255).to_u8() })
+}
+
+priv fn read_part(s: [u8], from: u64) -> Option<(Part, u64)> {
+    let signed = from < s.len() && (s[from] == '-' || s[from] == '+')
+    let at = if signed { from + 1 } else { from }
+    let point = skip_digits(s, at)
+    let end = if point < s.len() && s[point] == '.' { skip_digits(s, point + 1) } else { point }
+    let places = if end > point { end - point - 1 } else { 0 }
+    if (end > point && places == 0) || point - at + places == 0 || point - at + places > 12 { return .None }
+    let part = Part { negative: signed && s[from] == '-', places }
+    for i in at..end { if i != point { part.mantissa = part.mantissa * 10 + (s[i] - '0').to_u64() } }
+    while part.places > 0 && part.mantissa % 10 == 0 {
+        part.mantissa = part.mantissa / 10
+        part.places -= 1
+    }
+    if end < s.len() && s[end] == '%' {
+        part.suffix = .Percent
+        return .Some((part, end + 1))
+    }
+    let stop = skip_letters(s, end)
+    let word = s[end..stop]
+    part.suffix = if same(word, "grad") { .Grad } else if same(word, "rad") { .Radian } else if same(word, "turn") { .Turn }
+        else if same(word, "deg") { .Degree } else if stop == end { .None } else { return .None }
+    .Some((part, stop))
+}
+
+fn Part.value(p: Part) -> f64 {
+    let v = p.mantissa.to_f64() / TENS[p.places].to_f64()
+    if p.negative { -v } else { v }
+}
+
+priv fn read_parts(s: [u8]) -> Option<([Part; 4], bool)> {
+    let parts: [Part; 4] = [Part {}; 4]
+    let count: u64 = 0
+    let commas: u64 = 0
+    let slash: u64 = 0
+    let at = skip_blanks(s, 0)
+    loop {
+        if count == 4 { return .None }
+        let (part, end) = read_part(s, at) ?? return .None
+        parts[count] = part
+        count += 1
+        at = skip_blanks(s, end)
+        if at == s.len() { break () }
+        if s[at] == ',' {
+            commas += 1
+            at = skip_blanks(s, at + 1)
+        } else if s[at] == '/' {
+            if slash > 0 { return .None }
+            slash = count
+            at = skip_blanks(s, at + 1)
+        } else if at == end {
+            return .None
+        }
+    }
+    let shaped = if commas > 0 { slash == 0 && commas == count - 1 } else if count == 4 { slash == 3 } else { slash == 0 }
+    if count < 3 || !shaped { .None } else { .Some((parts, count == 4)) }
+}
+
+priv fn to_channel(v: f64) -> u8 { (std.f64.clamp(v, 0.0, 255.0) + 0.5).to_u64().to_u8() }
+
+priv fn alpha_of(parts: [Part; 4], given: bool) -> Option<u8> {
+    if !given { return .Some(255) }
+    channel_of(parts[3], 1.0)
+}
+
+priv fn channel_of(p: Part, full: f64) -> Option<u8> {
+    let top = if p.suffix is .Percent { 100.0 } else if p.suffix is .None { full } else { return .None }
+    let v = p.value()
+    if v < 0.0 || v > top { .None } else { .Some(to_channel(v * 255.0 / top)) }
+}
+
+priv fn hue_of(p: Part) -> Option<f64> {
+    let degrees = match p.suffix {
+        .None | .Degree => p.value(),
+        .Grad => p.value() * 0.9,
+        .Radian => p.value() * DEGREES,
+        .Turn => p.value() * 360.0,
+        .Percent => return .None,
+    }
+    .Some(std.f64.rem_euclid(degrees, 360.0))
+}
+
+priv fn percent_of(p: Part) -> Option<f64> {
+    let v = p.value()
+    if !(p.suffix is .None | .Percent) || v < 0.0 || v > 100.0 { .None } else { .Some(v) }
+}
+
+priv fn hsl_channel(hue: f64, s: f64, l: f64, turn: f64) -> u8 {
+    let k = (turn + hue / 30.0) % 12.0
+    let ramp = std.f64.clamp(std.f64.min(k - 3.0, 9.0 - k), -1.0, 1.0)
+    to_channel((l * 100.0 - s * std.f64.min(l, 100.0 - l) * ramp) * 255.0 / 10000.0)
+}
+
+// Whole-number arithmetic while the decimals fit, so a channel that is exactly half rounds up.
+priv fn exact_hsl(h: Part, s: Part, l: Part, a: u8) -> Rgba {
+    let per_hue = TENS[h.places]
+    let per_l = TENS[l.places]
+    let turn = 360 * per_hue
+    let rest = h.mantissa % turn
+    let hue = if h.negative && rest > 0 { turn - rest } else { rest }
+    let sixth = 60 * per_hue
+    let along = hue % (2 * sixth)
+    let ramp = if along <= sixth { along } else { 2 * sixth - along }
+    let spread = std.num.min(l.mantissa, 100 * per_l - l.mantissa) * s.mantissa
+    let full = 2 * spread * sixth
+    let part = 2 * spread * ramp
+    let base = l.mantissa * 6000 * per_hue * TENS[s.places] - spread * sixth
+    let (r, g, b): (u64, u64, u64) = match hue / sixth {
+        0 => (full, part, 0),
+        1 => (part, full, 0),
+        2 => (0, full, part),
+        3 => (0, part, full),
+        4 => (part, 0, full),
+        _ => (full, 0, part),
+    }
+    // 255 / 600000 = 17 / 40000
+    let unit = 20_000 * per_hue * TENS[s.places] * per_l
+    Rgba {
+        r: (((r + base) * 17 + unit) / (2 * unit)).to_u8(),
+        g: (((g + base) * 17 + unit) / (2 * unit)).to_u8(),
+        b: (((b + base) * 17 + unit) / (2 * unit)).to_u8(),
+        a,
+    }
+}
+
+priv fn hsl_color(s: [u8]) -> Option<Rgba> {
+    let (parts, given) = read_parts(s) ?? return .None
+    let hue = hue_of(parts[0]) ?? return .None
+    let saturation = percent_of(parts[1]) ?? return .None
+    let lightness = percent_of(parts[2]) ?? return .None
+    let a = alpha_of(parts, given) ?? return .None
+    if parts[0].suffix is .None | .Degree && parts[0].places + parts[1].places + parts[2].places <= 12 { return .Some(exact_hsl(parts[0], parts[1], parts[2], a)) }
+    .Some(Rgba {
+        r: hsl_channel(hue, saturation, lightness, 0.0),
+        g: hsl_channel(hue, saturation, lightness, 8.0),
+        b: hsl_channel(hue, saturation, lightness, 4.0),
+        a,
+    })
+}
+
+priv fn rgb_color(s: [u8]) -> Option<Rgba> {
+    let (parts, given) = read_parts(s) ?? return .None
+    .Some(Rgba {
+        r: channel_of(parts[0], 255.0) ?? return .None,
+        g: channel_of(parts[1], 255.0) ?? return .None,
+        b: channel_of(parts[2], 255.0) ?? return .None,
+        a: alpha_of(parts, given) ?? return .None,
+    })
+}
+
+// OKLab matrices by Björn Ottosson.
+priv fn oklch_linear(l: f64, a: f64, b: f64) -> (f64, f64, f64) {
+    let x = l + 0.3963377774 * a + 0.2158037573 * b
+    let y = l - 0.1055613458 * a - 0.0638541728 * b
+    let z = l - 0.0894841775 * a - 1.2914855480 * b
+    let p = x * x * x
+    let q = y * y * y
+    let r = z * z * z
+    (
+        4.0767416621 * p - 3.3077115913 * q + 0.2309699292 * r,
+        -1.2684380046 * p + 2.6097574011 * q - 0.3413193965 * r,
+        -0.0041960863 * p - 0.7034186147 * q + 1.7076147010 * r,
+    )
+}
+
+priv fn is_displayable(c: (f64, f64, f64)) -> bool {
+    std.f64.min(c.0, std.f64.min(c.1, c.2)) >= -GAMUT_SLACK && std.f64.max(c.0, std.f64.max(c.1, c.2)) <= 1.0 + GAMUT_SLACK
+}
+
+priv fn encoded(c: f64) -> u8 {
+    let v = std.f64.clamp(c, 0.0, 1.0)
+    to_channel(255.0 * (if v <= 0.0031308 { 12.92 * v } else { 1.055 * std.f64.pow(v, 1.0 / 2.4) - 0.055 }))
+}
+
+priv fn oklch_color(s: [u8]) -> Option<Rgba> {
+    let (parts, given) = read_parts(s) ?? return .None
+    let hue = hue_of(parts[2]) ?? return .None
+    if !(parts[0].suffix is .None | .Percent) || !(parts[1].suffix is .None | .Percent) { return .None }
+    let l = if parts[0].suffix is .Percent { parts[0].value() / 100.0 } else { parts[0].value() }
+    let chroma = if parts[1].suffix is .Percent { parts[1].value() * 0.004 } else { parts[1].value() }
+    if l < 0.0 || l > 1.0 || chroma < 0.0 || chroma > 1.0 { return .None }
+    let a = alpha_of(parts, given) ?? return .None
+    if l == 0.0 { return .Some(Rgba { r: 0, g: 0, b: 0, a }) }
+    if l == 1.0 { return .Some(Rgba { r: 255, g: 255, b: 255, a }) }
+    let x = std.f64.cos(hue / DEGREES)
+    let y = std.f64.sin(hue / DEGREES)
+    let linear = oklch_linear(l, chroma * x, chroma * y)
+    if !is_displayable(linear) {
+        let low = 0.0
+        let high = chroma
+        for _ in 0..GAMUT_STEPS {
+            let middle = (low + high) * 0.5
+            if is_displayable(oklch_linear(l, middle * x, middle * y)) { low = middle } else { high = middle }
+        }
+        linear = oklch_linear(l, low * x, low * y)
+    }
+    .Some(Rgba { r: encoded(linear.0), g: encoded(linear.1), b: encoded(linear.2), a })
+}
+
+priv fn call_body(s: [u8], name: str) -> Option<(u64, u64)> {
+    let open = name.len()
+    if s.len() < open + 2 || !has(s, 0, name) || s[s.len() - 1] != ')' { return .None }
+    if s[open] == '(' { return .Some((open + 1, s.len() - 1)) }
+    if name != "oklch" && s[open] == 'a' && s[open + 1] == '(' { .Some((open + 2, s.len() - 1)) } else { .None }
+}
+
+priv fn read_color(s: [u8]) -> Option<Rgba> {
+    if s.len() == 0 { return .None }
+    if s[0] == '#' { return hex_color(s) }
+    if s[s.len() - 1] == ')' {
+        if call_body(s, "rgb") is .Some((from, to)) { return rgb_color(s[from..to]) }
+        if call_body(s, "hsl") is .Some((from, to)) { return hsl_color(s[from..to]) }
+        if call_body(s, "oklch") is .Some((from, to)) { return oklch_color(s[from..to]) }
+        return .None
+    }
+    let named = find_word(s).color
+    if named == NONE { return .None }
+    let v = COLORS[named].1
+    .Some(Rgba { r: (v >> 16).to_u8(), g: (v >> 8 & 255).to_u8(), b: (v & 255).to_u8() })
+}
+
+priv fn read_pair(s: [u8]) -> Option<(Rgba, Rgba)> {
+    let depth: u64 = 0
+    let at: u64 = 0
+    while at < s.len() && (s[at] != ' ' || depth > 0) {
+        if s[at] == '(' { depth += 1 } else if s[at] == ')' && depth > 0 { depth -= 1 }
+        at += 1
+    }
+    if at == s.len() { return .None }
+    let from = if has(s, at, " on ") || has(s, at, " vs ") { at + 4 } else { at + 1 }
+    .Some((read_color(s[0..at]) ?? return .None, read_color(s[from..s.len()]) ?? return .None))
+}
+
+priv fn push_alpha(mut out: Line, a: u8) {
+    if a == 255 { return }
+    let n = a.to_u64()
+    let hundredths = (n * 200 + 255) / 510
+    let short = (hundredths * 255 + 50) / 100 == n
+    let places: u64 = if short { 2 } else { 3 }
+    push_exact(mut out, Decimal { mantissa: if short { hundredths } else { (n * 2000 + 255) / 510 }, power: 0 - places.to_i64(), exact: true }, places)
+}
+
+priv const HEX: [u8; 16] = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F']
+
+priv fn push_hex_pair(mut out: Line, channel: u8) { out.push([HEX[channel >> 4], HEX[channel & 15]]) }
+
+priv fn push_hex(mut out: Line, c: Rgba) {
+    out.push("#")
+    for channel in [c.r, c.g, c.b] { push_hex_pair(mut out, channel) }
+    if c.a < 255 { push_hex_pair(mut out, c.a) }
+}
+
+priv fn push_rgb(mut out: Line, c: Rgba) {
+    out.push(if c.a < 255 { "rgba(" } else { "rgb(" })
+    out.push_u64(c.r.to_u64())
+    out.push(", ")
+    out.push_u64(c.g.to_u64())
+    out.push(", ")
+    out.push_u64(c.b.to_u64())
+    if c.a < 255 { out.push(", ") }
+    push_alpha(mut out, c.a)
+    out.push(")")
+}
+
+priv fn rounded(top: i64, bottom: i64) -> u64 { ((2 * top + bottom) / (2 * bottom)).to_u64() }
+
+priv fn push_hsl(mut out: Line, c: Rgba) {
+    let r = c.r.to_i64()
+    let g = c.g.to_i64()
+    let b = c.b.to_i64()
+    let high = std.num.max(r, std.num.max(g, b))
+    let low = std.num.min(r, std.num.min(g, b))
+    let spread = high - low
+    let hue: u64 = 0
+    let saturation: u64 = 0
+    if spread > 0 {
+        let turned = if high == r { 60 * (g - b) } else if high == g { 60 * (b - r) + 120 * spread } else { 60 * (r - g) + 240 * spread }
+        hue = rounded(if turned < 0 { turned + 360 * spread } else { turned }, spread) % 360
+        saturation = rounded(100 * spread, 255 - (high + low - 255).abs())
+    }
+    out.push(if c.a < 255 { "hsla(" } else { "hsl(" })
+    out.push_u64(hue)
+    out.push(", ")
+    out.push_u64(saturation)
+    out.push("%, ")
+    out.push_u64(rounded(100 * (high + low), 510))
+    out.push("%")
+    if c.a < 255 { out.push(", ") }
+    push_alpha(mut out, c.a)
+    out.push(")")
+}
+
+// Two Halley steps from an estimate of the exponent: 13 digits, where the text shows 4.
+@inline
+priv fn cube_root(x: f64) -> f64 {
+    if x <= 0.0 { return 0.0 }
+    let y = std.f64.from_bits(x.to_bits() / 3 + 0x2a9f_7893_0000_0000)
+    for _ in 0..2u64 {
+        let cube = y * y * y
+        y = y * (cube + 2.0 * x) / (2.0 * cube + x)
+    }
+    y
+}
+
+priv fn push_oklch(mut out: Line, c: Rgba) {
+    let r = LINEAR[c.r]
+    let g = LINEAR[c.g]
+    let b = LINEAR[c.b]
+    let x = cube_root(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+    let y = cube_root(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+    let z = cube_root(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+    let p = 1.9779984951 * x - 2.4285922050 * y + 0.4505937099 * z
+    let q = 0.0259040371 * x + 0.7827717662 * y - 0.8086757660 * z
+    let chroma = (p * p + q * q).sqrt()
+    out.push("oklch(")
+    push_trimmed(mut out, (0.2104542553 * x + 0.7936177850 * y - 0.0040720468 * z) * 100.0, 2)
+    if chroma < 0.00005 {
+        out.push("% 0 0")
+    } else {
+        out.push("% ")
+        push_trimmed(mut out, chroma, 4)
+        out.push(" ")
+        let hue = std.f64.rem_euclid(std.f64.atan2(q, p) * DEGREES, 360.0)
+        push_trimmed(mut out, if hue >= 359.995 { 0.0 } else { hue }, 2)
+    }
+    if c.a < 255 { out.push(" / ") }
+    push_alpha(mut out, c.a)
+    out.push(")")
+}
+
+priv fn over(top: Rgba, under: Rgba) -> Rgba {
+    if top.a == 255 { return top }
+    let a = top.a.to_f64() / 255.0
+    Rgba {
+        r: to_channel(top.r.to_f64() * a + under.r.to_f64() * (1.0 - a)),
+        g: to_channel(top.g.to_f64() * a + under.g.to_f64() * (1.0 - a)),
+        b: to_channel(top.b.to_f64() * a + under.b.to_f64() * (1.0 - a)),
+    }
+}
+
+priv fn luminance(c: Rgba) -> f64 { 0.2126 * LINEAR[c.r] + 0.7152 * LINEAR[c.g] + 0.0722 * LINEAR[c.b] }
+
+// WCAG 2 contrast, cut (not rounded) to two decimals so a grade is never overstated.
+priv fn contrast(text: Rgba, ground: Rgba) -> Answer {
+    let under = over(ground, Rgba { r: 255, g: 255, b: 255 })
+    let a = luminance(over(text, under)) + 0.05
+    let b = luminance(under) + 0.05
+    let ratio = std.f64.max(a, b) / std.f64.min(a, b)
+    let grade = if ratio >= 7.0 { "AAA" } else if ratio >= 4.5 { "AA" } else if ratio >= 3.0 { "AA Large" } else { "Fail" }
+    let display = Line.new()
+    let ratio_text = Decimal { mantissa: (ratio * 100.0).to_u64(), power: -2, exact: true }
+    push_exact(mut display, ratio_text, 2)
+    let copy = Line.new()
+    push_exact(mut copy, ratio_text, 2)
+    display.push(":1  ·  ")
+    display.push(grade)
+    copy.push(":1 (")
+    copy.push(grade)
+    copy.push(")")
+    let detail = Line.new()
+    push_hex(mut detail, text)
+    detail.push(" on ")
+    push_hex(mut detail, ground)
+    Answer { kind: .Contrast, label: "Contrast", display: display.text(), copy: copy.text(), detail: detail.text() }
+}
+
+priv fn is_call(s: [u8]) -> bool {
+    let name = skip_letters(s, 0)
+    name < s.len() && s[name] == '('
+}
+
+fn answer_color(s: [u8]) -> Option<Answer> {
+    if s.len() < 3 || s.len() > LONGEST_COLOR || (s[0] != '#' && s[s.len() - 1] != ')' && is_call(s) && find(s, 0, ")") is .None) { return .None }
+    if read_color(s) is .Some(c) {
+        let copy = Line.new()
+        push_hex(mut copy, c)
+        let detail = Line.new()
+        push_rgb(mut detail, c)
+        detail.push("  ·  ")
+        push_hsl(mut detail, c)
+        detail.push("  ·  ")
+        push_oklch(mut detail, c)
+        return .Some(Answer { kind: .Color, label: "Color", display: copy.text(), copy: copy.text(), detail: detail.text() })
+    }
+    let (text, ground) = read_pair(s) ?? return .None
+    .Some(contrast(text, ground))
+}

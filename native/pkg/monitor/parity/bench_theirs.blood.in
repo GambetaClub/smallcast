@@ -1,0 +1,94 @@
+namespace switchblade
+
+priv const PZ_BATCHES: u64 = 40
+
+priv fn pz_snapshot(at: u64) -> str {
+    let out = "SYSMON_V1\t${at * 1_000_000_000}\n"
+    for core: u64 in 0..8 {
+        let v: [u64; 4] = [0; 4]
+        for state: u64 in 0..4 { v[state] = at * (10 + core + state * 7 + at % 5) }
+        out.push("CORE\t${v[0] + v[1] + v[3]}\t${v[0] + v[1] + v[2] + v[3]}\n")
+    }
+    out.push("MEM\t19642777600\t34359738368\t0\t1\nDISK\t412400000000\t994662584320\nBAT\t2\t84\t-1\t-1\t52\n")
+    for face: u64 in 0..4 { out.push("NET\ten$face\t${at * 900_000 + face * at % 977}\t${at * 150_000}\n") }
+    out
+}
+
+priv fn pz_report(name: str, mut samples: Vec<u64>, allocations: u64) needs { std.sys.Stdio } {
+    samples.sort()
+    std.sys.Stdio.eprintln("BENCH $name ${samples[samples.len() / 2]} ${samples[samples.len() * 95 / 100]} $allocations")
+}
+
+test "parity bench" {
+    provide { std.sys.Host, AppTest } {
+        let snapshots = [pz_snapshot(i + 1) for i: u64 in 0..200]
+        let system = SysMonState {}
+        let samples: Vec<u64> = Vec.with_capacity(PZ_BATCHES)
+        let allocations: u64 = 0
+        let at: u64 = 0
+        for batch: u64 in 0..PZ_BATCHES + 2 {
+            let heap = std.perf.heap_allocs()
+            let began = std.perf.now_ns()
+            for _ in 0..2000 {
+                if parse_sysmon_sample(snapshots[at % 200]) is .Some(sample) { SysMonState.apply(mut system, sample) }
+                at += 1
+            }
+            if batch >= 2 {
+                samples.push((std.perf.now_ns() - began) / 2000)
+                allocations = (std.perf.heap_allocs() - heap) / 2000
+            }
+        }
+        pz_report("reading", mut samples, allocations)
+
+        let st = test_launcher(ViewMode.SystemMonitor, true)
+        st.live.sysmon = SysMonState.demo()
+        let vs = LauncherViewState.new()
+        LauncherViewState.settle_motion(mut vs)
+        let redraws: Vec<u64> = Vec.with_capacity(PZ_BATCHES)
+        let heap_each: u64 = 0
+        let turn: u64 = 0
+        for batch: u64 in 0..PZ_BATCHES + 2 {
+            let heap = std.perf.heap_allocs()
+            let began = std.perf.now_ns()
+            for _ in 0..50 {
+                turn += 1
+                sysmon_hist_push(mut st.live.sysmon.cpu_hist, (200 + turn * 37 % 120).to_u32(), SYSMON_HIST_LEN)
+                sysmon_hist_push64(mut st.live.sysmon.rx_hist, 900_000 + turn * 7919 % 400_000, SYSMON_HIST_LEN)
+                sysmon_hist_push64(mut st.live.sysmon.tx_hist, 150_000 + turn * 104_729 % 70_000, SYSMON_HIST_LEN)
+                sysmon_hist_push(mut st.live.sysmon.mem_hist, (600 + turn % 20).to_u32(), SYSMON_HIST_LEN)
+                st.live.sysmon.cpu_x10 = (200 + turn * 37 % 120).to_u32()
+                provide { TextMeasure.Proportional } {
+                    render_launcher(mut vs, st, FrameOptions { mode: st.mode, headless: true, platform: st.platform }, 1764590400, 1_000_000_000)
+                }
+            }
+            if batch >= 2 {
+                redraws.push((std.perf.now_ns() - began) / 50)
+                heap_each = (std.perf.heap_allocs() - heap) / 50
+            }
+        }
+        pz_report("redraw", mut redraws, heap_each)
+        std.sys.Stdio.eprintln("FRAME strokes=${vs.buffers.strokes.len()} tris=${vs.buffers.tris.len()} quads=${vs.buffers.quads.len()}")
+
+        let raw = ""
+        for i: u64 in 0..600 {
+            raw.push("${i + 100}\t${i * 7919 % 900}\t${i * 104_729 % 4000}\t${if i % 9 == 0 { 3000 + i } else { 0 }}\tworker-$i\t/usr/local/bin/worker-$i --serve\n")
+        }
+        let all = parse_processes_tsv(raw, 0)
+        for (name, query) in [("search", "worker 1"), ("port", ":30")] {
+            let times: Vec<u64> = Vec.with_capacity(PZ_BATCHES)
+            let each: u64 = 0
+            let found: u64 = 0
+            for batch: u64 in 0..PZ_BATCHES + 2 {
+                let heap = std.perf.heap_allocs()
+                let began = std.perf.now_ns()
+                for _ in 0..20 { found += process_view_indices(all, query, false).len() }
+                if batch >= 2 {
+                    times.push((std.perf.now_ns() - began) / 20)
+                    each = (std.perf.heap_allocs() - heap) / 20
+                }
+            }
+            pz_report(name, mut times, each)
+            std.sys.Stdio.eprintln("FOUND $name ${found / ((PZ_BATCHES + 2) * 20)}")
+        }
+    }
+}

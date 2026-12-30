@@ -1,0 +1,133 @@
+namespace emoji
+
+@derive(Copy, Eq)
+pub enum Tone { Default, Light, MediumLight, Medium, MediumDark, Dark }
+
+pub fn Tone.from_index(i: u64) -> Tone {
+    match i {
+        1 => .Light,
+        2 => .MediumLight,
+        3 => .Medium,
+        4 => .MediumDark,
+        5 => .Dark,
+        _ => .Default,
+    }
+}
+
+pub fn Tone.index(t: Tone) -> u64 {
+    match t { .Default => 0, .Light => 1, .MediumLight => 2, .Medium => 3, .MediumDark => 4, .Dark => 5 }
+}
+
+/// The next tone, or the one before, around the six.
+pub fn Tone.step(t: Tone, forward: bool) -> Tone {
+    Tone.from_index((t.index() + (if forward { 1u64 } else { 5u64 })) % 6)
+}
+
+pub fn Tone.label(t: Tone) -> str {
+    match t {
+        .Default => "Default",
+        .Light => "Light",
+        .MediumLight => "Medium-Light",
+        .Medium => "Medium",
+        .MediumDark => "Medium-Dark",
+        .Dark => "Dark",
+    }
+}
+
+pub fn Tone.slug(t: Tone) -> str {
+    match t {
+        .Default => "default",
+        .Light => "light",
+        .MediumLight => "medium-light",
+        .Medium => "medium",
+        .MediumDark => "medium-dark",
+        .Dark => "dark",
+    }
+}
+
+pub fn Tone.from_slug(raw: str) -> Option<Tone> {
+    match std.text.lower(std.text.trim(raw)) {
+        "default" => .Some(.Default),
+        "light" => .Some(.Light),
+        "medium-light" => .Some(.MediumLight),
+        "medium" => .Some(.Medium),
+        "medium-dark" => .Some(.MediumDark),
+        "dark" => .Some(.Dark),
+        _ => .None,
+    }
+}
+
+pub fn Tone.modifier(t: Tone) -> str {
+    match t {
+        .Default => "",
+        .Light => "🏻",
+        .MediumLight => "🏼",
+        .Medium => "🏽",
+        .MediumDark => "🏾",
+        .Dark => "🏿",
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn is_tone(c: u32) -> bool { c >= 0x1F3FB && c <= 0x1F3FF }
+
+@budget(max_heap_allocs: 0)
+priv fn takes_tone(c: u32) -> bool {
+    if c == 0x261D || c == 0x26F9 || (c >= 0x270A && c <= 0x270D) { return true }
+    if c == 0x1F385 || (c >= 0x1F3C2 && c <= 0x1F3C4) || c == 0x1F3C7 || (c >= 0x1F3CA && c <= 0x1F3CC) { return true }
+    if c == 0x1F442 || c == 0x1F443 || (c >= 0x1F446 && c <= 0x1F450) { return true }
+    if (c >= 0x1F466 && c <= 0x1F469) || (c >= 0x1F46B && c <= 0x1F478) || c == 0x1F47C { return true }
+    if (c >= 0x1F481 && c <= 0x1F483) || (c >= 0x1F485 && c <= 0x1F487) || c == 0x1F48F || c == 0x1F491 || c == 0x1F4AA { return true }
+    if c == 0x1F574 || c == 0x1F575 || c == 0x1F57A || c == 0x1F590 || c == 0x1F595 || c == 0x1F596 { return true }
+    if (c >= 0x1F645 && c <= 0x1F647) || (c >= 0x1F64B && c <= 0x1F64F) { return true }
+    if c == 0x1F6A3 || (c >= 0x1F6B4 && c <= 0x1F6B6) || c == 0x1F6C0 || c == 0x1F6CC { return true }
+    if c == 0x1F90C || c == 0x1F90F || (c >= 0x1F918 && c <= 0x1F91F) || c == 0x1F926 { return true }
+    if (c >= 0x1F930 && c <= 0x1F939) || (c >= 0x1F93C && c <= 0x1F93E) || c == 0x1F977 { return true }
+    if c == 0x1F9B5 || c == 0x1F9B6 || c == 0x1F9B8 || c == 0x1F9B9 || c == 0x1F9BB { return true }
+    if (c >= 0x1F9CD && c <= 0x1F9CF) || (c >= 0x1F9D1 && c <= 0x1F9DD) { return true }
+    (c >= 0x1FAC3 && c <= 0x1FAC5) || (c >= 0x1FAF0 && c <= 0x1FAF8)
+}
+
+// The two-person sequences that give both people the same tone.
+priv fn toned_couple(glyph: str, t: str) -> Option<str> {
+    match glyph {
+        "🧑‍🤝‍🧑" => .Some("🧑${t}\u{200D}🤝\u{200D}🧑${t}"),
+        "👨‍❤️‍👨" => .Some("👨${t}\u{200D}❤️\u{200D}👨${t}"),
+        "👩‍❤️‍👨" => .Some("👩${t}\u{200D}❤️\u{200D}👨${t}"),
+        "👩‍❤️‍👩" => .Some("👩${t}\u{200D}❤️\u{200D}👩${t}"),
+        "👨‍❤️‍💋‍👨" => .Some("👨${t}\u{200D}❤️\u{200D}💋\u{200D}👨${t}"),
+        "👩‍❤️‍💋‍👨" => .Some("👩${t}\u{200D}❤️\u{200D}💋\u{200D}👨${t}"),
+        "👩‍❤️‍💋‍👩" => .Some("👩${t}\u{200D}❤️\u{200D}💋\u{200D}👩${t}"),
+        _ => .None,
+    }
+}
+
+/// `glyph` in `tone` when Unicode has that form, otherwise `glyph` as it is.
+pub fn toned(glyph: str, tone: Tone) -> str {
+    let modifier = tone.modifier()
+    if modifier.len() == 0 || glyph.len() == 0 { return glyph.clone() }
+    let (first, width) = scalar_at(glyph, 0)
+    if !takes_tone(first) { return glyph.clone() }
+    if toned_couple(glyph, modifier) is .Some(couple) { return couple }
+
+    let i = width
+    let rest = width
+    let joined = false
+    while i < glyph.len() {
+        let (c, n) = scalar_at(glyph, i)
+        if is_tone(c) || takes_tone(c) || c == 0x1F46A { return glyph.clone() }
+        if c == 0x200D {
+            if joined { return glyph.clone() }
+            joined = true
+        } else if joined {
+            joined = false
+        } else if c == 0xFE0F {
+            if i == width { rest = i + n }
+        } else {
+            return glyph.clone()
+        }
+        i = i + n
+    }
+    if joined { return glyph.clone() }
+    "${glyph[0..width]}$modifier${glyph[rest..glyph.len()]}"
+}

@@ -1,0 +1,74 @@
+namespace items
+
+const SHORTCUT_MAX: u64 = 64
+
+pub struct Binding { pub id: str, pub shortcut: shortcuts.Shortcut }
+
+pub fn Prefs.bindings(p: Prefs) -> Vec<Binding> {
+    let out: Vec<Binding> = []
+    for r in p.rows {
+        if r.shortcut is .Some(s) { out.push(Binding { id: r.id.clone(), shortcut: s.clone() }) }
+    }
+    out
+}
+
+pub fn Prefs.shortcut(p: Prefs, id: str) -> Option<shortcuts.Shortcut> {
+    if p.find(id) is .Some(i) && p.rows[i].shortcut is .Some(s) { return .Some(s.clone()) }
+    .None
+}
+
+pub fn Prefs.shortcut_owner(p: Prefs, code: u32, m: Mods) -> Option<str> {
+    for r in p.rows {
+        if r.shortcut is .Some(s) && s.key == code && mods_of(s) == m { return .Some(r.id.clone()) }
+    }
+    .None
+}
+
+@derive(Copy, Eq, std.Show)
+pub enum Bound {
+    Done,
+    Own,
+    Refused,
+    TooMany,
+}
+
+priv fn bindable(s: shortcuts.Shortcut) -> bool { s.key < 128 && (primary(mods_of(s)) || works_bare(s.key)) }
+
+fn Prefs.give_shortcut(mut p: Prefs, id: str, s: shortcuts.Shortcut, move extra: Vec<store.Member>) {
+    for r in mut p.rows {
+        if r.shortcut is .Some(old) && old.key == s.key && mods_of(old) == mods_of(s) {
+            r.shortcut = .None
+            r.shortcut_extra = []
+        }
+    }
+    let i = p.row(id)
+    p.rows[i].shortcut = .Some(s.clone())
+    p.rows[i].shortcut_extra = extra
+}
+
+fn Prefs.would_be_too_many(p: Prefs, id: str, takes_from: bool) -> bool {
+    let count: u64 = 1
+    for r in p.rows { if r.shortcut.is_some() && r.id != id { count += 1 } }
+    if takes_from { count -= 1 }
+    count > SHORTCUT_MAX
+}
+
+pub fn Prefs.set_shortcut(mut p: Prefs, id: str, s: shortcuts.Shortcut) -> Bound {
+    if id.is_empty() || !bindable(s) { return .Refused }
+    if own_shortcut(s.key, mods_of(s)).is_some() { return .Own }
+    let other = if p.shortcut_owner(s.key, mods_of(s)) is .Some(owner) { owner != id } else { false }
+    if p.would_be_too_many(id, other) { return .TooMany }
+    let extra: Vec<store.Member> = if p.find(id) is .Some(i) { p.rows[i].shortcut_extra.clone() } else { [] }
+    p.give_shortcut(id, s, extra)
+    p.tidy()
+    .Done
+}
+
+pub fn Prefs.clear_shortcut(mut p: Prefs, id: str) -> bool {
+    let .Some(i) = p.find(id) else { return false }
+    if p.rows[i].shortcut.is_none() { return false }
+    p.rows[i].shortcut = .None
+    p.rows[i].shortcut_extra = []
+    p.tidy()
+    true
+}

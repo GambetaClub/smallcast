@@ -1,0 +1,239 @@
+namespace online
+
+const CARD_H: f32 = 344.0
+const AXIS_W: f32 = 70.0
+const PLOT_H: f32 = 146.0
+const EDGE: f32 = 19.0
+
+priv fn words(mut v: ui.View<QuoteMsg>, size: f32, face: u8, color: ui.Color) -> ui.StyleId { look.text_style(mut v, size, face, color) }
+
+priv fn right_words(mut v: ui.View<QuoteMsg>, size: f32, face: u8, color: ui.Color) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font { align: .Right, ..ui.Font.sized(size, face) }, color: .Some(color) })
+}
+
+priv fn way_ink(way: i64, c: look.Colors) -> ui.Color { if way > 0 { c.good } else if way < 0 { c.danger } else { c.dim } }
+
+priv fn head(q: Quotes, mut v: ui.View<QuoteMsg>, now_s: i64, c: look.Colors) {
+    v.row("head", ui.Box { h: .Fixed(58.0), gap: 8.0, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.col("left", ui.Box { gap: 5.0 }) { mut v =>
+            let name = words(mut v, 20.0, ui.FACE_SEMIBOLD, c.title)
+            let small = words(mut v, look.TYPE_MICRO, ui.FACE_REGULAR, c.faint)
+            v.row("name", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                v.text_box("name", match q.shown { .Some(s) => s.name, .None => q.symbol.clone() }, .Hug, .Hug, name)
+                look.key_cap(mut v, "symbol", q.symbol, c.dim, c.fill_3)
+                if q.shown is .Some(s) && !s.exchange.is_empty() { v.text_box("where", "${s.exchange} · ${s.currency}", .Hug, .Hug, small) }
+            }
+            v.row("change", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+                match q.shown {
+                    .Some(s) => {
+                        let price = match q.point {
+                            .Some(i) => if i < s.points.len() { s.points[i] } else { s.price }
+                            .None => s.price
+                        }
+                        let (change, way) = change_text(price, s.base, s.decimals, s.currency)
+                        let ink = words(mut v, look.TYPE_LABEL, ui.FACE_MEDIUM, way_ink(way, c))
+                        v.text_box("change", change, .Hug, .Hug, ink)
+                        let period = if q.point.is_some() { "Scrubbing · ${s.span.caption()}" } else { s.span.caption() }
+                        let age = if now_s > s.fetched_s { now_s - s.fetched_s } else { 0 }
+                        if age >= Kind.Quote.rules().fresh_s {
+                            let warn = words(mut v, look.TYPE_CHIP, ui.FACE_REGULAR, c.warn)
+                            v.text_box("period", "$period · Updated ${age_text(age)}", .Hug, .Hug, warn)
+                        } else {
+                            v.text_box("period", period, .Hug, .Hug, small)
+                        }
+                    }
+                    .None => {
+                        let text = if q.loading { "Fetching live quote…" } else if !q.failed.is_empty() { q.failed.clone() } else { "Press ↵ to fetch quote" }
+                        let ink = words(mut v, look.TYPE_LABEL, ui.FACE_REGULAR, if q.failed.is_empty() { c.dim } else { c.danger })
+                        v.text_box("status", text, .Hug, .Hug, ink)
+                    }
+                }
+            }
+        }
+        if q.shown is .Some(s) {
+            let price = match q.point {
+                .Some(i) => if i < s.points.len() { s.points[i] } else { s.price }
+                .None => s.price
+            }
+            let text = price_text(price, s.decimals, s.currency)
+            let big = right_words(mut v, if text.len() > 10 { 30.0 } else if text.len() > 8 { 34.0 } else { 38.0 }, ui.FACE_LIGHT, c.title)
+            v.text_box("price", text, .Fill, .Hug, big)
+        }
+    }
+}
+
+priv fn ranges(q: Quotes, mut v: ui.View<QuoteMsg>, c: look.Colors) {
+    v.row("ranges", ui.Box { h: .Fixed(36.0), gap: 6.0, align: .Center }) { mut v =>
+        for i in 0..SPANS.len() {
+            let span = SPANS[i]
+            let on = span == q.span
+            let style = v.style(ui.Style {
+                font: ui.Font { align: .Center, ..ui.Font.sized(if on { look.TYPE_UI } else { look.TYPE_CHIP }, ui.FACE_MEDIUM) },
+                color: .Some(if on { c.title } else { c.dim }), bg: .Some(if on { c.fill_4 } else { ui.Color.clear() }),
+                hover_bg: .Some(c.fill_3), radius: 12.0, pad: ui.Insets.zero(),
+            })
+            v.button_box(span.label(), span.label(), .Fixed(38.0), .Fixed(24.0), style, .Show { span })
+            v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+        }
+        v.spacer("space", .Fill, .Fixed(1.0))
+        if q.shown is .Some(s) && s.previous > 0 {
+            let small = right_words(mut v, look.TYPE_MICRO, ui.FACE_REGULAR, c.faint)
+            v.text_box("previous", "Prev ${price_text(s.previous, s.decimals, s.currency)}", .Hug, .Hug, small)
+        }
+    }
+}
+
+/// The range of values the chart spans, with a margin, always holding the baseline.
+priv fn bounds(q: Quote) -> (i64, i64) {
+    let low = q.base
+    let high = q.base
+    for p in q.points {
+        low = std.num.min(low, p)
+        high = std.num.max(high, p)
+    }
+    let spread = (high.to_f64() - low.to_f64())
+    let margin: f64 = if spread > 0.0 { std.num.max(spread / 10.0, if q.decimals <= 2 { 5.0 } else { 1.0 }) }
+        else if q.decimals <= 2 { 50.0 } else { std.num.max(std.f64.abs(low.to_f64()) / 20.0, 1.0) }
+    let bottom = low.to_f64() - margin
+    let from = if low > 0 && bottom < 0.0 { 0 } else { round_i64_wide(bottom) }
+    (from, round_i64_wide(high.to_f64() + margin))
+}
+
+priv fn height_of(v: i64, low: i64, high: i64) -> f32 {
+    let spread = std.num.max(high.to_f64() - low.to_f64(), 1.0)
+    PLOT_H - std.num.clamp(((v.to_f64() - low.to_f64()) / spread).to_f32(), 0.0, 1.0) * PLOT_H
+}
+
+priv fn nearest(q: Quote, x: f32, width: f32) -> u64 {
+    let along = std.num.clamp(x / std.num.max(width, 1.0), 0.0, 1.0)
+    let best: u64 = 0
+    let distance: f32 = 2.0
+    for i in 0..q.points.len() {
+        let d = std.f32.abs(point_at(q, i) - along)
+        if d < distance {
+            distance = d
+            best = i
+        }
+    }
+    best
+}
+
+priv fn chart(q: Quotes, mut v: ui.View<QuoteMsg>, c: look.Colors) {
+    v.row("chart", ui.Box { h: .Fixed(PLOT_H + 8.0), gap: 8.0 }) { mut v =>
+        let width = look.WIDTH - 2.0 * EDGE - AXIS_W
+        let .Some(s) = q.shown else {
+            v.spacer("empty", .Fill, .Fixed(PLOT_H))
+            return
+        }
+        if s.points.len() < 2 {
+            let quiet = v.style(ui.Style { font: ui.Font { align: .Center, ..ui.Font.sized(look.TYPE_LABEL, ui.FACE_REGULAR) }, color: .Some(c.faint) })
+            v.text_box("none", "Chart unavailable", .Fill, .Fixed(PLOT_H), quiet)
+            return
+        }
+        let (low, high) = bounds(s)
+        let count = s.points.len()
+        let xs: Vec<f32> = [point_at(s, i) * width for i in 0..count]
+        let ys: Vec<f32> = [height_of(s.points[i], low, high) + 4.0 for i in 0..count]
+        let base = height_of(s.base, low, high) + 4.0
+        let (_, way) = change_text(s.price, s.base, s.decimals, s.currency)
+        let line = way_ink(way, c)
+        let marked = q.point ?? count - 1
+        let picked = std.num.min(marked, count - 1)
+        v.col("plot", ui.Box { w: .Fixed(width), h: .Fixed(PLOT_H + 8.0) }) { mut v =>
+            v.canvas_static("curve", ui.Size { w: width, h: PLOT_H + 8.0 }) { mut ctx =>
+                ctx.begin()
+                for part in 0..3u64 {
+                    let y = 4.0 + PLOT_H * part.to_f32() / 2.0
+                    ctx.line(ui.canvas.Pt { x: 0.0, y }, ui.canvas.Pt { x: width, y }, ui.canvas.StrokeStyle { width: 0.75, ink: c.line })
+                }
+                let top = ui.Color { r: line.r, g: line.g, b: line.b, a: 0.18 }
+                let gone = ui.Color { r: line.r, g: line.g, b: line.b, a: 0.0 }
+                let floor = PLOT_H + 4.0
+                for i in 1..count {
+                    let a = ui.canvas.Pt { x: xs[i - 1], y: ys[i - 1] }
+                    let b = ui.canvas.Pt { x: xs[i], y: ys[i] }
+                    ctx.tri(a, b, ui.canvas.Pt { x: b.x, y: floor }, top, top, gone, ui.engine.TRI_SHARP_BC | ui.engine.TRI_SHARP_CA)
+                    ctx.tri(a, ui.canvas.Pt { x: b.x, y: floor }, ui.canvas.Pt { x: a.x, y: floor }, top, gone, gone, ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_BC | ui.engine.TRI_SHARP_CA)
+                    ctx.line(a, b, ui.canvas.StrokeStyle { width: 2.0, ink: line, caps: ui.CAP_ROUND })
+                }
+                ctx.line(ui.canvas.Pt { x: 0.0, y: base }, ui.canvas.Pt { x: width, y: base }, ui.canvas.StrokeStyle { width: 1.0, ink: c.faint, dash_period: 6.0, dash_duty: 0.5 })
+                let at = ui.canvas.Pt { x: xs[picked], y: ys[picked] }
+                ctx.line(at, at, ui.canvas.StrokeStyle { width: 10.0, ink: c.back, caps: ui.CAP_ROUND })
+                ctx.line(at, at, ui.canvas.StrokeStyle { width: 6.5, ink: line, caps: ui.CAP_ROUND })
+            }
+            v.on_input { move e =>
+                match e.kind {
+                    .Move => .Send(.Point { at: .Some(nearest(s, e.x, width)) })
+                    .Leave => .Send(.Point { at: .None })
+                    _ => .Pass
+                }
+            }
+        }
+        v.col("axis", ui.Box { w: .Fill, h: .Fixed(PLOT_H + 8.0) }) { mut v =>
+            let small = right_words(mut v, look.TYPE_MICRO, ui.FACE_REGULAR, c.faint)
+            v.text_box("high", price_text(high, s.decimals, s.currency), .Fill, .Fixed(12.0), small)
+            v.spacer("a", .Fill, .Fixed(PLOT_H / 2.0 - 12.0))
+            v.text_box("middle", price_text(low + (high - low) / 2, s.decimals, s.currency), .Fill, .Fixed(12.0), small)
+            v.spacer("b", .Fill, .Fixed(PLOT_H / 2.0 - 12.0))
+            v.text_box("low", price_text(low, s.decimals, s.currency), .Fill, .Fixed(12.0), small)
+        }
+    }
+    v.row("times", ui.Box { h: .Fixed(20.0), pad: ui.Insets { left: 0.0, top: 2.0, right: AXIS_W, bottom: 0.0 } }) { mut v =>
+        let .Some(s) = q.shown else { return }
+        let labels = axis_labels(s)
+        for i in 0..4u64 {
+            let style = v.style(ui.Style {
+                font: ui.Font { align: if i == 0 { .Left } else if i == 3 { .Right } else { .Center }, ..ui.Font.sized(look.TYPE_MICRO, ui.FACE_REGULAR) },
+                color: .Some(c.faint),
+            })
+            v.row_ix(i, ui.Box {}) { mut v => v.text_box("label", labels[i], .Fill, .Hug, style) }
+        }
+    }
+}
+
+priv fn stat(mut v: ui.View<QuoteMsg>, key: str, label: str, value: str, width: ui.Sizing, c: look.Colors) {
+    v.col(key, ui.Box { w: width, gap: 3.0 }) { mut v =>
+        let small = words(mut v, look.TYPE_MICRO, ui.FACE_SEMIBOLD, c.faint)
+        let strong = words(mut v, look.TYPE_LABEL, ui.FACE_MEDIUM, c.ink)
+        v.text_box("label", label, .Fill, .Hug, small)
+        v.text_box("value", value, .Fill, .Hug, strong)
+    }
+}
+
+/// The card for a `$` query, at the panel's width. `now_s` only says how old the numbers are.
+pub fn draw_quote(q: Quotes, now_s: i64, mut v: ui.View<QuoteMsg>, c: look.Colors) {
+    v.key(.Enter, ui.Mods {}, if q.shown.is_some() { .Copy } else { .Fetch })
+    v.key(.Enter, ui.Mods { cmd: true }, .Open)
+    v.key(.Tab, ui.Mods {}, .Step { back: false })
+    v.key(.Tab, ui.Mods { shift: true }, .Step { back: true })
+    v.col("quote", ui.Box { w: .Fixed(look.WIDTH), h: .Fixed(CARD_H), pad: ui.Insets.xy(EDGE, 8.0) }) { mut v =>
+        head(q, mut v, now_s, c)
+        ranges(q, mut v, c)
+        chart(q, mut v, c)
+        look.rule(mut v, "over stats", c)
+        v.row("stats", ui.Box { h: .Fixed(48.0), pad: ui.Insets.xy(0.0, 8.0) }) { mut v =>
+            let day = match q.shown {
+                .Some(s) => "${price_text(s.day_low, s.decimals, s.currency)} – ${price_text(s.day_high, s.decimals, s.currency)}"
+                .None => "—"
+            }
+            let previous = match q.shown {
+                .Some(s) => if s.previous > 0 { price_text(s.previous, s.decimals, s.currency) } else { "—" }
+                .None => "—"
+            }
+            let year = match q.shown {
+                .Some(s) => "${price_text(s.year_low, s.decimals, s.currency)} – ${price_text(s.year_high, s.decimals, s.currency)}"
+                .None => "—"
+            }
+            let volume = match q.shown {
+                .Some(s) => volume_text(s.volume)
+                .None => "—"
+            }
+            stat(mut v, "day", "DAY RANGE", day, .Fixed(204.0), c)
+            stat(mut v, "close", "PREV CLOSE", previous, .Fixed(132.0), c)
+            stat(mut v, "year", "52W RANGE", year, .Fixed(216.0), c)
+            stat(mut v, "volume", "VOLUME", volume, .Fill, c)
+        }
+        let credit = words(mut v, look.TYPE_MICRO, ui.FACE_REGULAR, c.faint)
+        v.text_box("credit", "Quotes from Yahoo Finance · may be delayed", .Fill, .Hug, credit)
+    }
+}

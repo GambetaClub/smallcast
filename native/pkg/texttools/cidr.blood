@@ -1,0 +1,60 @@
+namespace texttools;
+
+priv struct Block { prefix: u64, mask: u64, wildcard: u64, net: u64, bcast: u64, first: u64, last: u64, total: u64, usable: u64 }
+
+priv fn cidr(s: str) -> Option<Block> {
+    if s.len() < 9 || !std.text.is_ascii_digit(s.byte(0)) { return .None }
+    let slash = index_of(s, '/', 0)
+    if slash == s.len() { return .None }
+    let prefix = digits_u64(s, slash + 1, s.len()) ?? return .None
+    if prefix > 32 { return .None }
+    let ip: u64 = 0
+    let start: u64 = 0
+    for k: u64 in 0..4 {
+        let end = if k == 3 { slash } else { index_of(s, '.', start) }
+        if end > slash { return .None }
+        let v = digits_u64(s, start, end) ?? return .None
+        if v > 255 { return .None }
+        ip = (ip << 8) | v
+        start = end + 1
+    }
+    let mask: u64 = if prefix == 0 { 0 } else { (0xffff_ffffu64 << (32 - prefix)) & 0xffff_ffff }
+    let wildcard = (~mask) & 0xffff_ffff
+    let net = ip & mask
+    let bcast = net | wildcard
+    let total: u64 = if prefix == 0 { 4_294_967_296 } else { 1u64 << (32 - prefix) }
+    let small = prefix >= 31
+    .Some(Block {
+        prefix, mask, wildcard, net, bcast, total,
+        first: if small { net } else { net + 1 },
+        last: if small { bcast } else { bcast - 1 },
+        usable: if small { total } else { total - 2 },
+    })
+}
+
+priv fn push_ipv4(mut out: std.bytes.Bytes, ip: u64) {
+    for k: u64 in 0..4 {
+        if k > 0 { out.push_byte('.') }
+        out.push_u64((ip >> ((3 - k) * 8)) & 255)
+    }
+}
+
+priv fn ipv4(ip: u64) -> str {
+    let out = std.bytes.Bytes.with_capacity(16)
+    push_ipv4(mut out, ip)
+    into_str(move out)
+}
+
+priv fn push_commas(mut out: std.bytes.Bytes, n: u64) {
+    let raw = "$n"
+    for i: u64 in 0..raw.len() {
+        if i > 0 && (raw.len() - i) % 3 == 0 { out.push_byte(',') }
+        out.push_byte(raw.byte(i))
+    }
+}
+
+priv fn commas(n: u64) -> str {
+    let out = std.bytes.Bytes.with_capacity(26)
+    push_commas(mut out, n)
+    into_str(move out)
+}

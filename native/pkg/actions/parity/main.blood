@@ -1,0 +1,347 @@
+namespace actions.parity
+
+fn flag(flags: str, name: str) -> bool {
+    for f in std.text.split(flags, ",") { if f == name { return true } }
+    false
+}
+
+fn known(flags: str) -> actions.Known {
+    actions.Known {
+        pinned: flag(flags, "pin"), up: flag(flags, "up"), down: flag(flags, "down"), used: flag(flags, "used"),
+        learned: if flag(flags, "learned") { "sa" } else { "" }, alias: flag(flags, "alias"), hotkey: flag(flags, "hot"),
+    }
+}
+
+fn selected(flags: str) -> actions.Selected {
+    actions.Selected { row: flag(flags, "sel"), alias: flag(flags, "alias"), hotkey: flag(flags, "hot"), imported: flag(flags, "imported") }
+}
+
+fn list(kind: str, flags: str) -> Vec<actions.Action> {
+    let k = known(flags)
+    let app = actions.App { own: flag(flags, "own"), protected: flag(flags, "protected") }
+    let stack: u64 = if flag(flags, "stack3") { 3 } else { 0 }
+    match kind {
+        "app" => actions.app(app, k),
+        "run" => actions.running_app(app, k),
+        "file" => actions.file(.None, k),
+        "folder" => actions.folder(.None, k),
+        "picture" => actions.picture(actions.Picture { screenshot: flag(flags, "shot"), grid: if flag(flags, "grid") { .Some(true) } else if flag(flags, "list") || flag(flags, "shot") { .Some(false) } else { .None } }, k),
+        "snippet" => actions.snippet(k),
+        "quicklink" => actions.quicklink(flag(flags, "takes"), k),
+        "command" => actions.command(actions.Command { label: if flag(flags, "label") { "Start Camera" } else { "" } }, k),
+        "sum" => actions.sum(flag(flags, "quote"), ""),
+        "pane" => actions.setting(true, k),
+        "setting" => actions.setting(false, k),
+        "clipres" => actions.clip_result(),
+        "noclip" => actions.no_clip(stack, flag(flags, "imported")),
+        "clip" => {
+            let content: actions.ClipContent = if flag(flags, "image") { .Image { text_read: flag(flags, "textread") } } else if flag(flags, "link") { .Link { tracked: flag(flags, "tracked"), body: flag(flags, "body") } } else { .Text }
+            let has_text = if flag(flags, "image") { flag(flags, "textread") } else { !flag(flags, "blank") }
+            actions.clip(actions.Clip { content, pinned: flag(flags, "cpin"), json: flag(flags, "json"), many_lines: flag(flags, "lines"), has_text, stack, imported: flag(flags, "imported") })
+        }
+        "snippetlist" => actions.snippet_list(selected(flags)),
+        "quicklinklist" => actions.quicklink_list(selected(flags)),
+        "settingsrow" => actions.settings_row(if flag(flags, "hot") { .Hotkeys } else if flag(flags, "unbound") { .Unbound } else { .Aliases }, flag(flags, "alias"), flag(flags, "key")),
+        "summon" => actions.summon_setting(flag(flags, "spot"), flag(flags, "custom")),
+        _ => [],
+    }
+}
+
+fn dump(acts: [actions.Action]) -> str {
+    let out = ""
+    for i in 0..acts.len() {
+        let a = acts[i]
+        let divided = i > 0 && a.group != acts[i - 1].group
+        if i > 0 { out.push("~") }
+        out.push("${a.title}|${a.icon}|${a.shortcut}|${a.keywords}|$divided|${a.dangerous}")
+    }
+    out
+}
+
+fn key_of(name: str) -> actions.Key {
+    match name {
+        "Up" => .Up, "Down" => .Down, "Left" => .Left, "Right" => .Right, "Home" => .Home, "End" => .End,
+        "PageUp" => .PageUp, "PageDown" => .PageDown, "Enter" => .Enter, "Escape" => .Escape, "Backspace" => .Backspace, "Tab" => .Tab,
+        "space" => .Char(std.text.Char(32)),
+        _ => .Char(std.text.Char(name.byte(0).to_u32())),
+    }
+}
+
+fn press_of(name: str, bits: u64) -> actions.Press {
+    actions.Press {
+        key: key_of(name),
+        mods: actions.Mods { cmd: (bits & 1) != 0, shift: (bits & 2) != 0, opt: (bits & 4) != 0, ctrl: (bits & 8) != 0 },
+        repeat: (bits & 16) != 0,
+    }
+}
+
+fn title_of(acts: [actions.Action], id: actions.Id) -> str {
+    for a in acts { if a.id == id { return a.title.clone() } }
+    "?$id"
+}
+
+fn place(kind: str) -> actions.Place {
+    match kind {
+        "clip" => .ClipboardList,
+        "snippetlist" | "quicklinklist" => .List,
+        _ => .FirstList,
+    }
+}
+
+fn pressed(kind: str, flags: str, query: str, sel: u64, name: str, bits: u64) -> str {
+    let m = actions.Menu.new()
+    m.open_for(list(kind, flags), place(kind))
+    if !m.open { return "none" }
+    if !query.is_empty() { m.set_query(query) }
+    if m.count() > 0 {
+        m.selected = std.num.min(sel, m.count() - 1)
+        m.scroll = if m.selected >= actions.PAGE { m.selected + 1 - actions.PAGE } else { 0 }
+    }
+    let step = m.press(press_of(name, bits))
+    match step {
+        .Run { id } => "run:${title_of(m.actions.view_of(), id)}",
+        .Closed => "closed",
+        .Pass => "pass q=${m.query.value} sel=${m.selected} scroll=${m.scroll}",
+        _ => "open q=${m.query.value} sel=${m.selected} scroll=${m.scroll}",
+    }
+}
+
+fn candidates(spec: str) -> Vec<actions.AppChoice> {
+    let out: Vec<actions.AppChoice> = []
+    if spec.is_empty() { return out }
+    for part in std.text.split(spec, "|") {
+        let is_default = part.starts_with("*")
+        let skip: u64 = if is_default { 1 } else { 0 }
+        let name: str = part[skip..part.len()].clone()
+        out.push(actions.AppChoice { name, path: "/Applications/$name.app", is_default })
+    }
+    out
+}
+
+fn found(o: actions.OpenWith) -> str {
+    let out = ""
+    for at in 0..o.found.len() {
+        if at > 0 { out.push("~") }
+        out.push(o.apps[o.found[at].to_u64()].name)
+    }
+    out
+}
+
+fn card_press(spec: str, sel: u64, name: str, bits: u64) -> str {
+    let o = actions.OpenWith {}
+    o.open_for("main.blood", candidates(spec))
+    let n = o.found.len()
+    if n > 0 { o.selected = std.num.min(sel, n - 1) }
+    match o.press(press_of(name, bits)) {
+        .Closed => "closed",
+        .OpenWith { path } => "run:$path",
+        .Pass => "pass sel=${o.selected}",
+        _ => "open sel=${o.selected}",
+    }
+}
+
+fn alias_press(current: str, name: str, bits: u64) -> str {
+    let m = actions.Menu.new()
+    m.edit_alias(actions.Named { title: "Ghostty" }, current)
+    match m.press(press_of(name, bits)) {
+        .Closed => "closed",
+        .SaveAlias { .. } => "run:save",
+        .RemoveAlias => "run:remove",
+        .Pass => "pass",
+        _ => "stay",
+    }
+}
+
+fn shown(m: actions.Menu) -> str {
+    let offered = if m.recorder.offered is .Some(o) { "${o.label} ${o.replaces}" } else { "" }
+    "${m.open} ${m.editor == .Alias} ${m.editor == .Shortcut} [${m.alias.field.value}] [${m.alias.note}] [${m.recorder.held}] [${m.recorder.note}] [$offered]"
+}
+
+/// The editors keep what they are told: a line for each step.
+fn editors() -> str {
+    let out = ""
+    let m = actions.Menu.new()
+    m.edit_alias(actions.Named { title: "Ghostty" }, "gt")
+    out.push("${shown(m)}\n")
+    m.alias_result(.Taken { alias: "gt", owner: "Ghostty" })
+    out.push("${shown(m)}\n")
+    let _ = m.press(actions.Press { key: .Backspace, mods: actions.Mods { cmd: true } })
+    m.alias_result(.TooLong { alias: "x", max: 16 })
+    out.push("${shown(m)}\n")
+    m.edit_alias(actions.Named { title: "Safari" }, "")
+    m.alias_result(.Clear)
+    out.push("${shown(m)}\n")
+    m.alias_result(.Save)
+    out.push("${shown(m)}\n")
+    m.open_for(actions.clip_result(), .FirstList)
+    m.record(actions.Named { title: "Switch Window" }, "⌘⇧V")
+    m.shortcut_result(.Listening { held: "⌘" })
+    out.push("${shown(m)}\n")
+    m.shortcut_result(.Note { text: "reserved" })
+    out.push("${shown(m)}\n")
+    m.shortcut_result(.Pending { label: "⌘P", note: "again", replaces: false })
+    out.push("${shown(m)}\n")
+    m.shortcut_result(.Cancelled)
+    out.push("${shown(m)}\n")
+    m.close()
+    m.record(actions.Named { title: "Switch Window" }, "")
+    m.shortcut_result(.Cancelled)
+    out.push("${shown(m)}\n")
+    m.open_for(actions.clip_result(), .FirstList)
+    m.close()
+    for key in [actions.Key.Down, actions.Key.Enter, actions.Key.Escape] {
+        out.push("${m.press(actions.Press { key }) is .Pass} ${m.choose(0) is .Stay}\n")
+    }
+    out
+}
+
+fn number(s: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..s.len() { n = n * 10 + (s.byte(i) - 48).to_u64() }
+    n
+}
+
+fn answer(line: str) -> str {
+    let f = std.text.split(line, "\t")
+    match f[0].clone() {
+        "L" => dump(list(f[1], f[2]).view_of()),
+        "F" => {
+            let m = actions.Menu.new()
+            m.open_for(list(f[1], f[2]), place(f[1]))
+            if !m.open { return "" }
+            m.set_query(f[3])
+            let out = ""
+            for at in 0..m.count() {
+                if at > 0 { out.push("~") }
+                out.push(m.actions[m.index(at)].title)
+            }
+            out
+        }
+        "K" => pressed(f[1], f[2], f[3], number(f[4]), f[5], number(f[6])),
+        "C" => {
+            let acts = list(f[1], f[2])
+            match actions.shortcut(acts.view_of(), press_of(f[5], number(f[6])), true, place(f[1])) {
+                .Some(id) => "run:${title_of(acts.view_of(), id)}",
+                .None => "none",
+            }
+        }
+        "O" => {
+            let o = actions.OpenWith {}
+            o.open_for("main.blood", candidates(f[1]))
+            o.set_query(f[2])
+            found(o)
+        }
+        "P" => card_press(f[1], number(f[3]), f[4], number(f[5])),
+        "A" => alias_press(f[1], f[2], number(f[3])),
+        "W" => {
+            let m = actions.Menu.new()
+            m.open_for(list(f[1], f[2]), place(f[1]))
+            m.selected = std.num.min(number(f[3]), m.count() - 1)
+            m.scroll = if m.selected >= actions.PAGE { m.selected + 1 - actions.PAGE } else { 0 }
+            for step in std.text.split(f[4], ",") {
+                let up = step.starts_with("-")
+                let by = number(step[if up { "-".len() } else { "".len() }..step.len()]).to_f32()
+                m.scroll_by(if up { by } else { -by })
+            }
+            "${m.selected} ${m.scroll}"
+        }
+        "E" => actions.alias_example(if f.len() > 1 { f[1] } else { "" }),
+        _ => "",
+    }
+}
+
+fn report(what: str, mut ns: Vec<u64>, allocs: u64, ops: u64) needs { std.sys.Stdio } {
+    ns.sort()
+    std.sys.Stdio.eprintln("ours\t$what\t${ns[ns.len() / 2]}\t${ns[ns.len() * 95 / 100]}\t${allocs / ops}")
+}
+
+priv const SAMPLES: u64 = 400
+priv const BATCH: u64 = 50
+
+fn bench() needs { std.sys.Stdio } {
+    let sink: u64 = 0
+    let ns: Vec<u64> = Vec.with_capacity(SAMPLES)
+    let allocs: u64 = 0
+    let m = actions.Menu.new()
+    let k = known("pin,used,alias,hot")
+    let who = actions.App {}
+    for _ in 0..SAMPLES {
+        let before = std.perf.heap_allocs()
+        let t = std.perf.now_ns()
+        for _ in 0..BATCH {
+            m.open_for(actions.running_app(who, k), .FirstList)
+            sink += m.count()
+        }
+        ns.push((std.perf.now_ns() - t) / BATCH)
+        allocs += std.perf.heap_allocs() - before
+    }
+    report("open", mut ns, allocs, SAMPLES * BATCH)
+
+    let moving: Vec<u64> = Vec.with_capacity(SAMPLES)
+    allocs = 0
+    for _ in 0..SAMPLES {
+        let before = std.perf.heap_allocs()
+        let t = std.perf.now_ns()
+        for i in 0..BATCH {
+            let step = m.press(actions.Press { key: if i % 26 < 13 { .Down } else { .Up } })
+            if step is .Stay { sink += m.selected + m.scroll }
+        }
+        moving.push((std.perf.now_ns() - t) / BATCH)
+        allocs += std.perf.heap_allocs() - before
+    }
+    report("move", mut moving, allocs, SAMPLES * BATCH)
+
+    let filtering: Vec<u64> = Vec.with_capacity(SAMPLES)
+    allocs = 0
+    for _ in 0..SAMPLES {
+        let before = std.perf.heap_allocs()
+        let t = std.perf.now_ns()
+        for i in 0..BATCH {
+            m.set_query(if i % 2 == 0 { "co" } else { "qui" })
+            sink += m.count()
+        }
+        filtering.push((std.perf.now_ns() - t) / BATCH)
+        allocs += std.perf.heap_allocs() - before
+    }
+    report("filter", mut filtering, allocs, SAMPLES * BATCH)
+
+    let before = std.perf.heap_allocs()
+    m.open_for(actions.running_app(who, k), .FirstList)
+    let first = std.perf.heap_allocs() - before
+    let typed = actions.Known { learned: "sa", used: true, ..known("pin,alias,hot") }
+    let between = std.perf.heap_allocs()
+    m.open_for(actions.running_app(who, typed), .FirstList)
+    let learned = std.perf.heap_allocs() - between
+    std.sys.Stdio.eprintln("allocations to open: $first, with a learned query in a title: $learned (sink $sink)")
+}
+
+fn main() {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args[0] == "editors" {
+            try { std.sys.Stdio.write_out(editors())? } catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("cannot write") }
+            return
+        }
+        if args[0] == "bench" {
+            bench()
+            return
+        }
+        let cases = try { std.sys.Fs.read_text(args[0])? } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("cannot read the cases")
+                ""
+            }
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("the cases are not UTF-8")
+                ""
+            }
+        }
+        let out = ""
+        for line in std.text.split(cases, "\n") {
+            if line.is_empty() { continue }
+            out.push(answer(line))
+            out.push("\n")
+        }
+        try { std.sys.Stdio.write_out(out)? } catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("cannot write") }
+    }
+}

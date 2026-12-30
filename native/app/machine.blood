@@ -1,0 +1,22 @@
+namespace smallcast
+
+/// What the Mac is doing, and quitting a process. The checks put made-up answers in its place, so that they never read or end a real process.
+pub shareable service Machine {
+    fn system() -> Option<monitor.Reading>
+    fn processes() -> Option<monitor.Listing>
+    fn quit(pid: u64, started: u64, force: bool) -> bool
+}
+
+pub layer Machine.Real: Machine needs { NativeSys } {
+    fn system() -> Option<monitor.Reading> {
+        let out = std.buf.filled<u8>(monitor.SYSTEM_BYTES, 0)
+        let n = NativeSys.monitor_system(mut std.buf.slice_mut<u8>(mut out, 0, monitor.SYSTEM_BYTES))
+        monitor.Reading.parse(std.buf.slice<u8>(out, 0, n))
+    }
+    fn processes() -> Option<monitor.Listing> {
+        let out = std.buf.filled<u8>(monitor.PROCESS_BYTES, 0)
+        let n = NativeSys.monitor_processes(mut std.buf.slice_mut<u8>(mut out, 0, monitor.PROCESS_BYTES))
+        monitor.Listing.parse(std.buf.slice<u8>(out, 0, n))
+    }
+    fn quit(pid: u64, started: u64, force: bool) -> bool { NativeSys.monitor_kill(pid, started, if force { 1 } else { 0 }) == 1 }
+}

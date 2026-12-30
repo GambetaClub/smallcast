@@ -1,0 +1,97 @@
+namespace timers
+
+/// Something that came due. `late_ms` is how long ago its moment was.
+pub struct Due { pub id: u64, pub kind: Kind, pub label: str, pub ends_ms: i64, pub late_ms: i64 }
+
+priv const CLOCK_SET_MS: i64 = 2000
+
+// How far the wall clock was set since the last call. Less than 2 s is a correction, not a change.
+priv fn jump_ms(t: Timers, now: Now) -> i64 {
+    let .Some(seen) = t.seen else { return 0 }
+    let jump = (now.wall_ms - seen.wall_ms) - (now.steady_ms - seen.steady_ms)
+    if jump < CLOCK_SET_MS && jump > -CLOCK_SET_MS { 0 } else { jump }
+}
+
+// An alarm set for a time of day follows the wall clock. A length of time does not.
+priv fn follows_length(it: Timer) -> bool { !it.by_clock }
+
+priv fn moved(ms: i64, jump: i64) -> i64 { floor_div(ms + jump + 500, 1000) * 1000 }
+
+priv fn shift(mut t: Timers, jump: i64) {
+    for i in 0..t.items.len() {
+        if !follows_length(t.items[i]) { continue }
+        t.items[i].started_ms = std.num.max(t.items[i].started_ms + jump, 0)
+        if t.items[i].kind != .Stopwatch { t.items[i].ends_ms = moved(t.items[i].ends_ms, jump) }
+    }
+}
+
+/// Keeps lengths of time right when the wall clock is set. Every change and `advance` call it.
+pub fn Timers.sync(mut t: Timers, now: Now) {
+    let jump = jump_ms(t, now)
+    if jump != 0 { shift(mut t, jump) }
+    t.seen = .Some(now)
+}
+
+/// Finishes everything whose moment has come, and says what did.
+pub fn Timers.advance(mut t: Timers, now: Now) -> Vec<Due> {
+    t.sync(now)
+    let due: Vec<Due> = []
+    for i in 0..t.items.len() {
+        if t.items[i].state != .Running || t.items[i].kind == .Stopwatch { continue }
+        let ends = t.items[i].ends_ms
+        if ends > now.wall_ms { continue }
+        t.items[i].state = .Done
+        t.items[i].left_ms = 0
+        due.push(Due { id: t.items[i].id, kind: t.items[i].kind, label: t.items[i].label.clone(), ends_ms: ends, late_ms: now.wall_ms - ends })
+    }
+    due
+}
+
+/// Milliseconds until the next thing is due: 0 when it already is, `.None` when nothing is coming.
+pub fn Timers.next_due(t: Timers, now: Now) -> Option<i64> {
+    let jump = jump_ms(t, now)
+    let best: Option<i64> = .None
+    for it in t.items {
+        if it.state != .Running || it.kind == .Stopwatch { continue }
+        let ends = if jump != 0 && follows_length(it) { moved(it.ends_ms, jump) } else { it.ends_ms }
+        best = .Some(sooner(best, std.num.max(ends - now.wall_ms, 0)))
+    }
+    best
+}
+
+priv fn sooner(best: Option<i64>, other: i64) -> i64 {
+    let found = best ?? return other
+    std.num.min(found, other)
+}
+
+// Milliseconds until a remaining time, written in `step` sized units and rounded up, reads differently.
+priv fn until_step(left_ms: i64, step_ms: i64) -> i64 { floor_mod(left_ms - 1, step_ms) + 1 }
+
+/// How long to sleep. Hidden, until something is due. Shown, until something on the screen changes too.
+pub fn Timers.wake(t: Timers, now: Now, shown: bool, zone: Zone) -> Option<i64> {
+    let best = t.next_due(now)
+    if !shown { return best }
+    let dated = false
+    for it in t.items {
+        if it.kind.is_scheduled() { dated = true }
+        if it.state != .Running { continue }
+        if it.kind == .Stopwatch {
+            best = .Some(sooner(best, 1000 - floor_mod(elapsed_ms(it, now), 1000)))
+            continue
+        }
+        let left = it.ends_ms - now.wall_ms
+        if left <= 0 { continue }
+        let step = if it.kind.is_scheduled() && left > (DAY_S - 1) * 1000 {
+            floor_mod(left + 1000, 3_600_000)
+        } else {
+            until_step(left, 1000)
+        }
+        best = .Some(sooner(best, if step == 0 { 3_600_000 } else { step }))
+    }
+    if dated {
+        let today = local_day(floor_div(now.wall_ms, 1000), zone)
+        let (midnight, _) = zone.instants((today + 1) * DAY_S)
+        best = .Some(sooner(best, midnight * 1000 - now.wall_ms))
+    }
+    best
+}

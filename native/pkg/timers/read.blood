@@ -1,0 +1,230 @@
+namespace timers
+
+/// What a person asked for. `ms` is the time from now; `by_clock` means they named a day or a time of day.
+pub struct Entry {
+    pub kind: Kind,
+    pub ms: i64 = 0,
+    pub ends_ms: i64 = 0,
+    pub label: str = "",
+    pub by_clock: bool = false,
+}
+
+pub const COUNTDOWN_MAX_S: i64 = 86400
+pub const POMODORO_S: i64 = 1500
+pub const LABEL_MAX_BYTES: u64 = 40
+priv const FRACTION: i64 = 100_000
+
+priv struct Span { secs: i64, label: str }
+
+@derive(Copy)
+priv struct Run { scaled: i64, end: u64, unit_s: i64, has_unit: bool }
+
+priv fn skip_spaces(s: str, from: u64) -> u64 {
+    std.text.skip_bytes(s, from, std.text.is_ascii_space)
+}
+
+priv fn cut_label(s: str) -> str {
+    if s.len() <= LABEL_MAX_BYTES { return s.clone() }
+    let end = LABEL_MAX_BYTES
+    while end > 0 && !std.text.is_char_boundary(s, end) { end -= 1 }
+    s[0..end].clone()
+}
+
+priv fn digits(s: str, at: u64) -> Option<(i64, u64)> {
+    let i = at
+    let value: i64 = 0
+    while i < s.len() && std.text.is_ascii_digit(s.byte(i)) {
+        value = value * 10 + (s.byte(i) - '0').to_i64()
+        i += 1
+        if i - at > 5 { return .None }
+    }
+    if i == at { .None } else { .Some((value, i)) }
+}
+
+priv fn colon_time(s: str, at: u64) -> Option<(i64, u64)> {
+    let (a, after_a) = digits(s, at) ?? return .None
+    if after_a >= s.len() || s.byte(after_a) != ':' { return .None }
+    let (b, after_b) = digits(s, after_a + 1) ?? return .None
+    if after_b < s.len() && s.byte(after_b) == ':' {
+        let (c, after_c) = digits(s, after_b + 1) ?? return .None
+        if b >= 60 || c >= 60 { return .None }
+        return .Some((a * 3600 + b * 60 + c, after_c))
+    }
+    if b >= 60 { return .None }
+    .Some((a * 60 + b, after_b))
+}
+
+priv fn unit_seconds(word: str) -> Option<i64> {
+    match std.text.lower(word) {
+        "s" | "sec" | "secs" | "second" | "seconds" => .Some(1),
+        "" | "m" | "min" | "mins" | "minute" | "minutes" => .Some(60),
+        "h" | "hr" | "hrs" | "hour" | "hours" => .Some(3600),
+        _ => .None,
+    }
+}
+
+priv fn is_separator(s: str, at: u64) -> bool {
+    let b = s.byte(at)
+    if b == ',' || b == ':' || b == ';' { return true }
+    b == '-' && (at + 1 == s.len() || std.text.is_ascii_space(s.byte(at + 1)))
+}
+
+priv fn letters_end(s: str, from: u64) -> u64 {
+    let end = from
+    while end < s.len() && std.text.is_ascii_alpha(s.byte(end)) { end += 1 }
+    end
+}
+
+priv fn word_ends(s: str, at: u64) -> bool {
+    at == s.len() || std.text.is_ascii_space(s.byte(at)) || is_separator(s, at)
+}
+
+priv fn number_run(s: str, at: u64) -> Option<Run> {
+    if at >= s.len() { return .None }
+    if colon_time(s, at) is .Some((secs, end)) {
+        return .Some(Run { scaled: secs * FRACTION, end, unit_s: 1, has_unit: true })
+    }
+    let (whole, after_whole) = digits(s, at) ?? return .None
+    let after = after_whole
+    let fraction: i64 = 0
+    if after < s.len() && s.byte(after) == '.' {
+        let (value, end) = digits(s, after + 1) ?? return .None
+        let scale = FRACTION
+        for _ in after + 1..end { scale /= 10 }
+        fraction = value * scale
+        after = end
+    }
+    if after < s.len() && (s.byte(after) == '.' || s.byte(after) == ':') { return .None }
+    let word_at = skip_spaces(s, after)
+    let word_end = letters_end(s, word_at)
+    let unit_s: i64 = 60
+    let end = after
+    let has_unit = false
+    if word_at == after {
+        unit_s = unit_seconds(s[after..word_end]) ?? return .None
+        end = word_end
+        has_unit = word_end > after
+    } else if word_end > word_at && word_ends(s, word_end) {
+        if unit_seconds(s[word_at..word_end]) is .Some(found) {
+            unit_s = found
+            end = word_end
+            has_unit = true
+        }
+    }
+    .Some(Run { scaled: (whole * FRACTION + fraction) * unit_s, end, unit_s, has_unit })
+}
+
+// A later number without a unit counts only as minutes right after hours, so `10m 2 eggs` keeps its label.
+priv fn duration(s: str, at: u64) -> Option<(i64, u64)> {
+    let i = at
+    let total: i64 = 0
+    let runs: u64 = 0
+    let previous: i64 = 0
+    let after_comma = false
+    loop () {
+        let start = i
+        if number_run(s, i) is .Some(run) {
+            let bare_ok = runs == 0 || (previous == 3600 && !after_comma && run.scaled < 3600 * FRACTION)
+            if run.has_unit || bare_ok {
+                total += run.scaled
+                if total > (COUNTDOWN_MAX_S + 1) * FRACTION { return .None }
+                runs += 1
+                previous = run.unit_s
+                i = run.end
+            }
+        }
+        if i == start || i >= s.len() { break () }
+        let b = s.byte(i)
+        if b == ' ' || b == '\t' || b == ',' {
+            let next = skip_spaces(s, if b == ',' { i + 1 } else { i })
+            if (b == ',' && next == i + 1) || next >= s.len() || !std.text.is_ascii_digit(s.byte(next)) { break () }
+            after_comma = b == ','
+            i = next
+        } else if std.text.is_ascii_digit(b) {
+            after_comma = false
+        } else {
+            break ()
+        }
+        continue()
+    }
+    let secs = (total + FRACTION / 2) / FRACTION
+    if runs == 0 || secs < 1 || secs > COUNTDOWN_MAX_S { return .None }
+    .Some((secs, i))
+}
+
+priv fn label_after(s: str, at: u64) -> str {
+    if at >= s.len() { return "" }
+    let start = skip_spaces(s, at)
+    if start >= s.len() { return "" }
+    let spaced = start == at || start + 1 == s.len() || std.text.is_ascii_space(s.byte(start + 1))
+    let from = if is_separator(s, start) && spaced { start + 1 } else { start }
+    if from >= s.len() { return "" }
+    cut_label(std.text.trim(s[from..s.len()]))
+}
+
+priv fn starts_word(low: str, word: str) -> bool {
+    low == word || (std.text.starts_with(low, word) && low.len() > word.len() && low.byte(word.len()) == ' ')
+}
+
+priv fn keyword_span(t: str, low: str) -> Option<Span> {
+    let pomodoro = starts_word(low, "pomodoro")
+    let at: u64 = 0
+    if pomodoro { at = 8 }
+    else if std.text.starts_with(low, "timer ") { at = 6 }
+    else if std.text.starts_with(low, "countdown ") { at = 10 }
+    else { return .None }
+    let start = skip_spaces(t, at)
+    let secs: i64 = POMODORO_S
+    let label: str = ""
+    if duration(t, start) is .Some((found, end)) {
+        secs = found
+        label = label_after(t, end)
+    } else if pomodoro {
+        label = label_after(t, start)
+    } else {
+        return .None
+    }
+    if pomodoro && label.len() == 0 { label = "Pomodoro" }
+    .Some(Span { secs, label })
+}
+
+priv fn bare_span(t: str, low: str) -> Option<Span> {
+    if starts_word(low, "pomodoro") || std.text.starts_with(low, "timer ") || std.text.starts_with(low, "countdown ") {
+        return keyword_span(t, low)
+    }
+    let (secs, end) = duration(t, 0) ?? return .None
+    .Some(Span { secs, label: label_after(t, end) })
+}
+
+priv fn countdown_entry(span: Span, now: Now) -> Entry {
+    Entry { kind: .Countdown, ms: span.secs * 1000, ends_ms: now.wall_ms + span.secs * 1000, label: span.label.clone() }
+}
+
+priv fn stopwatch_entry(t: str, low: str) -> Option<Entry> {
+    let at: u64 = if starts_word(low, "stopwatch") { 9 } else if starts_word(low, "start stopwatch") { 15 } else { return .None }
+    .Some(Entry { kind: .Stopwatch, label: label_after(t, at) })
+}
+
+/// What the main list reads: it has to start with `timer`, `countdown`, `pomodoro`, `stopwatch`, `alarm` or `remind`.
+pub fn read(text: str, now: Now, zone: Zone) -> Option<Entry> {
+    let t = std.text.trim(text)
+    if t.len() == 0 { return .None }
+    let low = std.text.lower(t)
+    if stopwatch_entry(t, low) is .Some(found) { return .Some(found) }
+    if std.text.starts_with(low, "alarm ") { return scheduled(t[6..t.len()], .Alarm, now, zone) }
+    if std.text.starts_with(low, "remind me ") { return scheduled(t[10..t.len()], .Reminder, now, zone) }
+    if std.text.starts_with(low, "remind ") { return scheduled(t[7..t.len()], .Reminder, now, zone) }
+    if std.text.starts_with(low, "reminder ") { return scheduled(t[9..t.len()], .Reminder, now, zone) }
+    let span = keyword_span(t, low) ?? return .None
+    .Some(countdown_entry(span, now))
+}
+
+/// What the Timers screen reads: everything `read` does, a bare length, and an unmistakable time of day.
+pub fn read_in_timers(text: str, now: Now, zone: Zone) -> Option<Entry> {
+    let t = std.text.trim(text)
+    if t.len() == 0 { return .None }
+    if read(t, now, zone) is .Some(found) { return .Some(found) }
+    if names_a_time(t) { return scheduled(t, .Alarm, now, zone) }
+    let span = bare_span(t, std.text.lower(t)) ?? return .None
+    .Some(countdown_entry(span, now))
+}

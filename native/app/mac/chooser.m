@@ -5,6 +5,7 @@ void sc_choose_files(uint64_t host, uint64_t event, const uint8_t *title, size_t
     @autoreleasepool {
         NSOpenPanel *chooser = [NSOpenPanel openPanel];
         chooser.message = sc_string(title, title_length);
+        chooser.appearance = ((__bridge NSWindow *)blood_mac_nswindow(host)).appearance;
         chooser.allowsMultipleSelection = YES;
         chooser.allowedContentTypes = @[ [UTType typeWithFilenameExtension:sc_string(extension, extension_length)] ];
         chooser.level = NSModalPanelWindowLevel;

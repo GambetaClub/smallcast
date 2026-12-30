@@ -118,6 +118,14 @@ priv fn help_groups() -> Vec<HelpGroup> {
                     name: "Log Out", command: "system.log_out"
                     description: "Ends your macOS session after you say yes."
                 }
+                Feature {
+                    name: "System Monitor", command: "show.monitor"
+                    description: "Draws the processor, memory and network of the last minute, and shows the free disk space and the battery. It reads only while you look. ⌘C copies the figures and ⌘O lists the processes."
+                }
+                Feature {
+                    name: "Processes", command: "show.processes"
+                    description: "Lists what you are running, the busiest first. Type a name, a PID or a port such as :3000, and ⇥ sorts by memory. ↵ quits a process and ⌘↵ force quits it. One that listens on a port asks first, the others quit at once. ⌘⇧C copies the PID."
+                }
             ]
         }
         HelpGroup {
@@ -129,7 +137,7 @@ priv fn help_groups() -> Vec<HelpGroup> {
                 }
                 Feature {
                     name: "Theme"
-                    description: "Preferences → General. Simple follows the light or dark look of macOS. Blood is always dark, with red."
+                    description: "Preferences → General. System follows the light or dark look of macOS. Light and Dark stay that way. Blood is always dark, with red."
                 }
                 Feature {
                     name: "Show Help", command: "help.show"

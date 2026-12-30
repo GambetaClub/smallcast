@@ -1,0 +1,158 @@
+namespace monitor.parity
+
+// Sends real key events through the drawn screen and checks that each reaches its action.
+struct App { m: monitor.Monitor, got: str = "" }
+
+struct Screen { scene: ui.Scene<monitor.Msg>, shell: ui.FakeShell = ui.FakeShell {}, colors: look.Colors }
+
+fn show_keys(a: App, mut v: ui.View<monitor.Msg>, c: look.Colors) { monitor.draw(a.m, mut v, c) }
+
+fn Screen.show(mut s: Screen, a: App) {
+    s.scene.invalidate()
+    let c = s.colors
+    let _ = s.scene.step_with(a, mut s.shell, ui.OutlineText {}) { app, mut v => show_keys(app, mut v, c) }
+}
+
+fn Screen.send(mut s: Screen, mut a: App, ev: ui.Input) -> str {
+    let c = s.colors
+    a.got = ""
+    s.scene.input_with(mut a, ev, { app, mut v => show_keys(app, mut v, c) }, { mut app, move msg, move cmds =>
+        match msg {
+            .Edit { .. } => {}
+            _ => app.got.push("${name(msg)} ")
+        }
+        for request in app.m.update(move msg) { if request is .FocusSearch { cmds.focus(monitor.search_field(ui.Id.root())) } }
+        cmds
+    })
+    s.show(a)
+    a.got.clone()
+}
+
+fn name(m: monitor.Msg) -> str {
+    match m {
+        .Open { .. } => "Open", .Escape => "Escape", .Hidden => "Hidden", .Shown => "Shown", .Refresh => "Refresh",
+        .CopySummary => "CopySummary", .OpenProcesses => "OpenProcesses", .Edit { .. } => "Edit", .Step { step } => step_name(step),
+        .Select { .. } => "Select", .Wheel { .. } => "Wheel", .ScrollDone { .. } => "ScrollDone", .Quit { force } => if force { "ForceQuit" } else { "Quit" },
+        .Erase => "Erase", .CopyPid => "CopyPid", .CopyAddress => "CopyAddress", .OpenAddress => "OpenAddress", .Back => "Back",
+        .ToggleSort => "ToggleSort", .Expired { .. } => "Expired", .Killed { .. } => "Killed",
+    }
+}
+
+fn step_name(s: monitor.Step) -> str {
+    match s { .Up => "Up", .Down => "Down", .PageUp => "PageUp", .PageDown => "PageDown", .Top => "Top", .Bottom => "Bottom" }
+}
+
+pub fn keys() needs { std.sys.Stdio } {
+    let cmd = ui.Mods { cmd: true }
+    let none = ui.Mods {}
+    let failed: u64 = 0
+    let app = App { m: listed_demo(30) }
+    let screen = Screen { scene: ui.Scene.open<monitor.Msg>(4096, look.WIDTH, look.HEIGHT), colors: look.colors(.Dark) }
+    screen.scene.prefer(.Instant)
+    screen.show(app)
+    // What the app focuses when the list opens.
+    let field = monitor.search_field(ui.Id.root())
+    let _ = screen.send(mut app, ui.Input.Focus { id: field })
+    if screen.scene.focused() != field { failed += 1 }
+    std.sys.Stdio.eprintln("KEY processes field focused: ${screen.scene.focused() == field}")
+    let presses: [(str, ui.KeyIn, ui.Mods, str); 14] = [
+        ("Down", .Down, none, "Down"), ("Up", .Up, none, "Up"), ("Page Down", .PageDown, none, "PageDown"), ("Home", .Home, none, "Top"),
+        ("⌘↓", .Down, cmd, "Bottom"), ("⌘↑", .Up, cmd, "Top"), ("⌃N", .Char('n'), ui.Mods { ctrl: true }, "Down"), ("↵", .Enter, none, "Quit"),
+        ("⌘↵", .Enter, cmd, "ForceQuit"), ("⇥", .Tab, none, "ToggleSort"), ("⌘⇧C", .Char('c'), ui.Mods { cmd: true, shift: true }, "CopyPid"),
+        ("⌘R", .Char('r'), cmd, "Refresh"), ("⌘⌫", .Backspace, cmd, "Erase"), ("⌫", .Backspace, none, "Back"),
+    ]
+    for (label, key, mods, wanted) in presses {
+        let got = std.text.trim(screen.send(mut app, ui.Input.Key { key, mods }))
+        if got != wanted { failed += 1 }
+        std.sys.Stdio.eprintln("KEY processes $label: ${if got.is_empty() { "nothing" } else { got }}${if got == wanted { "" } else { " (wanted $wanted)" }}")
+    }
+    app = App { m: listed_demo(30) }
+    screen.show(app)
+    let _ = screen.send(mut app, ui.Input.Focus { id: field })
+    let escaped = std.text.trim(screen.send(mut app, ui.Input.Key { key: .Escape }))
+    if escaped != "Escape" { failed += 1 }
+    std.sys.Stdio.eprintln("KEY processes esc: $escaped")
+    // With text in the field: it has the focus, the list follows, and Command+Backspace is its own.
+    app = App { m: listed_demo(30) }
+    screen.show(app)
+    let _ = screen.send(mut app, ui.Input.Focus { id: field })
+    let _ = screen.send(mut app, ui.Input.Commit { text: "node" })
+    let typed = app.m.query.value == "node" && app.m.rows.len() < 30
+    std.sys.Stdio.eprintln("KEY processes typing: ${app.m.query.value}, ${app.m.rows.len()} rows")
+    let down = std.text.trim(screen.send(mut app, ui.Input.Key { key: .Down }))
+    let tab = std.text.trim(screen.send(mut app, ui.Input.Key { key: .Tab }))
+    let erased = std.text.trim(screen.send(mut app, ui.Input.Key { key: .Backspace, mods: cmd }))
+    std.sys.Stdio.eprintln("KEY processes with text ↓: $down, ⇥: $tab, ⌘⌫: '$erased' leaves '${app.m.query.value}'")
+    if !typed || down != "Down" || erased != "" || !app.m.query.value.is_empty() { failed += 1 }
+    // A click picks a row and leaves the typing where it was.
+    app = App { m: listed_demo(30) }
+    screen.show(app)
+    let _ = screen.send(mut app, ui.Input.Focus { id: field })
+    let _ = screen.send(mut app, ui.Input.Down { x: 300.0, y: 146.0 })
+    let clicked = std.text.trim(screen.send(mut app, ui.Input.Up { x: 300.0, y: 146.0 }))
+    let chosen = app.m.selected
+    let _ = screen.send(mut app, ui.Input.Commit { text: "v" })
+    std.sys.Stdio.eprintln("KEY processes click: $clicked, row $chosen, then typing gives '${app.m.query.value}'")
+    if chosen != 2 || app.m.query.value != "v" { failed += 1 }
+    let monitoring = App { m: demo("") }
+    let other = Screen { scene: ui.Scene.open<monitor.Msg>(4096, look.WIDTH, look.HEIGHT), colors: look.colors(.Dark) }
+    other.scene.prefer(.Instant)
+    other.show(monitoring)
+    for (label, key, wanted) in [("⌘C", ui.KeyIn.Char('c'), "CopySummary"), ("⌘R", .Char('r'), "Refresh"), ("⌘O", .Char('o'), "OpenProcesses")] {
+        let got = std.text.trim(other.send(mut monitoring, ui.Input.Key { key, mods: cmd }))
+        if got != wanted { failed += 1 }
+        std.sys.Stdio.eprintln("KEY monitor $label: ${if got.is_empty() { "nothing" } else { got }}${if got == wanted { "" } else { " (wanted $wanted)" }}")
+    }
+    failed += reads()
+    std.sys.Stdio.eprintln("KEYS failed=$failed")
+}
+
+// Two processes: `cpu` is what the second one has used so far, in milliseconds.
+fn two(at_ms: u64, cpu: u64) -> monitor.Listing {
+    let big = monitor.Process.new(10, "big", "")
+    big.mem_mb = 900
+    let busy = monitor.Process.new(11, "busy", "")
+    busy.mem_mb = 100
+    busy.cpu_ns = cpu * 1_000_000
+    monitor.Listing { mono_ns: at_ms * 1_000_000, processes: [big, busy] }
+}
+
+fn visit_of(requests: Vec<monitor.Request>) -> Option<(u64, u64)> {
+    for r in requests { if r is .ReadProcesses { visit, after_ms } { return .Some((visit, after_ms)) } }
+    .None
+}
+
+fn top(m: monitor.Monitor) -> str { "${m.processes[m.rows[m.selected]].pid} at ${m.processes[m.rows[m.selected]].cpu_x10}" }
+
+fn expect(what: str, got: str, wanted: str) -> u64 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("READ $what: $got${if got == wanted { "" } else { " (wanted $wanted)" }}")
+    if got == wanted { 0 } else { 1 }
+}
+
+fn reads() -> u64 needs { std.sys.Stdio } {
+    let failed: u64 = 0
+    let m = monitor.Monitor.new()
+    let (visit, _) = visit_of(m.update(.Open(.Processes))) ?? (0, 0)
+    let again = visit_of(m.listed(visit, .Some(two(1000, 0))))
+    let wait: u64 = if again is .Some((_, ms)) { ms } else { 0 }
+    failed += expect("first listing asks once more", "$wait ms", "1000 ms")
+    let third = visit_of(m.listed(visit, .Some(two(2000, 500))))
+    failed += expect("and only once", "${third.is_none()}", "true")
+    failed += expect("the top row stays selected as the shares arrive", top(m), "11 at 500")
+    for _ in m.update(.Step(.Down)) {}
+    for _ in m.update(.Refresh) {}
+    for _ in m.listed(visit, .Some(two(62_000, 6500))) {}
+    failed += expect("a minute later a refresh still has shares, and keeps the selection", top(m), "10 at 0")
+    for _ in m.update(.Step(.Up)) {}
+    failed += expect("averaged over the minute", top(m), "11 at 100")
+    let old = visit
+    for _ in m.update(.Hidden) {}
+    for _ in m.listed(old, .Some(monitor.Listing { mono_ns: 63_000_000_000, processes: [] })) {}
+    failed += expect("an answer for before it hid is dropped", "${m.processes.len()}", "2")
+    let (later, _) = visit_of(m.update(.Shown)) ?? (0, 0)
+    failed += expect("showing again reads again", "${later > old}", "true")
+    let n = monitor.Monitor.new()
+    for _ in n.update(.Open(.Monitor)) {}
+    failed += expect("a reading for another visit asks for nothing", "${n.sampled(99, .None).is_none()}", "true")
+    failed
+}

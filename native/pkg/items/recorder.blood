@@ -1,0 +1,166 @@
+namespace items
+
+priv const RETURN: u32 = 36
+priv const ENTER: u32 = 76
+priv const BACKSPACE: u32 = 51
+priv const ESCAPE: u32 = 53
+
+pub enum Note {
+    Quiet,
+    NeedsModifier,
+    Unsupported,
+    Reserved { label: str },
+    Own { label: str },
+    Warning { label: str },
+    UsedBy { owner: str },
+    Changed,
+    TooMany,
+    InUse { label: str },
+    NothingToRemove,
+}
+
+pub fn Note.text(n: Note, owner: str) -> str {
+    match n {
+        .Quiet => "",
+        .NeedsModifier => "Add ⌘, ⌥, or ⌃ (F-keys work bare)",
+        .Unsupported => "Unsupported key for a shortcut",
+        .Reserved { label } => "$label is reserved — try adding ⇧ or ⌥",
+        .Own { label } => "$label is smallcast's own shortcut",
+        .Warning { label } => "$label is used by many apps — press again or ↵",
+        .UsedBy { .. } => "Used by $owner",
+        .Changed => "Shortcuts changed. Press the keys again.",
+        .TooMany => "Remove a shortcut first (limit $SHORTCUT_MAX)",
+        .InUse { label } => "$label is in use by another app",
+        .NothingToRemove => "No shortcut to remove",
+    }
+}
+
+priv struct Pending { shortcut: shortcuts.Shortcut, owner: str, held: Mods, before: Vec<str> }
+
+pub struct Recorder {
+    pub id: str
+    pub held: str = ""
+    pub note: Note = .Quiet
+    priv had: str = ""
+    priv pending: Option<Pending> = .None
+}
+
+pub enum Step {
+    Listening,
+    Cancelled,
+    Closed,
+    Remove,
+    /// Call `set_shortcut`, register, and if macOS refuses, take it back and call `in_use`.
+    Save { shortcut: shortcuts.Shortcut },
+}
+
+pub fn Recorder.new(p: Prefs, id: str) -> Recorder {
+    Recorder { id: id.clone(), had: if p.shortcut(id) is .Some(s) { s.label.clone() } else { "" } }
+}
+
+pub fn Recorder.keys(r: Recorder) -> str {
+    if r.pending is .Some(w) { return w.shortcut.label.clone() }
+    if r.held.is_empty() { r.had.clone() } else { r.held.clone() }
+}
+
+pub fn Recorder.waiting(r: Recorder) -> bool { r.pending.is_some() }
+
+fn Recorder.say(mut r: Recorder, move note: Note) {
+    r.pending = .None
+    r.note = note
+    r.held = ""
+}
+
+pub fn Recorder.in_use(mut r: Recorder, label: str) { r.say(.InUse { label: label.clone() }) }
+
+priv fn within_mods(a: Mods, b: Mods) -> bool { (!a.cmd || b.cmd) && (!a.shift || b.shift) && (!a.ctrl || b.ctrl) && (!a.opt || b.opt) }
+
+pub fn Recorder.mods(mut r: Recorder, m: Mods) {
+    if std.mem.take(mut r.pending) is .Some(w) {
+        // Pressing what is waiting's own modifiers again keeps it; a new modifier starts over.
+        if within_mods(m, w.held) {
+            let held = if w.owner.is_empty() { w.held } else { m }
+            r.pending = .Some(Pending { shortcut: w.shortcut.clone(), owner: w.owner.clone(), held, before: w.before.clone() })
+            return
+        }
+        r.say(.Quiet)
+    }
+    let held = written(m, "")
+    if held != r.held {
+        if !held.is_empty() { r.note = .Quiet }
+        r.held = held
+    }
+}
+
+priv fn Prefs.signature(p: Prefs) -> Vec<str> {
+    [ "${b.id}\t${b.shortcut.key}\t${written(mods_of(b.shortcut), "")}\t${b.shortcut.label}" for b in p.bindings() ]
+}
+
+fn Recorder.bind(mut r: Recorder, p: Prefs, s: shortcuts.Shortcut, confirm: bool) -> Step {
+    if own_shortcut(s.key, mods_of(s)) is .Some(label) {
+        r.say(.Own { label })
+        return .Listening
+    }
+    if confirm {
+        let same = if r.pending is .Some(w) { w.before == p.signature() } else { false }
+        if !same {
+            r.say(.Changed)
+            return .Listening
+        }
+    }
+    let owner: str = ""
+    if p.shortcut_owner(s.key, mods_of(s)) is .Some(other) && other != r.id { owner = other }
+    if confirm {
+        let agreed = if r.pending is .Some(w) { !owner.is_empty() && w.owner == owner } else { false }
+        if !agreed {
+            r.say(.Changed)
+            return .Listening
+        }
+    } else if !owner.is_empty() {
+        r.say(.UsedBy { owner: owner.clone() })
+        r.pending = .Some(Pending { shortcut: s.clone(), owner, held: mods_of(s), before: p.signature() })
+        return .Listening
+    }
+    if p.would_be_too_many(r.id, !owner.is_empty()) {
+        r.say(.TooMany)
+        return .Listening
+    }
+    .Save { shortcut: s.clone() }
+}
+
+pub fn Recorder.press(mut r: Recorder, p: Prefs, key: Press) -> Step {
+    // A held key must not confirm a warning or an offer.
+    if key.repeat { return .Listening }
+    let bare = key.mods == (Mods {})
+    if bare && key.code == ESCAPE { return .Cancelled }
+    if bare && (key.code == RETURN || key.code == ENTER) {
+        if r.pending is .Some(w) {
+            let s = w.shortcut.clone()
+            let take = !w.owner.is_empty()
+            return r.bind(p, s, take)
+        }
+        return .Closed
+    }
+    if bare && key.code == BACKSPACE {
+        if r.pending.is_none() && !r.had.is_empty() { return .Remove }
+        r.say(.NothingToRemove)
+        return .Listening
+    }
+    match chord(key) {
+        .NeedsModifier => r.say(.NeedsModifier),
+        .Unsupported => r.say(.Unsupported),
+        .Reserved { label } => r.say(.Reserved { label: label.clone() }),
+        .Warn { shortcut } => {
+            if own_shortcut(shortcut.key, mods_of(shortcut)) is .Some(label) {
+                r.say(.Own { label })
+                return .Listening
+            }
+            let again = if r.pending is .Some(w) { w.owner.is_empty() && w.shortcut.key == shortcut.key && mods_of(w.shortcut) == mods_of(shortcut) && w.shortcut.label == shortcut.label } else { false }
+            if again { return r.bind(p, shortcut, false) }
+            r.say(.Warning { label: shortcut.label.clone() })
+            r.pending = .Some(Pending { shortcut: shortcut.clone(), owner: "", held: mods_of(shortcut), before: [] })
+        }
+        .Bind { shortcut } => return r.bind(p, shortcut, false),
+    }
+    .Listening
+}

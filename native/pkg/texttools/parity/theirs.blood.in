@@ -1,0 +1,212 @@
+namespace switchblade
+
+pub layer ParityClockUtc: std.sys.Clock {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 0 } }
+    fn zone_offset(t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(d: std.time.Duration) {}
+}
+
+pub layer ParityClockEast: std.sys.Clock {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 0 } }
+    fn zone_offset(t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 19800 }
+    fn sleep(d: std.time.Duration) {}
+}
+
+pub layer ParityClockSummer: std.sys.Clock {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 0 } }
+    fn zone_offset(t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { parity_summer(t.ns / 1_000_000_000) }
+    fn sleep(d: std.time.Duration) {}
+}
+
+priv fn parity_summer(t: i64) -> i64 {
+    if std.i64.rem_floor(std.i64.div_floor(t, 7_000_000), 2) == 0 { -18000 } else { -14400 }
+}
+
+pub layer ParityRandomSteps: std.sys.Random {
+    fn bytes(n: u64) -> Vec<u8> fails { std.os.Errno } {
+        let out: Vec<u8> = Vec.with_capacity<u8>(n)
+        for i: u64 in 0..n { out.push(((i * 7 + 3) % 256).to_u8()) }
+        out
+    }
+}
+
+pub layer ParityRandomSparse: std.sys.Random {
+    fn bytes(n: u64) -> Vec<u8> fails { std.os.Errno } {
+        let out: Vec<u8> = Vec.with_capacity<u8>(n)
+        for i: u64 in 0..n { out.push(if i < 64 { if i < 5 { (i * 11).to_u8() } else { 250u8 } } else { ((i * 7 + 3) % 198).to_u8() }) }
+        out
+    }
+}
+
+pub layer ParityRandomHigh: std.sys.Random {
+    fn bytes(n: u64) -> Vec<u8> fails { std.os.Errno } {
+        let out: Vec<u8> = Vec.with_capacity<u8>(n)
+        for i: u64 in 0..n { out.push(((i * 37 + 211) % 256).to_u8()) }
+        out
+    }
+}
+
+priv fn parity_esc(mut out: str, s: str) {
+    let t = std.text.replace(std.text.replace(std.text.replace(std.text.replace(s, "\\", "\\\\"), "\n", "\\n"), "\r", "\\r"), "\t", "\\t")
+    out.push("\t")
+    out.push(t)
+}
+
+pub fn parity_answer(q: str, now_s: i64, rng: u64) -> str {
+    let found = if rng == 0 {
+        provide { ParityRandomSteps } { eval_devtools(q, now_s) }
+    } else if rng == 1 {
+        provide { ParityRandomSparse } { eval_devtools(q, now_s) }
+    } else {
+        provide { ParityRandomHigh } { eval_devtools(q, now_s) }
+    }
+    let out: str = ""
+    if found is .Some(a) {
+        out.push("some")
+        parity_esc(mut out, a.title)
+        parity_esc(mut out, a.subtitle)
+        parity_esc(mut out, a.copy_text)
+        parity_esc(mut out, a.category)
+        parity_esc(mut out, a.symbol)
+        parity_esc(mut out, a.source)
+        out.push("\t${a.sensitive}")
+    } else {
+        out.push("none")
+    }
+    out
+}
+
+priv fn parity_model(q: str, now_s: i64, off: i64, target: Option<i64>, runs: Vec<i64>) -> str {
+    let out: str = ""
+    let .Some(m) = dev_inspect_build_tz(q, now_s, off, target, runs) else { return "none" }
+    out.push("some")
+    parity_esc(mut out, m.kind_badge)
+    parity_esc(mut out, m.title)
+    parity_esc(mut out, m.status_pill)
+    out.push("\t${m.status_tone}")
+    for f in m.fields {
+        parity_esc(mut out, f.label)
+        parity_esc(mut out, f.value)
+        parity_esc(mut out, f.copy_value)
+        parity_esc(mut out, f.section)
+    }
+    out.push("\t|")
+    parity_esc(mut out, m.body_title)
+    for l in m.body_lines { parity_esc(mut out, l) }
+    out.push("\t|")
+    parity_esc(mut out, m.copy_all)
+    if m.has_swatch {
+        out.push("\t${m.swatch_r},${m.swatch_g},${m.swatch_b},${m.swatch_a}")
+        if m.swatch_contrast { out.push("\t${m.swatch_r2},${m.swatch_g2},${m.swatch_b2}") } else { out.push("\t-") }
+    }
+    out
+}
+
+priv fn parity_inspect_zone(q: str, now_s: i64) -> str needs { std.sys.Clock } {
+    let off = dt_local_offset_at(now_s, 0)
+    let target = di_timestamp_target_offset_s(q, now_s, off)
+    let runs = di_cron_run_offsets_s(q, now_s, off)
+    parity_model(q, now_s, off, target, runs)
+}
+
+pub fn parity_inspect(q: str, now_s: i64, zone: u64) -> str {
+    if zone == 0 {
+        provide { ParityClockUtc } { parity_inspect_zone(q, now_s) }
+    } else if zone == 1 {
+        provide { ParityClockEast } { parity_inspect_zone(q, now_s) }
+    } else {
+        provide { ParityClockSummer } { parity_inspect_zone(q, now_s) }
+    }
+}
+
+priv fn parity_slug(uri: str) -> str {
+    let parts = std.text.split(uri, ":")
+    parts[parts.len() - 1].clone()
+}
+
+pub fn parity_inline(q: str) -> str {
+    let out: str = ""
+    let .Some(r) = eval_inline_transform(q, false) else { return "none" }
+    out.push("some")
+    parity_esc(mut out, parity_slug(r.uri_key))
+    parity_esc(mut out, r.copy_text)
+    parity_esc(mut out, r.title)
+    parity_esc(mut out, r.answer_from)
+    parity_esc(mut out, r.kind_label)
+    parity_esc(mut out, r.sf_symbol)
+    out
+}
+
+pub fn parity_apply(sel: str) -> str {
+    let out: str = "all"
+    for i: u64 in 0..SELECTION_TRANSFORM_COUNT {
+        let m = sel_meta_at(i)
+        parity_esc(mut out, m.title)
+        parity_esc(mut out, m.slug)
+        parity_esc(mut out, m.symbol)
+        parity_esc(mut out, m.keywords)
+        out.push("\t${m.is_font}")
+        match sel_apply_transform(m.kind, sel) {
+            .Some(v) => {
+                parity_esc(mut out, v)
+                parity_esc(mut out, sel_preview_single_line(v, 56))
+            }
+            .None => out.push("\t-")
+        }
+    }
+    out
+}
+
+pub fn parity_offers(sel: str, query: str) -> str {
+    let out: str = "rows"
+    let rows: Vec<DisplayRow> = []
+    let q = std.text.trim(query)
+    if q.len() == 0 {
+        inject_empty_selection_transforms(mut rows, sel, 100)
+    } else {
+        let _ = rank_selection_transforms(mut rows, sel, q, split_query_terms(q), 100)
+    }
+    for r in rows {
+        parity_esc(mut out, parity_slug(r.uri_key))
+        parity_esc(mut out, r.copy_text)
+        parity_esc(mut out, r.subtitle)
+        out.push("\t${r.receipt.stratum},${r.receipt.prior_cb},${r.receipt.lexical_cb},${r.hl_mask64}")
+        out.push(if q.len() == 0 { "" } else if r.receipt.class is MatchClass.Exact { ",exact" } else { "" })
+    }
+    out
+}
+
+namespace switchblade.parity
+
+priv fn parity_text(hex: str) -> str {
+    let bytes = std.enc.hex_decode_vec(hex) ?? return ""
+    std.bytes.to_str(bytes) ?? ""
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    let lines = std.text.split(std.sys.Fs.read_text(args[0])?, "\n")
+    let start = std.num.parse_u64(args[1]) ?? 0
+    for n: u64 in start..lines.len() {
+        if lines[n].len() == 0 { continue }
+        let f = std.text.split(lines[n], " ")
+        let zone = std.num.parse_u64(f[1]) ?? 0
+        let now_s = std.num.parse_i64(f[2]) ?? 0
+        let rng = std.num.parse_u64(f[3]) ?? 0
+        let a = parity_text(f[4])
+        let b = parity_text(f[5])
+        let result: str = match f[0] {
+            "answer" => switchblade.parity_answer(a, now_s, rng)
+            "inspect" => switchblade.parity_inspect(a, now_s, zone)
+            "inline" => switchblade.parity_inline(a)
+            "apply" => switchblade.parity_apply(a)
+            "offers" => switchblade.parity_offers(a, b)
+            _ => "?"
+        }
+        std.sys.Stdio.write_out("$n\t$result\n")?
+    }
+}

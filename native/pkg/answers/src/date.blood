@@ -1,0 +1,919 @@
+namespace answers
+
+priv const DOT: str = "  ·  "
+priv const PHRASE_MAX: u64 = 48
+priv const LAST_INSTANT: i64 = 253_402_300_799
+
+@derive(Eq, Copy)
+priv enum Pick { ThisYear, Coming, Past }
+
+@derive(Copy)
+priv struct Clock { minute: i64, end: u64 }
+
+@derive(Copy)
+priv struct When { now: i64, today: i64, style: Style }
+
+priv fn date_answer(display: Line, copy: Line, detail: Line) -> Option<Answer> {
+    .Some(Answer { kind: .Date, label: "Date", display: display.text(), copy: copy.text(), detail: detail.text() })
+}
+
+priv fn read_whole(s: [u8]) -> Option<i64> {
+    if s.len() == 0 || s.len() > 18 || skip_digits(s, 0) != s.len() { return .None }
+    let n: i64 = 0
+    for b in s { n = n * 10 + (b - '0').to_i64() }
+    .Some(n)
+}
+
+priv fn two_digits(s: [u8], at: u64) -> Option<i64> {
+    if at + 1 >= s.len() || !is_digit(s[at]) || !is_digit(s[at + 1]) { return .None }
+    .Some((s[at] - '0').to_i64() * 10 + (s[at + 1] - '0').to_i64())
+}
+
+priv fn read_iso_date(s: [u8]) -> Option<i64> {
+    if s.len() != 10 || s[4] != '-' || s[7] != '-' { return .None }
+    checked_day(read_whole(s[0..4]) ?? return .None, two_digits(s, 5) ?? return .None, two_digits(s, 8) ?? return .None)
+}
+
+priv fn read_iso_offset(s: [u8], from: u64) -> Option<i64> {
+    if same(s[from..s.len()], "z") { return .Some(0) }
+    if s[from] != '+' && s[from] != '-' { return .None }
+    let hours = two_digits(s, from + 1) ?? return .None
+    let at = from + 3
+    let minutes: i64 = 0
+    if at < s.len() {
+        if s[at] == ':' { at += 1 }
+        minutes = two_digits(s, at) ?? return .None
+        at += 2
+    }
+    if at != s.len() || hours > 23 || minutes > 59 { return .None }
+    let total = hours * 3600 + minutes * 60
+    .Some(if s[from] == '-' { -total } else { total })
+}
+
+priv fn read_iso_instant(s: [u8]) -> Option<(i64, i64)> {
+    if s.len() < 16 || s.len() > 40 || (s[10] != 't' && s[10] != ' ') || s[13] != ':' { return .None }
+    let day = read_iso_date(s[0..10]) ?? return .None
+    let hour = two_digits(s, 11) ?? return .None
+    let minute = two_digits(s, 14) ?? return .None
+    let second: i64 = 0
+    let millis: i64 = 0
+    let at: u64 = 16
+    if at < s.len() && s[at] == ':' {
+        second = two_digits(s, 17) ?? return .None
+        at = 19
+        if at < s.len() && s[at] == '.' {
+            let end = skip_digits(s, 20)
+            if end == 20 || end > 29 { return .None }
+            let weight: i64 = 100
+            for i in 20..end {
+                millis += (s[i] - '0').to_i64() * weight
+                weight = weight / 10
+            }
+            at = end
+        }
+    }
+    if hour > 23 || minute > 59 || second > 59 { return .None }
+    let offset = if at < s.len() { read_iso_offset(s, at) ?? return .None } else { 0 }
+    .Some((day * DAY + hour * 3600 + minute * 60 + second - offset, millis))
+}
+
+priv fn push_instant(mut out: Line, instant: i64, separator: str) {
+    push_iso(mut out, floor_div(instant, DAY))
+    out.push(separator)
+    push_seconds(mut out, floor_mod(instant, DAY))
+}
+
+priv fn push_distance(mut out: Line, delta: i64) {
+    let size = delta.abs()
+    if size < 60 {
+        out.push("just now")
+        return
+    }
+    let (unit, name): (i64, str) = if size < 3600 { (60, "m") } else if size < DAY { (3600, "h") } else if size < 365 * DAY { (DAY, "d") } else { (365 * DAY, "y") }
+    if delta > 0 { out.push("in ") }
+    push_int(mut out, size / unit)
+    out.push(name)
+    if delta < 0 { out.push(" ago") }
+}
+
+priv fn timestamp(instant: i64, millis: i64, zone: Zone, w: When) -> Option<Answer> {
+    if instant > LAST_INSTANT || instant < -62_135_596_800 { return .None }
+    let local = instant + zone.offset_at(instant)
+    let display = Line.new()
+    push_date(mut display, floor_div(local, DAY), w.style.dates)
+    display.push(" ")
+    push_seconds(mut display, floor_mod(local, DAY))
+    let copy = Line.new()
+    push_instant(mut copy, instant, "T")
+    if millis > 0 {
+        copy.push(if millis < 10 { ".00" } else if millis < 100 { ".0" } else { "." })
+        push_int(mut copy, millis)
+    }
+    copy.push("Z")
+    let detail = Line.new()
+    push_instant(mut detail, instant, " ")
+    detail.push(" UTC  ·  ")
+    push_distance(mut detail, instant - w.now)
+    .Some(Answer { kind: .Timestamp, label: "Timestamp", display: display.text(), copy: copy.text(), detail: detail.text() })
+}
+
+priv fn epoch_number(n: i64, in_millis: bool, zone: Zone, w: When) -> Option<Answer> {
+    if in_millis { timestamp(floor_div(n, 1000), floor_mod(n, 1000), zone, w) } else { timestamp(n, 0, zone, w) }
+}
+
+priv fn date_card(days: i64, w: When) -> Option<Answer> {
+    let away = (in_calendar(days) ?? return .None) - w.today
+    let display = Line.new()
+    push_date(mut display, days, w.style.dates)
+    let detail = Line.new()
+    push_iso(mut detail, days)
+    detail.push(DOT)
+    if away == 0 {
+        detail.push("Today")
+    } else if away == 1 {
+        detail.push("Tomorrow")
+    } else if away == -1 {
+        detail.push("Yesterday")
+    } else {
+        if away > 0 { detail.push("in ") }
+        push_count(mut detail, away.abs(), "day")
+        if away < 0 { detail.push(" ago") }
+    }
+    date_answer(display, display, detail)
+}
+
+priv fn push_count(mut out: Line, n: i64, name: str) {
+    push_int(mut out, n)
+    out.push(" ")
+    out.push(name)
+    if n != 1 { out.push("s") }
+}
+
+fn answer_dated(q: [u8], now_s: i64, zone: Zone, style: Style) -> Option<Answer> {
+    let digits = skip_digits(q, 0)
+    if digits == q.len() && digits != 10 && digits != 13 { return .None }
+    if digits <= 2 {
+        if read_clock(q, digits) is .Some(c) { return convert_clock(q, c, now_s, zone, style) }
+    }
+    if digits < q.len() && !(digits == 4 && q[4] == '-') && !continues_date(q, digits) { return .None }
+    let w = When { now: now_s, today: floor_div(now_s + zone.offset_at(now_s), DAY), style }
+    if digits == q.len() {
+        let n = read_whole(q) ?? return .None
+        let seconds = if digits == 13 { n / 1000 } else { n }
+        if seconds < 1_000_000_000 || seconds > 4_102_444_800 || (digits == 13 && n > 4_102_444_800_000) { return .None }
+        return epoch_number(n, digits == 13, zone, w)
+    }
+    if digits == 4 && q[4] == '-' {
+        if read_iso_date(q) is .Some(day) { return date_card(day, w) }
+        if read_iso_instant(q) is .Some((instant, millis)) { return timestamp(instant, millis, zone, w) }
+    }
+    natural(q, w)
+}
+
+// Whether what follows the digits can be a month, an ordinal or a counted span with more behind it.
+priv fn continues_date(q: [u8], digits: u64) -> bool {
+    let at = digits
+    while at < q.len() && (q[at] == ' ' || q[at] == ',') { at += 1 }
+    let end = skip_letters(q, at)
+    if at < q.len() && (q[at] == '\'' || q[at] == 0xe2) || end < q.len() && end > at && (q[end] == '\'' || q[end] == 0xe2) { return digits <= 2 }
+    let word = q[at..end]
+    if same(word, "business") { return true }
+    match find_word(word).date {
+        .Month { number: _ } => digits <= 2,
+        .Unit { span: _, full: _ } => end + 4 <= q.len(),
+        _ => digits <= 2 && (same(word, "st") || same(word, "nd") || same(word, "rd") || same(word, "th") || same(word, "of")),
+    }
+}
+
+fn answer_date(q: [u8], now_s: i64, zone: Zone, style: Style) -> Option<Answer> {
+    let end = if q[q.len() - 1] == '?' { blanks_before(q, q.len() - 1) } else { q.len() }
+    if end == 0 { return .None }
+    let asked = q[0..end]
+    if named_place(asked) is .Some((from, to)) { return world_clock(asked[from..to], now_s, zone, style) }
+    let w = When { now: now_s, today: floor_div(now_s + zone.offset_at(now_s), DAY), style }
+    if has(q, 0, "now") || has(q, 0, "today") {
+        if shift_now(asked, zone, w) is .Some(a) { return .Some(a) }
+    }
+    if q[0] == 'e' || q[0] == 'u' || q[0] == 't' {
+        if named_timestamp(q, zone, w) is .Some(a) { return .Some(a) }
+    }
+    natural(asked, w)
+}
+
+priv fn named_timestamp(q: [u8], zone: Zone, w: When) -> Option<Answer> {
+    if same(q, "epoch") || same(q, "unix") || same(q, "timestamp") {
+        let display = Line.new()
+        push_int(mut display, w.now)
+        let detail = Line.new()
+        push_instant(mut detail, w.now, " ")
+        detail.push(" UTC  ·  Unix timestamp")
+        return .Some(Answer { kind: .Timestamp, label: "Timestamp", display: display.text(), copy: display.text(), detail: detail.text() })
+    }
+    let at: u64 = if has(q, 0, "ts ") { 3 } else if has(q, 0, "epoch ") { 6 } else if has(q, 0, "unix ") { 5 } else { return .None }
+    if q.len() - at > 16 { return .None }
+    let n = read_whole(q[at..q.len()]) ?? return .None
+    epoch_number(n, n >= 100_000_000_000, zone, w)
+}
+
+priv fn named_place(q: [u8]) -> Option<(u64, u64)> {
+    for lead in ["time in ", "now in ", "current time in ", "what time is it in ", "what time in "] {
+        if has(q, 0, lead) { return .Some((lead.len(), q.len())) }
+    }
+    if q.len() > 5 && ends(q, " time") { .Some((0, q.len() - 5)) } else { .None }
+}
+
+priv fn push_hours(mut out: Line, seconds: i64) {
+    let minutes = seconds.abs() / 60
+    if minutes >= 60 || minutes == 0 {
+        push_int(mut out, minutes / 60)
+        out.push("h")
+        if minutes % 60 > 0 { out.push(" ") }
+    }
+    if minutes % 60 > 0 {
+        push_int(mut out, minutes % 60)
+        out.push("m")
+    }
+}
+
+priv fn push_utc_offset(mut out: Line, seconds: i64) {
+    let minutes = seconds.abs() / 60
+    out.push(if seconds < 0 { "UTC-" } else { "UTC+" })
+    push_int(mut out, minutes / 60)
+    if minutes % 60 > 0 {
+        out.push(":")
+        push_pair(mut out, (minutes % 60).to_u64())
+    }
+}
+
+priv fn world_clock(place: [u8], now_s: i64, zone: Zone, style: Style) -> Option<Answer> {
+    let found = find_word(place).city
+    if found == NONE { return .None }
+    let offset = CITIES[found].rule().offset_at(now_s)
+    let local = now_s + offset
+    let day = floor_div(local, DAY)
+    let display = Line.new()
+    push_clock(mut display, floor_mod(local, DAY) / 60, style.hour24)
+    let copy = Line.of(display.view_of())
+    display.push(DOT)
+    push_short_date(mut display, day, style.dates)
+    copy.push(", ")
+    push_date(mut copy, day, style.dates)
+    let detail = Line.of(CITIES[found].name)
+    detail.push(" (")
+    push_utc_offset(mut detail, offset)
+    detail.push(")  ·  ")
+    let gap = offset - zone.offset_at(now_s)
+    if gap == 0 {
+        detail.push("same as local")
+    } else {
+        push_hours(mut detail, gap)
+        detail.push(if gap > 0 { " ahead" } else { " behind" })
+    }
+    .Some(Answer { kind: .WorldClock, label: "World Clock", display: display.text(), copy: copy.text(), detail: detail.text() })
+}
+
+priv fn read_clock(s: [u8], digits: u64) -> Option<Clock> {
+    let end = digits
+    if end == s.len() || (s[end] != ':' && s[end] != ' ' && s[end] != 'a' && s[end] != 'p') { return .None }
+    let hour = read_whole(s[0..end]) ?? return .None
+    let minute: i64 = 0
+    let colon = end < s.len() && s[end] == ':'
+    if colon {
+        minute = two_digits(s, end + 1) ?? return .None
+        end += 3
+        if minute > 59 || (end < s.len() && is_digit(s[end])) { return .None }
+    }
+    let at = if end < s.len() && s[end] == ' ' { end + 1 } else { end }
+    if at + 1 < s.len() && s[at + 1] == 'm' && (s[at] == 'a' || s[at] == 'p') && (at + 2 == s.len() || s[at + 2] == ' ') {
+        if hour < 1 || hour > 12 { return .None }
+        return .Some(Clock { minute: (hour % 12 + (if s[at] == 'p' { 12 } else { 0 })) * 60 + minute, end: at + 2 })
+    }
+    if !colon || hour > 23 || (end < s.len() && s[end] != ' ') { return .None }
+    .Some(Clock { minute: hour * 60 + minute, end })
+}
+
+priv fn separator_at(s: [u8], at: u64) -> u64 {
+    if has(s, at, "->") { 2 } else if has(s, at, " in ") || has(s, at, " to ") || has(s, at, " as ") { 4 } else { 0 }
+}
+
+priv fn trimmed_city(s: [u8]) -> u8 {
+    let from = skip_blanks(s, 0)
+    let to = blanks_before(s, s.len())
+    if from < to { find_word(s[from..to]).city } else { NONE }
+}
+
+priv fn read_cities(s: [u8]) -> Option<(u8, u8)> {
+    for at in 0..s.len() {
+        let width = separator_at(s, at)
+        if width > 0 {
+            let to = trimmed_city(s[at + width..s.len()])
+            if to != NONE {
+                if skip_blanks(s, 0) >= at { return .Some((NONE, to)) }
+                let from = trimmed_city(s[0..at])
+                if from != NONE { return .Some((from, to)) }
+            }
+        }
+    }
+    .None
+}
+
+priv fn convert_clock(q: [u8], c: Clock, now_s: i64, zone: Zone, style: Style) -> Option<Answer> {
+    let (from, to) = read_cities(q[c.end..q.len()]) ?? return .None
+    let target = CITIES[to].rule()
+    let guess = if from == NONE { zone.offset_at(now_s) } else { CITIES[from].rule().offset_at(now_s) }
+    let day = floor_div(now_s + guess, DAY)
+    let wall = day * DAY + c.minute * 60
+    let offset = if from == NONE { zone.offset_at(wall - guess) } else { CITIES[from].rule().offset_at(wall - guess) }
+    let away = target.offset_at(wall - offset)
+    let there = wall - offset + away
+    let display = Line.new()
+    push_clock(mut display, floor_mod(there, DAY) / 60, style.hour24)
+    display.push(" ")
+    display.push(CITIES[to].name)
+    let moved = floor_div(there, DAY) - day
+    if moved != 0 {
+        display.push(if moved > 0 { " +" } else { " " })
+        push_int(mut display, moved)
+        display.push("d")
+    }
+    let detail = Line.new()
+    push_clock(mut detail, c.minute, style.hour24)
+    detail.push(" ")
+    detail.push(if from == NONE { "Local" } else { CITIES[from].name })
+    detail.push("  →  ")
+    detail.push(CITIES[to].name)
+    detail.push(if away < offset { " (-" } else { " (+" })
+    push_hours(mut detail, away - offset)
+    detail.push(")")
+    .Some(Answer { kind: .TimeZone, label: "Time Zone", display: display.text(), copy: display.text(), detail: detail.text() })
+}
+
+priv fn span_text(span: Span) -> str {
+    match span {
+        .Minute => "minute",
+        .Hour => "hour",
+        .Day => "day",
+        .BusinessDay => "business day",
+        .Week => "week",
+        .Month => "month",
+        .Year => "year",
+    }
+}
+
+priv fn read_span(s: [u8]) -> Option<Span> { if find_word(s).date is .Unit { span, full: _ } { .Some(span) } else { .None } }
+
+priv fn moved_by(days: i64, n: i64, span: Span) -> Option<i64> {
+    in_calendar(match span {
+        .Day => days + n,
+        .BusinessDay => add_business_days(days, n),
+        .Week => days + 7 * n,
+        .Month => add_months(days, n),
+        .Year => add_months(days, 12 * n),
+        .Minute | .Hour => return .None,
+    })
+}
+
+priv fn shift_now(q: [u8], zone: Zone, w: When) -> Option<Answer> {
+    let from_today = q[0] == 't'
+    let at = skip_blanks(q, if from_today { 5 } else { 3 })
+    if at >= q.len() || (q[at] != '+' && q[at] != '-') { return .None }
+    let negative = q[at] == '-'
+    let (n, span) = read_count(q[at + 1..q.len()]) ?? return .None
+    let signed = if negative { -n } else { n }
+    let display = Line.new()
+    let copy = Line.new()
+    if span is .Minute | .Hour {
+        if from_today { return .None }
+        let instant = w.now + signed * (if span is .Minute { 60 } else { 3600 })
+        let local = instant + zone.offset_at(instant)
+        push_moment(mut display, mut copy, in_calendar(floor_div(local, DAY)) ?? return .None, floor_mod(local, DAY), w.style)
+    } else {
+        let day = moved_by(w.today, signed, span) ?? return .None
+        if from_today {
+            push_date(mut display, day, w.style.dates)
+            push_iso(mut copy, day)
+        } else {
+            push_moment(mut display, mut copy, day, floor_mod(w.now + zone.offset_at(w.now), DAY), w.style)
+        }
+    }
+    let detail = Line.of(if from_today { "today " } else { "now " })
+    detail.push(if negative { "- " } else { "+ " })
+    push_count(mut detail, n, span_text(span))
+    detail.push(DOT)
+    detail.push(copy.view_of())
+    date_answer(display, copy, detail)
+}
+
+priv fn push_moment(mut display: Line, mut copy: Line, day: i64, second: i64, style: Style) {
+    push_date(mut display, day, style.dates)
+    display.push(" ")
+    push_clock(mut display, second / 60, style.hour24)
+    push_iso(mut copy, day)
+    copy.push(" ")
+    push_clock(mut copy, second / 60, true)
+}
+
+priv fn read_count(s: [u8]) -> Option<(i64, Span)> {
+    let at = skip_blanks(s, 0)
+    let end = skip_digits(s, at)
+    if end == at || end - at > 6 { return .None }
+    .Some((read_whole(s[at..end]) ?? return .None, read_span(s[skip_blanks(s, end)..std.num.max(skip_blanks(s, end), blanks_before(s, s.len()))]) ?? return .None))
+}
+
+// A date phrase without its commas and apostrophes, split at single spaces.
+priv struct Phrase { text: [u8; 48], len: u64, ends: [u64; 5], count: u64 }
+
+priv fn read_phrase(s: [u8]) -> Option<Phrase> {
+    let p = Phrase { text: [0; 48], len: 0, ends: [0; 5], count: 0 }
+    let gap = false
+    let at: u64 = 0
+    while at < s.len() {
+        let b = s[at]
+        at += 1
+        if b == ' ' || b == ',' {
+            gap = p.len > 0
+        } else if has(s, at - 1, "’") {
+            at += 2
+        } else if b != '\'' {
+            if gap {
+                if p.count >= 4 { return .None }
+                p.ends[p.count] = p.len
+                p.count += 1
+                p.text[p.len] = ' '
+                p.len += 1
+                gap = false
+            }
+            if p.len + 2 > PHRASE_MAX { return .None }
+            p.text[p.len] = b
+            p.len += 1
+        }
+    }
+    if p.len == 0 { return .None }
+    p.ends[p.count] = p.len
+    p.count += 1
+    .Some(p)
+}
+
+priv fn Phrase.start(p: Phrase, i: u64) -> u64 { if i == 0 { 0 } else { p.ends[i - 1] + 1 } }
+
+priv fn Phrase.word(p: Phrase, i: u64) -> DateWord { find_word(p.text[p.start(i)..p.ends[i]]).date }
+
+priv fn Phrase.is(p: Phrase, i: u64, want: str) -> bool { same(p.text[p.start(i)..p.ends[i]], want) }
+
+priv fn Phrase.year(p: Phrase, i: u64) -> Option<i64> {
+    if i >= p.count || p.ends[i] - p.start(i) != 4 { return .None }
+    let year = read_whole(p.text[p.start(i)..p.ends[i]]) ?? return .None
+    if year < 1000 { .None } else { .Some(year) }
+}
+
+priv fn Phrase.day(p: Phrase, i: u64) -> Option<i64> {
+    let s = p.text[p.start(i)..p.ends[i]]
+    let end = skip_digits(s, 0)
+    let tail = s[end..s.len()]
+    if tail.len() > 0 && !same(tail, "st") && !same(tail, "nd") && !same(tail, "rd") && !same(tail, "th") { return .None }
+    let day = if end <= 2 { read_whole(s[0..end]) ?? return .None } else { return .None }
+    if day < 1 || day > 31 { .None } else { .Some(day) }
+}
+
+priv fn nearest(month: i64, day: i64, today: i64, pick: Pick) -> Option<i64> {
+    let year = day_of(today).year
+    if pick is .ThisYear { return checked_day(year, month, day) }
+    for k in 0..9i64 {
+        if checked_day(if pick is .Coming { year + k } else { year - k }, month, day) is .Some(found) {
+            if if pick is .Coming { found >= today } else { found <= today } { return .Some(found) }
+        }
+    }
+    .None
+}
+
+priv fn thanksgiving(year: i64) -> i64 {
+    let first = days_from(year, 11, 1)
+    first + floor_mod(4 - weekday_of(first), 7) + 21
+}
+
+priv fn holiday_day(h: Holiday, year: Option<i64>, today: i64, pick: Pick) -> Option<i64> {
+    let (month, day): (i64, i64) = match h {
+        .Thanksgiving => {
+            if year is .Some(y) { return .Some(thanksgiving(y)) }
+            let current = day_of(today).year
+            let found = thanksgiving(current)
+            if pick is .Coming && found < today { return .Some(thanksgiving(current + 1)) }
+            if pick is .Past && found > today { return .Some(thanksgiving(current - 1)) }
+            return .Some(found)
+        },
+        .NewYear => (1, 1),
+        .Valentine => (2, 14),
+        .Halloween => (10, 31),
+        .ChristmasEve => (12, 24),
+        .Christmas => (12, 25),
+        .NewYearsEve => (12, 31),
+    }
+    if year is .Some(y) { checked_day(y, month, day) } else { nearest(month, day, today, pick) }
+}
+
+priv fn edge_of_period(p: Phrase, first: DateWord, today: i64) -> Option<i64> {
+    if p.count < 3 || p.count > 4 || !p.is(1, "of") { return .None }
+    if p.count == 4 && (first is .Beginning || !(p.is(2, "the") || p.is(2, "this"))) { return .None }
+    let at_end = first is .End
+    let d = day_of(today)
+    let last = p.count - 1
+    if p.is(last, "month") { return .Some(days_from(d.year, d.month, if at_end { month_length(d.year, d.month) } else { 1 })) }
+    if p.is(last, "year") { return .Some(if at_end { days_from(d.year, 12, 31) } else { days_from(d.year, 1, 1) }) }
+    if !p.is(last, "week") || first is .Beginning { return .None }
+    .Some(week_start(today) + (if at_end { 6 } else { 0 }))
+}
+
+// The day a phrase names, and whether the phrase is an answer by itself.
+priv fn read_day(s: [u8], today: i64, pick: Pick) -> Option<(i64, bool)> {
+    let from = skip_blanks(s, 0)
+    let t = s[from..std.num.max(from, blanks_before(s, s.len()))]
+    if t.len() == 0 { return .None }
+    if is_digit(t[0]) && t.len() >= 7 && t[4] == '-' {
+        if read_iso_date(t) is .Some(day) { return .Some((day, true)) }
+        if t.len() == 7 && t[0] != '0' {
+            let year = read_whole(t[0..4]) ?? return .None
+            return .Some((checked_day(year, two_digits(t, 5) ?? return .None, 1) ?? return .None, true))
+        }
+    }
+    if is_digit(t[0]) {
+        let digits = skip_digits(t, 0)
+        if digits > 2 || digits == t.len() || t.len() < 5 { return .None }
+    }
+    let p = read_phrase(t) ?? return .None
+    let first = p.word(0)
+    if p.count == 1 {
+        match first {
+            .Today => return .Some((today, false)),
+            .Tomorrow => return .Some((today + 1, true)),
+            .Yesterday => return .Some((today - 1, true)),
+            _ => (),
+        }
+    }
+    if first is .Start | .Beginning | .End { return .Some((edge_of_period(p, first, today) ?? return .None, true)) }
+    if find_word(p.text[0..p.len]).date is .Holiday { day } { return .Some((holiday_day(day, .None, today, pick) ?? return .None, true)) }
+    if p.count < 2 { return .None }
+    if p.year(p.count - 1) is .Some(year) {
+        if find_word(p.text[0..p.ends[p.count - 2]]).date is .Holiday { day } {
+            return .Some((holiday_day(day, .Some(year), today, pick) ?? return .None, true))
+        }
+    }
+    .Some((match first {
+        .Next | .Last | .This => named_weekday(p, first, today) ?? return .None,
+        .Month { number } => month_first(p, number.to_i64(), today, pick) ?? return .None,
+        _ => day_first(p, today, pick) ?? return .None,
+    }, true))
+}
+
+priv fn named_weekday(p: Phrase, first: DateWord, today: i64) -> Option<i64> {
+    let .Weekday { index } = p.word(1) else { return .None }
+    if p.count != 2 { return .None }
+    let current = weekday_of(today)
+    .Some(match first {
+        .Next => today + 7 - floor_mod(current - index.to_i64(), 7),
+        .Last => today - 7 + floor_mod(index.to_i64() - current, 7),
+        _ => week_start(today) + floor_mod(index.to_i64() + 6, 7),
+    })
+}
+
+priv fn month_first(p: Phrase, month: i64, today: i64, pick: Pick) -> Option<i64> {
+    if p.count == 2 {
+        if p.year(1) is .Some(year) { return checked_day(year, month, 1) }
+        return nearest(month, p.day(1) ?? return .None, today, pick)
+    }
+    if p.count != 3 { return .None }
+    checked_day(p.year(2) ?? return .None, month, p.day(1) ?? return .None)
+}
+
+priv fn day_first(p: Phrase, today: i64, pick: Pick) -> Option<i64> {
+    let day = p.day(0) ?? return .None
+    let at: u64 = if p.is(1, "of") { 2 } else { 1 }
+    if at >= p.count { return .None }
+    let .Month { number } = p.word(at) else { return .None }
+    if at + 1 == p.count { return nearest(number.to_i64(), day, today, pick) }
+    if at + 2 != p.count { return .None }
+    checked_day(p.year(at + 1) ?? return .None, number.to_i64(), day)
+}
+
+priv fn push_span(mut out: Line, low: i64, high: i64) {
+    let (months, days) = whole_months(low, high)
+    if months >= 12 { push_count(mut out, months / 12, "year") }
+    if months % 12 > 0 {
+        if months >= 12 { out.push(", ") }
+        push_count(mut out, months % 12, "month")
+    }
+    if days > 0 || months == 0 {
+        if months > 0 { out.push(", ") }
+        push_count(mut out, days, "day")
+    }
+}
+
+priv fn push_with_days(mut out: Line, n: i64, name: str, days: i64) {
+    push_count(mut out, n, name)
+    if days > 0 {
+        out.push(", ")
+        push_count(mut out, days, "day")
+    }
+}
+
+priv fn push_measure(mut out: Line, measure: Option<Span>, low: i64, high: i64) {
+    let days = high - low
+    match measure {
+        .Some(.Day) => push_count(mut out, days, "day"),
+        .Some(.Hour) => push_count(mut out, days * 24, "hour"),
+        .Some(.BusinessDay) => push_count(mut out, business_days(low, high), "business day"),
+        .Some(.Week) => push_with_days(mut out, days / 7, "week", days % 7),
+        .Some(.Month) => {
+            let (months, rest) = whole_months(low, high)
+            push_with_days(mut out, months, "month", rest)
+        },
+        .Some(.Year) => {
+            if whole_months(low, high).0 < 12 {
+                out.push("0 years")
+                if days == 0 { return }
+                out.push(", ")
+            }
+            push_span(mut out, low, high)
+        },
+        .Some(.Minute) | .None => push_span(mut out, low, high),
+    }
+}
+
+priv fn push_range(mut out: Line, from: i64, to: i64) {
+    push_iso(mut out, from)
+    out.push(" → ")
+    push_iso(mut out, to)
+}
+
+priv fn difference(a: i64, b: i64) -> Option<Answer> {
+    if a == b {
+        let detail = Line.of("Same day  ·  ")
+        push_iso(mut detail, a)
+        return date_answer(Line.of("0 days"), Line.of("0 days"), detail)
+    }
+    let days = (a - b).abs()
+    let display = Line.of(if a < b { "-" } else { "" })
+    let detail = Line.of(display.view_of())
+    push_span(mut display, std.num.min(a, b), std.num.max(a, b))
+    push_count(mut detail, days, "day")
+    detail.push(DOT)
+    if days >= 7 {
+        push_with_days(mut detail, days / 7, "week", days % 7)
+        detail.push(DOT)
+    }
+    push_range(mut detail, b, a)
+    date_answer(display, display, detail)
+}
+
+priv fn leap_answer(s: [u8]) -> Option<Answer> {
+    let from = skip_blanks(s, 0)
+    let year = read_whole(s[from..std.num.max(from, blanks_before(s, s.len()))]) ?? return .None
+    if year < 1 || year > 9999 { return .None }
+    let detail = Line.new()
+    push_int(mut detail, year)
+    detail.push(if is_leap(year) { " is a leap year  ·  366 days (Feb 29)" } else { " is not a leap year  ·  365 days" })
+    let word = Line.of(if is_leap(year) { "Yes" } else { "No" })
+    date_answer(word, word, detail)
+}
+
+priv fn week_answer(day: i64, named: bool, w: When) -> Option<Answer> {
+    let (year, week) = iso_week(day)
+    let display = Line.of("Week ")
+    push_int(mut display, week)
+    let detail = Line.new()
+    if named {
+        push_date(mut detail, day, w.style.dates)
+        detail.push(DOT)
+    }
+    detail.push("ISO week ")
+    push_int(mut detail, week)
+    detail.push(" of ")
+    push_int(mut detail, year)
+    if !named {
+        detail.push(DOT)
+        push_range(mut detail, week_start(day), week_start(day) + 6)
+    }
+    date_answer(display, display, detail)
+}
+
+priv fn day_of_year_answer(day: i64, w: When) -> Option<Answer> {
+    let year = day_of(day).year
+    let number = day - days_from(year, 1, 1) + 1
+    let total: i64 = if is_leap(year) { 366 } else { 365 }
+    let display = Line.of("Day ")
+    push_int(mut display, number)
+    display.push(" of ")
+    push_int(mut display, total)
+    let detail = Line.new()
+    push_date(mut detail, day, w.style.dates)
+    detail.push(DOT)
+    push_count(mut detail, total - number, "day")
+    detail.push(" remaining in ")
+    push_int(mut detail, year)
+    date_answer(display, display, detail)
+}
+
+priv fn weekday_answer(day: i64, w: When) -> Option<Answer> {
+    let detail = Line.new()
+    push_full_date(mut detail, day, w.style.dates)
+    detail.push("  ·  Week ")
+    push_int(mut detail, iso_week(day).1)
+    date_answer(Line.of(weekday_text(day)), Line.of(weekday_text(day)), detail)
+}
+
+priv fn after_any(q: [u8], leads: [str]) -> u64 {
+    for lead in leads { if has(q, 0, lead) { return lead.len() } }
+    0
+}
+
+priv fn calendar_fact(q: [u8], w: When) -> Option<Answer> {
+    match q[0] {
+        'i' if has(q, 0, "is ") => {
+            let tail: u64 = if ends(q, " a leap year") { 12 } else if ends(q, " leap year") { 10 } else { return .None }
+            return if q.len() > 3 + tail { leap_answer(q[3..q.len() - tail]) } else { .None }
+        },
+        'l' if has(q, 0, "leap year ") => return leap_answer(q[10..q.len()]),
+        'i' | 'w' | 'c' | 'd' => (),
+        _ => return .None,
+    }
+    if same(q, "week number") || same(q, "current week") || same(q, "iso week") || same(q, "what week is it") { return week_answer(w.today, false, w) }
+    if same(q, "day of year") || same(q, "day of the year") { return day_of_year_answer(w.today, w) }
+    let week = after_any(q, ["week number ", "week of ", "iso week "])
+    if week > 0 { return week_answer((read_day(q[week..q.len()], w.today, .ThisYear) ?? return .None).0, true, w) }
+    let of_year = after_any(q, ["day of year ", "day of the year "])
+    if of_year > 0 { return day_of_year_answer((read_day(q[of_year..q.len()], w.today, .ThisYear) ?? return .None).0, w) }
+    let weekday = after_any(q, [
+        "what day of the week is ", "what day of week is ", "what day is ", "what day was ", "what day will ",
+        "day of the week ", "day of week for ", "day of week ",
+    ])
+    if weekday == 0 { return .None }
+    let end = if q.len() > weekday + 3 && ends(q, " be") { q.len() - 3 } else { q.len() }
+    weekday_answer((read_day(q[weekday..end], w.today, .ThisYear) ?? return .None).0, w)
+}
+
+priv fn moved_answer(day: i64, mut detail: Line, w: When) -> Option<Answer> {
+    let display = Line.new()
+    push_date(mut display, day, w.style.dates)
+    let copy = Line.new()
+    push_iso(mut copy, day)
+    detail.push(DOT)
+    detail.push(copy.view_of())
+    date_answer(display, copy, detail)
+}
+
+priv fn counted_shift(q: [u8], w: When) -> Option<Answer> {
+    if has(q, 0, "in ") {
+        let (n, span) = read_count(q[3..q.len()]) ?? return .None
+        let detail = Line.of("in ")
+        push_count(mut detail, n, span_text(span))
+        return moved_answer(moved_by(w.today, n, span) ?? return .None, mut detail, w)
+    }
+    if !is_digit(q[0]) { return .None }
+    let at = skip_blanks(q, skip_digits(q, 0))
+    let end = skip_letters(q, at)
+    if same(q[at..end], "business") && end < q.len() { end = skip_letters(q, end + 1) }
+    let (n, span) = read_count(q[0..end]) ?? return .None
+    let tail = q[end..q.len()]
+    let detail = Line.new()
+    push_count(mut detail, n, span_text(span))
+    if same(tail, " ago") || same(tail, " from now") {
+        detail.push(tail)
+        return moved_answer(moved_by(w.today, if tail.len() == 4 { -n } else { n }, span) ?? return .None, mut detail, w)
+    }
+    let lead = after_any(tail, [" from ", " after ", " before "])
+    if lead == 0 { return .None }
+    let (base, _) = read_day(tail[lead..tail.len()], w.today, .ThisYear) ?? return .None
+    detail.push(tail)
+    moved_answer(moved_by(base, if lead == 8 { -n } else { n }, span) ?? return .None, mut detail, w)
+}
+
+// None when `s` names no measure; the inner None is the calendar span itself.
+priv fn read_measure(s: [u8]) -> Option<Option<Span>> {
+    if same(s, "difference") || same(s, "time") { return .Some(.None) }
+    if find_word(s).date is .Unit { span, full: true } { .Some(.Some(span)) } else { .None }
+}
+
+priv fn between(measure: Option<Span>, rest: [u8], w: When) -> Option<Answer> {
+    let and = find(rest, 0, " and ") ?? return .None
+    let (a, _) = read_day(rest[0..and], w.today, .ThisYear) ?? return .None
+    let (b, _) = read_day(rest[and + 5..rest.len()], w.today, .ThisYear) ?? return .None
+    let display = Line.new()
+    push_measure(mut display, measure, std.num.min(a, b), std.num.max(a, b))
+    let detail = Line.new()
+    if !(measure is .Some(.Day)) {
+        push_count(mut detail, (a - b).abs(), "day")
+        detail.push(DOT)
+    }
+    push_range(mut detail, a, b)
+    date_answer(display, display, detail)
+}
+
+priv fn push_named_day(mut out: Line, word: str, day: i64, w: When) {
+    out.push(word)
+    push_date(mut out, day, w.style.dates)
+    out.push(DOT)
+    push_iso(mut out, day)
+}
+
+priv fn countdown(measure: Span, rest: [u8], coming: bool, w: When) -> Option<Answer> {
+    let (day, _) = read_day(rest, w.today, if coming { .Coming } else { .Past }) ?? return .None
+    let n = if coming { day - w.today } else { w.today - day }
+    let word = if (n >= 0) == coming { "until " } else { "since " }
+    let display = Line.of(if n < 0 && !coming { "in " } else { "" })
+    let copy = Line.new()
+    let detail = Line.new()
+    if measure is .Day {
+        if n == 0 { display.push("Today") } else { push_count(mut display, n.abs(), "day") }
+        push_int(mut copy, n)
+    } else {
+        if n < 0 { copy.push("-") }
+        let size = Line.new()
+        push_measure(mut size, .Some(measure), std.num.min(w.today, day), std.num.max(w.today, day))
+        display.push(size.view_of())
+        copy.push(size.view_of())
+        push_count(mut detail, n.abs(), "day")
+        detail.push(DOT)
+    }
+    if n < 0 && coming { display.push(" ago") }
+    push_named_day(mut detail, word, day, w)
+    date_answer(display, copy, detail)
+}
+
+priv fn measured(q: [u8], w: When) -> Option<Answer> {
+    let from: u64 = if has(q, 0, "how many ") { 9 } else { 0 }
+    let end = skip_letters(q, from)
+    if same(q[from..end], "business") && end < q.len() { end = skip_letters(q, end + 1) }
+    let tail = q[end..q.len()]
+    if tail.len() < 4 { return .None }
+    let is_between = has(tail, 0, " between ")
+    let coming = after_any(tail, [" until ", " till ", " to "])
+    let past = after_any(tail, [" since ", " from "])
+    if !is_between && coming + past == 0 { return .None }
+    let measure = read_measure(q[from..end]) ?? return .None
+    if is_between { return between(measure, tail[9..tail.len()], w) }
+    let .Some(span) = measure else { return .None }
+    countdown(span, tail[coming + past..tail.len()], coming > 0, w)
+}
+
+priv fn counted_in(q: [u8], w: When) -> Option<Answer> {
+    let last = letters_before(q, q.len())
+    if last < 4 { return .None }
+    if ends(q, " business days") { last = q.len() - 13 }
+    if last < 4 || !has(q, last - 4, " in ") { return .None }
+    let .Unit { span, full: true } = find_word(q[last..q.len()]).date else { return .None }
+    if q[q.len() - 1] != 's' { return .None }
+    let (day, _) = read_day(q[0..last - 4], w.today, .Coming) ?? return .None
+    let display = Line.new()
+    push_measure(mut display, .Some(span), std.num.min(w.today, day), std.num.max(w.today, day))
+    let detail = Line.new()
+    push_named_day(mut detail, if day >= w.today { "until " } else { "since " }, day, w)
+    date_answer(display, display, detail)
+}
+
+priv fn date_sum_at(q: [u8], at: u64, w: When) -> Option<Answer> {
+    let left = q[0..blanks_before(q, at)]
+    let right = q[skip_blanks(q, at + 1)..q.len()]
+    let (base, _) = read_day(left, w.today, .ThisYear) ?? return .None
+    let adds = q[at] == '+'
+    if read_count(right) is .Some((n, span)) {
+        if !(span is .Minute | .Hour) {
+            let detail = Line.new()
+            detail.push(left)
+            detail.push(if adds { " + " } else { " - " })
+            push_count(mut detail, n, span_text(span))
+            return moved_answer(moved_by(base, if adds { n } else { -n }, span) ?? return .None, mut detail, w)
+        }
+    }
+    if adds { return .None }
+    difference(base, (read_day(right, w.today, .ThisYear) ?? return .None).0)
+}
+
+// A spaced minus is tried before a bare one, which may belong to an ISO date.
+priv fn date_sum(q: [u8], w: When) -> Option<Answer> {
+    if q.len() < 3 { return .None }
+    let last = q.len() - 1
+    let dashes = false
+    for i in 1..last {
+        if q[i] == '+' { if date_sum_at(q, i, w) is .Some(a) { return .Some(a) } }
+        if q[i] == '-' { dashes = true }
+    }
+    if !dashes { return .None }
+    for i in 1..last {
+        if q[i] == '-' && q[i - 1] == ' ' && q[i + 1] == ' ' { if date_sum_at(q, i, w) is .Some(a) { return .Some(a) } }
+    }
+    for i in 1..last {
+        if q[i] == '-' && (q[i - 1] != ' ' || q[i + 1] != ' ') { if date_sum_at(q, i, w) is .Some(a) { return .Some(a) } }
+    }
+    .None
+}
+
+priv fn natural(asked: [u8], w: When) -> Option<Answer> {
+    let q = asked[0..if asked[asked.len() - 1] == '?' { blanks_before(asked, asked.len() - 1) } else { asked.len() }]
+    if q.len() == 0 { return .None }
+    if calendar_fact(q, w) is .Some(a) { return .Some(a) }
+    if counted_shift(q, w) is .Some(a) { return .Some(a) }
+    if is_letter(q[0]) { if measured(q, w) is .Some(a) { return .Some(a) } }
+    if counted_in(q, w) is .Some(a) { return .Some(a) }
+    if date_sum(q, w) is .Some(a) { return .Some(a) }
+    let (day, alone) = read_day(q, w.today, .ThisYear) ?? return .None
+    if alone { date_card(day, w) } else { .None }
+}

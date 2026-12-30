@@ -1,0 +1,4 @@
+Package {
+    name: "emoji"
+    entry: "emoji.parity.main"
+}
