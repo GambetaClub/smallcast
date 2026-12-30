@@ -127,36 +127,39 @@ pub fn parse_coins_backup(raw: str) -> Option<Vec<Rate>> {
     if out.is_empty() { .None } else { .Some(move out) }
 }
 
-priv struct Coin { code: str, usd: f64, at: i64 }
+priv struct Coin { code: str, usd: f64, at: i64, gecko: bool }
 
 /// What is known of the rates, and when it was fetched.
 pub struct Rates {
     priv day: str = "",
     priv fiat_at: i64 = 0,
+    priv frankfurter: bool = false,
     priv fiat: Vec<Rate> = [],
     priv coins: Vec<Coin> = [],
 }
 
 pub fn Rates.new() -> Rates { Rates {} }
 
-pub fn Rates.put_fiat(mut r: Rates, move f: FiatRates, at: i64) {
+pub fn Rates.put_fiat(mut r: Rates, move f: FiatRates, at: i64, frankfurter: bool) {
+    r.frankfurter = frankfurter
     r.day = f.day.clone()
     r.fiat = f.rates.clone()
     r.fiat_at = at
 }
 
 /// Coins that the answer lacks keep their price and their age.
-pub fn Rates.put_coins(mut r: Rates, coins: Vec<Rate>, at: i64) {
+pub fn Rates.put_coins(mut r: Rates, coins: Vec<Rate>, at: i64, gecko: bool) {
     for fresh in coins {
         let known = false
         for c in mut r.coins {
             if c.code == fresh.code {
                 c.usd = fresh.usd
                 c.at = at
+                c.gecko = gecko
                 known = true
             }
         }
-        if !known { r.coins.push(Coin { code: fresh.code.clone(), usd: fresh.usd, at }) }
+        if !known { r.coins.push(Coin { code: fresh.code.clone(), usd: fresh.usd, at, gecko }) }
     }
 }
 
@@ -173,7 +176,7 @@ priv fn fiat_usd(r: Rates, code: str) -> Option<f64> {
 }
 
 priv fn coin_of(r: Rates, code: str) -> Option<Coin> {
-    for c in r.coins { if c.code == code { return .Some(Coin { code: c.code.clone(), usd: c.usd, at: c.at }) } }
+    for c in r.coins { if c.code == code { return .Some(Coin { code: c.code.clone(), usd: c.usd, at: c.at, gecko: c.gecko }) } }
     .None
 }
 
@@ -186,9 +189,9 @@ priv fn exact(v: f64) -> str {
 /// The rates as their own file keeps them between starts.
 pub fn Rates.to_text(r: Rates) -> str {
     let out = "rates\t1\n"
-    if r.fiat_at > 0 { out.push("day\t${r.day}\t${r.fiat_at}\n") }
+    if r.fiat_at > 0 { out.push("day\t${r.day}\t${r.fiat_at}\t${if r.frankfurter { "frankfurter" } else { "er" }}\n") }
     for x in r.fiat { out.push("fiat\t${x.code}\t${exact(x.usd)}\n") }
-    for c in r.coins { out.push("coin\t${c.code}\t${exact(c.usd)}\t${c.at}\n") }
+    for c in r.coins { out.push("coin\t${c.code}\t${exact(c.usd)}\t${c.at}\t${if c.gecko { "gecko" } else { "coinbase" }}\n") }
     out
 }
 
@@ -200,12 +203,13 @@ pub fn Rates.from_text(raw: str) -> Rates {
         if c[0] == "day" {
             r.day = clean(c[1], 32)
             r.fiat_at = std.num.parse_i64(c[2]) ?? 0
+            r.frankfurter = c.len() >= 4 && c[3] == "frankfurter"
             continue
         }
         let usd = std.num.parse_f64(c[2]) ?? continue
         if usd <= 0.0 || !usd.is_finite() || !(currency_code(c[1]) || coin_index(c[1]).is_some()) { continue }
         if c[0] == "fiat" { r.fiat.push(Rate { code: c[1].clone(), usd }) }
-        if c[0] == "coin" && c.len() >= 4 && r.coins.len() < COINS.len() { r.coins.push(Coin { code: c[1].clone(), usd, at: std.num.parse_i64(c[3]) ?? 0 }) }
+        if c[0] == "coin" && c.len() >= 4 && r.coins.len() < COINS.len() { r.coins.push(Coin { code: c[1].clone(), usd, at: std.num.parse_i64(c[3]) ?? 0, gecko: c.len() >= 5 && c[4] == "gecko" }) }
     }
     r
 }

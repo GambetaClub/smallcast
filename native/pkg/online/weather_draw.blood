@@ -141,12 +141,16 @@ priv fn hero(w: Weather, f: Forecast, mut v: ui.View<WeatherMsg>, now_s: i64, c:
     }
     let age = if now_s > f.fetched_s { now_s - f.fetched_s } else { 0 }
     let old = age >= Kind.Forecast.rules().fresh_s
-    v.row("age", ui.Box { h: .Fixed(14.0), pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
+    v.row("age", ui.Box { h: .Fixed(14.0), gap: 8.0, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
         if old || !w.failed.is_empty() {
             let warn = ink(mut v, look.TYPE_MICRO, ui.FACE_REGULAR, c.warn)
             let why = if w.failed.is_empty() { "" } else { "${w.failed} · " }
-            v.text_box("text", "${why}Updated ${age_text(age)}", .Fill, .Hug, warn)
+            v.text_box("text", "${why}Updated ${age_text(age)}", .Hug, .Hug, warn)
         }
+        v.spacer("space", .Fill, .Fixed(1.0))
+        let link = v.style(ui.Style { font: ui.Font.sized(10.0, ui.FACE_REGULAR), color: .Some(c.faint), hover_color: .Some(c.accent), bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
+        let words = if f.source == "MET Norway" { "Weather data: MET Norway (CC BY 4.0)" } else { "Weather data by Open-Meteo.com (CC BY 4.0)" }
+        v.button_box("credit", words, .Hug, .Hug, link, .Credit)
     }
 }
 
@@ -294,11 +298,7 @@ priv fn footer(w: Weather, mut v: ui.View<WeatherMsg>, c: look.Colors) {
     } else {
         [look.Hint { keys: "↵", what: "Search City" }]
     }
-    let credit = match w.forecast {
-        .Some(f) => if f.source == "MET Norway" { "Weather data: MET Norway (CC BY 4.0)" } else { "Weather data by Open-Meteo.com (CC BY 4.0)" }
-        .None => "Weather"
-    }
-    look.footer(mut v, c, hints, credit)
+    look.footer(mut v, c, hints, "Weather")
 }
 
 /// The whole view at the panel's size. `now_s` only says how old the numbers are.

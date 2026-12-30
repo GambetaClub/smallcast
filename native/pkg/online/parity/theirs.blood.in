@@ -147,6 +147,38 @@ pub fn parity_run(op: str, a: str, b: str, n: i64, m: i64, k: u64, rates: RatesS
     }
 }
 
+priv fn parity_once(op: str, a: str, rates: RatesState, now_s: i64) {
+    match op {
+        "forecast" => {
+            let w = WeatherState {}
+            if wx_format_openmeteo(a, "Paris", false, now_s) is .Some(tsv) { WeatherState.apply_tsv(mut w, tsv) }
+        }
+        "quote" => {
+            if stock_parse_chart_json(a, "ACME", 0) is .Some(tsv) { let _ = stock_parse_tsv(tsv, now_s) }
+        }
+        "fiat" => {
+            let rs = RatesState {}
+            if rates_parse_erapi_json(a) is .Some(rec) { let _ = rates_apply_wire_record(mut rs, rec, now_s) }
+        }
+        "convert" => { let _ = eval_convert_in(a, rates.table, "USD", LocaleFormat {}) }
+        "google" => { let _ = tr_parse_google(a) }
+        _ => ()
+    }
+}
+
+pub fn parity_time(op: str, a: str, rates: RatesState, now_s: i64) -> str needs { std.sys.Clock } {
+    for _ in 0..5u64 { parity_once(op, a, rates, now_s) }
+    let out: str = ""
+    for _ in 0..30u64 {
+        let before = std.sys.Clock.now()
+        for _ in 0..20u64 { parity_once(op, a, rates, now_s) }
+        out.push("${(std.sys.Clock.now() - before) / 20},")
+    }
+    let count = std.perf.heap_allocs()
+    parity_once(op, a, rates, now_s)
+    "$out ${std.perf.heap_allocs() - count}"
+}
+
 pub fn parity_rates(fiat: str, coins: str, now_s: i64) -> RatesState { parity_table(fiat, coins, now_s) }
 
 namespace switchblade.parity
@@ -156,13 +188,21 @@ priv fn parity_hex(hex: str) -> str {
     std.bytes.to_str(bytes) ?? ""
 }
 
-pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock }
     fails { std.sys.IoError, std.Malformed } {
     let args = std.os.args()
     let lines = std.text.split(std.sys.Fs.read_text(args[0])?, "\n")
     let start = std.num.parse_u64(args[1]) ?? 0
     let now_s: i64 = 1_795_618_800
     let rates = switchblade.parity_rates(std.sys.Fs.read_text(args[2])?, std.sys.Fs.read_text(args[3])?, now_s)
+    if args.len() > 4 {
+        for i: u64 in start..lines.len() {
+            if lines[i].len() == 0 { continue }
+            let f = std.text.split(lines[i], " ")
+            std.sys.Stdio.write_out("$i\t${switchblade.parity_time(f[0], parity_hex(f[1]), rates, now_s)}\n")?
+        }
+        return ()
+    }
     provide { switchblade.ParityClockUtc } {
         for i: u64 in start..lines.len() {
             if lines[i].len() == 0 { continue }

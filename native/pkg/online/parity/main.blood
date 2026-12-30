@@ -100,8 +100,8 @@ priv fn coins_text(found: Option<Vec<online.Rate>>) -> str {
 /// The rates of both programs' conversions: the same made-up answers.
 priv fn table(fiat: str, coins: str, now_s: i64) -> online.Rates {
     let r = online.Rates.new()
-    if online.parse_fiat(fiat) is .Some(f) { r.put_fiat(move f, now_s) }
-    if online.parse_coins(coins) is .Some(c) { r.put_coins(c, now_s) }
+    if online.parse_fiat(fiat) is .Some(f) { r.put_fiat(move f, now_s, false) }
+    if online.parse_coins(coins) is .Some(c) { r.put_coins(c, now_s, false) }
     r
 }
 
@@ -148,7 +148,7 @@ priv fn price_text(v: i64, base: i64, decimals: u64, currency: str) -> str {
 priv fn number(s: str) -> i64 { std.num.parse_i64(s) ?? 0 }
 
 /// One case per line: `op a b n m`, the texts in hex.
-pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock }
     fails { std.sys.IoError, std.Malformed } {
     let args = std.os.args()
     let lines = std.sys.Fs.read_text(args[0])?.split("\n")
@@ -159,6 +159,11 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
     let rates = table(fiat, coins, now_s)
     for i in start..lines.len() {
         if lines[i].is_empty() { continue }
+        if args.len() > 4 {
+            let f = lines[i].split(" ")
+            std.sys.Stdio.write_out("$i\t${time(f[0], hex_text(f[1]), rates, now_s)}\n")?
+            continue
+        }
         let f = lines[i].split(" ")
         let a = hex_text(f[1])
         let b = hex_text(f[2])

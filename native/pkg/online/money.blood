@@ -6,6 +6,8 @@ pub enum MoneyMsg {
     /// The person asked for today's rates for this query.
     Fetch { query: str }
     Copy { query: str }
+    /// Open the page of a service that is credited.
+    Credit { url: str }
     Close
 }
 
@@ -36,11 +38,12 @@ pub fn Money.update(mut m: Money, mut n: Net, move msg: MoneyMsg, now_s: i64) ->
         .Load { text } => m.rates = Rates.from_text(text)
         .Fetch { query } => if understand(query, m.rates, m.standard) is .Some(s) {
             m.failed = false
-            // A code the rates do not know yet can only come from new ones.
-            if !(s.from_coin && s.to_coin) && !(s.from == s.to) { m.ask(mut n, .Fiat, FIAT_URL, now_s, mut out) }
+            // Dollars need no rate, so a coin priced in them asks only the coin service.
+            if s.from != s.to && ((!s.from_coin && s.from != "USD") || (!s.to_coin && s.to != "USD")) { m.ask(mut n, .Fiat, FIAT_URL, now_s, mut out) }
             if s.from_coin || s.to_coin { m.ask(mut n, .Crypto, COIN_URL, now_s, mut out) }
         }
         .Copy { query } => if m.row(query, now_s) is .Some(row) && !row.copy.is_empty() { out.push(.Copy(row.copy.clone())) }
+        .Credit { url } => out.push(.Open(url.clone()))
         .Close => {
             m.waiting = 0
             for id in n.close(.Search) { out.push(.Cancel(id)) }
@@ -71,11 +74,11 @@ priv fn Money.take(mut m: Money, url: str, body: str, at: i64) -> bool {
     if url == FIAT_URL || url == FIAT_BACKUP_URL {
         let parsed = if url == FIAT_URL { parse_fiat(body) } else { parse_fiat_backup(body) }
         let .Some(f) = parsed else { return false }
-        m.rates.put_fiat(move f, at)
+        m.rates.put_fiat(move f, at, url == FIAT_BACKUP_URL)
     } else {
         let parsed = if url == COIN_URL { parse_coins(body) } else { parse_coins_backup(body) }
         let .Some(c) = parsed else { return false }
-        m.rates.put_coins(c, at)
+        m.rates.put_coins(c, at, url == COIN_BACKUP_URL)
     }
     true
 }

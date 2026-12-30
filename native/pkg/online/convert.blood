@@ -163,6 +163,12 @@ priv fn counterpart(from: Unit, standard: str) -> Unit {
 
 /// The money question in `query`, if it is one. `standard` is the currency wanted when none is named.
 pub fn understand(query: str, r: Rates, standard: str) -> Option<Sum> {
+    let at: u64 = 0
+    while at < query.len() && std.text.is_ascii_space(query.byte(at)) { at += 1 }
+    if at >= query.len() { return .None }
+    let lead = query.byte(at)
+    // Every money question starts with a number or a sign; anything else is turned down before any work.
+    if !(std.text.is_ascii_digit(lead) || lead == '-' || lead == '+' || lead == '.' || lead == 'r' || lead == 'R' || lead == '$' || lead >= 0x80) { return .None }
     let text = std.text.trim(query)
     if text.len() > 200 { return .None }
     let lower = std.text.lower(text)
@@ -221,6 +227,29 @@ pub struct MoneyRow {
     pub copy: str,
     pub category: str,
     pub old: bool,
+    /// Who the rates used are from; empty when none were fetched.
+    pub credits: Vec<Credit>,
+}
+
+/// A service's own wording and page, shown with its numbers.
+pub struct Credit { pub words: str, pub url: str }
+
+priv fn credits(s: Sum, r: Rates) -> Vec<Credit> {
+    let out: Vec<Credit> = []
+    if r.fiat_at > 0 && ((!s.from_coin && s.from != "USD") || (!s.to_coin && s.to != "USD")) {
+        out.push(if r.frankfurter { Credit { words: "Rates from Frankfurter", url: "https://frankfurter.app" } }
+            else { Credit { words: "Rates By Exchange Rate API", url: "https://www.exchangerate-api.com" } })
+    }
+    let coinbase = false
+    let gecko = false
+    for (code, coin) in [(s.from.clone(), s.from_coin), (s.to.clone(), s.to_coin)] {
+        if coin && coin_of(r, code) is .Some(c) {
+            if c.gecko { gecko = true } else { coinbase = true }
+        }
+    }
+    if coinbase { out.push(Credit { words: "Prices from Coinbase", url: "https://www.coinbase.com" }) }
+    if gecko { out.push(Credit { words: "Powered by CoinGecko", url: "https://www.coingecko.com" }) }
+    out
 }
 
 priv fn stamp(at: i64) -> str {
@@ -253,7 +282,7 @@ pub fn work_out(s: Sum, r: Rates, now_s: i64) -> Option<MoneyRow> {
         let coin = (from.is_none() && s.from_coin) || (to.is_none() && s.to_coin)
         return .Some(MoneyRow {
             title: if coin { "USD price unavailable" } else { "Rate unavailable" },
-            subtitle, note: if coin { coin_name(missing) } else { missing }, copy: "", category: category.clone(), old: false,
+            subtitle, note: if coin { coin_name(missing) } else { missing }, copy: "", category: category.clone(), old: false, credits: [],
         })
     }
     let result = s.amount * a / b
@@ -275,7 +304,7 @@ pub fn work_out(s: Sum, r: Rates, now_s: i64) -> Option<MoneyRow> {
         let small = money_precise(result)
         (money_text(small, s.to), small.clone())
     }
-    .Some(MoneyRow { title, subtitle, note, copy, category: category.clone(), old: stale })
+    .Some(MoneyRow { title, subtitle, note, copy, category: category.clone(), old: stale, credits: credits(s, r) })
 }
 
 priv fn coin_stamp(s: Sum, r: Rates) -> i64 {

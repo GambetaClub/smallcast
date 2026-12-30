@@ -22,4 +22,8 @@ for lib in wgpu_native harfbuzz wayland-client xkbcommon; do ar rcs "$work/stubs
 
 (cd "$work/ref" && HOME="$work/home" LIBRARY_PATH="$work/stubs" "$BLOOD28" build switchblade.parity.main -o "$work/theirs")
 (cd ../.. && "$BLOOD" build online.parity.main -o "$work/ours")
-python3 -I compare.py "$work/ours" "$work/theirs" "$work" "$work/ref"
+if [[ ${BENCH:-} ]]; then
+  python3 -I bench.py "$work/ours" "$work/theirs" "$work"
+else
+  python3 -I compare.py "$work/ours" "$work/theirs" "$work" "$work/ref"
+fi

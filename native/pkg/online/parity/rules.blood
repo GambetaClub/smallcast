@@ -76,8 +76,8 @@ priv fn privacy(mut log: str) {
         note(mut log, "typing $query", sends(quotes.update(mut n, .Query { text: query.clone() }, 100)))
     }
     note(mut log, "a range before asking", sends(quotes.update(mut n, .Show { span: .Week }, 100)))
-    note(mut log, "money enter", sends(money.update(mut n, .Fetch { query: "10 usd in eur" }, 100)))
     note(mut log, "coin enter", sends(money.update(mut n, .Fetch { query: "1 btc in usd" }, 100)))
+    note(mut log, "money enter", sends(money.update(mut n, .Fetch { query: "10 usd in eur" }, 100)))
     note(mut log, "quote enter", sends(quotes.update(mut n, .Fetch, 100)))
     note(mut log, "quote close", "${quotes.update(mut n, .Close, 100).len()}")
     let weather = online.Weather.new()
@@ -94,7 +94,7 @@ priv fn privacy(mut log: str) {
     note(mut log, "a timer nobody set", sends(translator.update(mut n, .Due { seq: 1 }, 100)))
     note(mut log, "translate enter", sends(translator.update(mut n, .Translate, 100)))
     let after = translator.update(mut n, .Edit { change: typed("!") }, 100)
-    note(mut log, "typing after enter", sends(after.clone()))
+    note(mut log, "typing after enter", sends(after))
     for effect in after {
         if effect is .Wake { seq, .. } { note(mut log, "after the pause", sends(translator.update(mut n, .Due { seq }, 101))) }
     }

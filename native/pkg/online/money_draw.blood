@@ -2,8 +2,8 @@ namespace online
 
 const ANSWER_H: f32 = 108.0
 
-/// The answer under the search field, at the panel's width. `pick` is sent when it is clicked.
-pub fn draw_money<Msg>(row: MoneyRow, hint: str, mut v: ui.View<Msg>, c: look.Colors, move pick: Msg) {
+/// The answer under the search field, at the panel's width. `pick` is sent when it is clicked, `credit` for a service's page.
+pub fn draw_money<Msg>(row: MoneyRow, hint: str, mut v: ui.View<Msg>, c: look.Colors, move pick: Msg, credit: |str| -> Msg from {}) {
     let back = v.style(ui.Style { bg: .Some(c.active), radius: look.CARD_RADIUS, font: ui.Font.sized(0.0, ui.FACE_REGULAR), pad: ui.Insets.zero() })
     v.col("answer", ui.Box { w: .Fixed(look.WIDTH), pad: ui.Insets.xy(look.INSET, 0.0) }) { mut v =>
         v.stack("card", ui.Box { h: .Fixed(ANSWER_H) }) { mut v =>
@@ -22,6 +22,12 @@ pub fn draw_money<Msg>(row: MoneyRow, hint: str, mut v: ui.View<Msg>, c: look.Co
                     let keys = v.style(ui.Style { font: ui.Font { align: .Right, ..ui.Font.sized(look.TYPE_MICRO, ui.FACE_REGULAR) }, color: .Some(c.dim) })
                     v.text_box("note", "${row.category} · ${row.note}", .Fill, .Hug, note)
                     v.text_box("hint", hint, .Fill, .Hug, keys)
+                }
+                v.row("credits", ui.Box { gap: 12.0, pad: ui.Insets.xy(look.INSET, 0.0) }) { mut v =>
+                    for i in 0..row.credits.len() {
+                        let link = v.style(ui.Style { font: ui.Font.sized(look.TYPE_MICRO, ui.FACE_REGULAR), color: .Some(c.faint), hover_color: .Some(c.accent), bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
+                        v.row_ix(i, ui.Box { w: .Hug }) { mut v => v.button_box("credit", row.credits[i].words, .Hug, .Hug, link, credit(row.credits[i].url)) }
+                    }
                 }
             }
         }
