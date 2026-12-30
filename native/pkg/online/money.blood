@@ -27,9 +27,10 @@ pub fn Money.row(m: Money, query: str, now_s: i64) -> Option<MoneyRow> {
     work_out(sum, m.rates, now_s)
 }
 
-/// The words beside the row: what ↵ would do.
-pub fn Money.hint(m: Money) -> str {
-    if m.waiting > 0 { "Fetching rates…" } else if m.failed { "Rates unavailable · ↵ to retry" } else { "↵ to fetch rates" }
+/// The words beside the row: ↵ fetches while `row.old`, and copies otherwise.
+pub fn Money.hint(m: Money, row: MoneyRow) -> str {
+    if m.waiting > 0 { "Fetching rates…" } else if m.failed { "Rates unavailable · ↵ to retry" }
+    else if row.old { "↵ to fetch rates" } else { "↵ to copy" }
 }
 
 pub fn Money.update(mut m: Money, mut n: Net, move msg: MoneyMsg, now_s: i64) -> Vec<Effect> {

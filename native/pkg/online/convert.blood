@@ -252,10 +252,6 @@ priv fn credits(s: Sum, r: Rates) -> Vec<Credit> {
     out
 }
 
-priv fn stamp(at: i64) -> str {
-    "${ymd(at)} ${two((floor_mod(at, 86_400) / 3_600).to_u64())}:${two((floor_mod(at, 3_600) / 60).to_u64())} UTC"
-}
-
 priv fn age_since(at: i64, now_s: i64) -> i64 { if now_s > at { now_s - at } else { 0 } }
 
 priv fn coin_name(code: str) -> str {

@@ -136,10 +136,7 @@ priv fn picker(t: Translator, mut v: ui.View<TranslateMsg>, c: look.Colors) {
         v.col("languages", ui.Box { w: .Fixed(look.POPOVER_W), style: sheet, pad: ui.Insets.all(look.POPOVER_PAD) }) { mut v =>
             for k in first..std.num.min(offered.len(), first + CHOICES_SHOWN) {
                 let i = offered[k]
-                let back = v.style(ui.Style {
-                    bg: .Some(if k == selected { c.fill_3 } else { ui.Color.clear() }), hover_bg: .Some(c.fill_2), radius: look.POPOVER_ROW_RADIUS,
-                    font: ui.Font.sized(0.0, ui.FACE_REGULAR), pad: ui.Insets.zero(),
-                })
+                let back = v.style(ui.Style { font: ui.Font.sized(0.0, ui.FACE_REGULAR), pad: ui.Insets.zero(), ..look.row_style(c, k == selected) })
                 v.stack_ix(k, ui.Box { h: .Fixed(look.POPOVER_ROW_H) }) { mut v =>
                     v.button_box("choose", language_name(i), .Fill, .Fill, back, .Choose { at: k })
                     v.row("words", ui.Box { h: .Fill, gap: 10.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>

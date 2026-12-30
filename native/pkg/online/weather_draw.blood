@@ -155,8 +155,7 @@ priv fn hero(w: Weather, f: Forecast, mut v: ui.View<WeatherMsg>, now_s: i64, c:
 }
 
 priv fn rule_line(mut v: ui.View<WeatherMsg>, key: str, c: look.Colors) {
-    let style = v.style(ui.Style { bg: .Some(c.line) })
-    v.col(key, ui.Box { pad: ui.Insets.xy(SIDE, 0.0) }) { mut v => v.rect("line", ui.Box { h: .Fixed(look.RULE_W), style }) }
+    v.col(key, ui.Box { pad: ui.Insets.xy(SIDE, 0.0) }) { mut v => look.rule(mut v, "line", c) }
 }
 
 priv fn hours(w: Weather, f: Forecast, mut v: ui.View<WeatherMsg>, c: look.Colors) {
@@ -245,21 +244,18 @@ priv fn days(w: Weather, f: Forecast, mut v: ui.View<WeatherMsg>, c: look.Colors
     }
 }
 
-priv fn empty(w: Weather, mut v: ui.View<WeatherMsg>, c: look.Colors) {
-    v.col("empty", ui.Box { h: .Fill, gap: 10.0, align: .Center, justify: .Center, pad: ui.Insets.xy(40.0, 0.0) }) { mut v =>
-        let head = mid_ink(mut v, look.TYPE_HEADLINE, ui.FACE_MEDIUM, if w.failed.is_empty() { c.ink } else { c.danger })
-        let quiet = mid_ink(mut v, look.TYPE_UI, ui.FACE_REGULAR, c.faint)
+priv fn nothing_yet(w: Weather, mut v: ui.View<WeatherMsg>, c: look.Colors) {
+    v.col("empty", ui.Box { h: .Fill, gap: look.EMPTY_GAP, align: .Center, justify: .Center, pad: ui.Insets.xy(40.0, 0.0) }) { mut v =>
         if w.loading {
-            v.text_box("head", "Fetching forecast…", .Fill, .Hug, head)
-            v.text_box("more", "Checking current conditions and hourly outlook", .Fill, .Hug, quiet)
+            look.empty(mut v, "loading", "Fetching forecast…", "Checking current conditions and hourly outlook", c)
         } else if !w.failed.is_empty() {
-            v.text_box("head", w.failed, .Fill, .Hug, head)
-            v.text_box("more", "Type a city and ↵, or ⌘R to retry", .Fill, .Hug, quiet)
+            look.empty(mut v, "failed", w.failed, "Type a city and ↵, or ⌘R to retry", c)
         } else {
-            v.text_box("head", "Which city?", .Fill, .Hug, head)
-            v.text_box("more", "Type it and press ↵. Nothing is asked over the network before that.", .Fill, .Hug, quiet)
+            v.col("ask", ui.Box { h: .Fixed(look.EMPTY_TILE + 2.0 * look.EMPTY_LINE_H) }) { mut v =>
+                look.empty(mut v, "start", "Which city?", "Type it and press ↵. Nothing is asked over the network before that.", c)
+            }
             look.button(mut v, "address", "Use my location", .Normal, true, c, .UseAddress)
-            v.text_box("how", "Sends this Mac's internet address to ipwho.is, now and each time Weather opens.", .Fill, .Hug, quiet)
+            look.note(mut v, "how", "Sends this Mac's internet address to ipwho.is, now and each time Weather opens.", c)
         }
     }
 }
@@ -271,10 +267,7 @@ priv fn suggestions(w: Weather, mut v: ui.View<WeatherMsg>, c: look.Colors) {
         v.col("places", ui.Box { style: sheet, pad: ui.Insets.all(look.POPOVER_PAD) }) { mut v =>
             for i in 0..w.found.len() {
                 let p = w.found[i]
-                let back = v.style(ui.Style {
-                    bg: .Some(if i == w.selected { c.fill_3 } else { ui.Color.clear() }), hover_bg: .Some(c.fill_2), radius: look.POPOVER_ROW_RADIUS,
-                    font: ui.Font.sized(0.0, ui.FACE_REGULAR), pad: ui.Insets.zero(),
-                })
+                let back = v.style(ui.Style { font: ui.Font.sized(0.0, ui.FACE_REGULAR), pad: ui.Insets.zero(), ..look.row_style(c, i == w.selected) })
                 v.stack_ix(i, ui.Box { h: .Fixed(34.0) }) { mut v =>
                     v.button_box("pick", p.label(), .Fill, .Fill, back, .Pick { at: i })
                     v.row("words", ui.Box { h: .Fill, gap: 10.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
@@ -316,7 +309,7 @@ pub fn draw_weather(w: Weather, now_s: i64, mut v: ui.View<WeatherMsg>, c: look.
                     rule_line(mut v, "over days", c)
                     days(w, f, mut v, c)
                 }
-                .None => empty(w, mut v, c)
+                .None => nothing_yet(w, mut v, c)
             }
             footer(w, mut v, c)
         }
