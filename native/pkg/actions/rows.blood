@@ -120,7 +120,7 @@ priv fn app_rows(a: App, running: bool, k: Known) -> Vec<Action> {
     r.organise(k, true, true)
     r.cut()
     r.add(.Exclude, "Hide Application", "eye.slash", "⌃⌫")
-    if !a.protected { r.words(.Uninstall, "Uninstall App", "trash", "", "uninstall delete remove clean trash app data") }
+    if !a.protected && !a.own { r.words(.Uninstall, "Uninstall App", "trash", "", "uninstall delete remove clean trash app data") }
     r.widgets()
     r.list
 }
@@ -301,6 +301,13 @@ priv fn Rows.deck(mut r: Rows, stack: u64) {
     }
 }
 
+/// Offered once two or more clips wait in the stack.
+priv fn Rows.together(mut r: Rows, stack: u64) {
+    if stack < 2 { return }
+    r.words(.PasteTogetherLines, "Paste Together (Newlines)", "text.alignleft", "", "combine join merge all queue stack together lines newline plain")
+    r.words(.PasteTogetherMarkdown, "Paste Together (Markdown List)", "list.bullet.rectangle", "", "combine join merge all queue stack together markdown bullet list plain")
+}
+
 priv fn Rows.undo_import(mut r: Rows, can: bool) {
     if can { r.add(.UndoImport, "Undo Last Import", "arrow.uturn.backward", "") }
 }
@@ -312,7 +319,7 @@ priv fn Rows.import_clips(mut r: Rows, imported: bool) {
 
 /// An entry in the clipboard history list.
 pub fn clip(e: Clip) -> Vec<Action> {
-    let r = rows(26)
+    let r = rows(30)
     r.add(.Paste, "Paste", "doc.on.clipboard", "↵")
     r.add(.CopyResult, "Copy to Clipboard", "doc.on.doc", "⌘C")
     match e.content {
@@ -349,6 +356,7 @@ pub fn clip(e: Clip) -> Vec<Action> {
     r.add(.StackAdd, "Add to Paste Stack", "square.stack.3d.up", "⌥↵")
     r.deck(e.stack)
     if e.stack > 0 { r.add(.StackClear, "Clear Paste Stack", "xmark.square", "") }
+    r.together(e.stack)
     r.cut()
     r.add(.DeleteClip, "Delete Entry", "trash", "⌘⌫")
     r.add(.ClearClips, "Clear Unpinned", "xmark.bin", "")
@@ -358,9 +366,10 @@ pub fn clip(e: Clip) -> Vec<Action> {
 
 /// The clipboard history list with no entry shown.
 pub fn no_clip(stack: u64, imported: bool) -> Vec<Action> {
-    let r = rows(5)
+    let r = rows(7)
     if stack > 0 {
         r.deck(stack)
+        r.together(stack)
         r.cut()
         r.add(.StackClear, "Clear Paste Stack", "xmark.square", "")
         r.import_clips(imported)
@@ -372,6 +381,7 @@ pub fn no_clip(stack: u64, imported: bool) -> Vec<Action> {
 pub struct Selected { pub row: bool = false, pub alias: bool = false, pub hotkey: bool = false, pub imported: bool = false }
 
 priv fn Rows.list_bindings(mut r: Rows, s: Selected, can_add_hotkey: bool) {
+    if !s.alias && !s.hotkey && !can_add_hotkey { return }
     r.cut()
     if s.alias { r.set_alias(true, "") }
     if s.hotkey {

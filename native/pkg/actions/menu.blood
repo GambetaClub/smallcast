@@ -36,6 +36,8 @@ pub enum Step {
     OpenWith { path: str }
 }
 
+pub fn Menu.new() -> Menu { Menu {} }
+
 /// The rows stay after closing, so the closing menu shows what it showed. A row without actions opens nothing.
 pub fn Menu.open_for(mut m: Menu, move actions: Vec<Action>, place: Place) {
     if actions.is_empty() { return }
@@ -101,7 +103,7 @@ priv fn Menu.select(mut m: Menu, at: u64) {
 priv fn Menu.move_by(mut m: Menu, down: bool, by: u64) {
     let n = m.count()
     if n == 0 { return }
-    m.select(if down { std.num.min(m.selected + by, n - 1) } else { m.selected.saturating_sub(by) })
+    m.select(if down { std.num.min(m.selected.saturating_add(by), n - 1) } else { m.selected.saturating_sub(by) })
 }
 
 priv fn Menu.run(mut m: Menu, id: Id) -> Step {
@@ -157,8 +159,7 @@ priv fn row_chord(p: Press, place: Place) -> bool {
     if place == .ClipboardList { return only_cmd(m) && letter(p, 'o') }
     if place != .FirstList { return false }
     (only_cmd(m) && (letter(p, 't') || letter(p, 'o') || letter(p, 'p')))
-        || (m.ctrl && !m.cmd && !m.shift && letter(p, 'x'))
-        || (m.ctrl && !m.cmd && m.opt && letter(p, 'x'))
+        || (m.ctrl && !m.cmd && letter(p, 'x'))
         || (m.cmd && m.shift && !m.opt && !m.ctrl && letter(p, 'h'))
 }
 

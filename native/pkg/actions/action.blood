@@ -8,7 +8,7 @@ pub enum Id {
     OpenQuicklink, FocusSearch, CopyUrl, EditQuicklink, NewQuicklink, SaveTab, EditQuicklinksFile, DeleteQuicklink,
     Paste, CopyResult, CopyImageText, OpenLink, CopyMarkdownLink, CopyLinkBody, PinClip, DeleteClip, ClearClips,
     PastePlain, PasteCleanUrl, PastePrettyJson, PasteSingleLine, PasteTrimmed, PasteTitleCase, PasteUpper, PasteLower,
-    SaveAsSnippet, AskAi, StackAdd, OpenDeck, StackPasteNext, StackClear,
+    SaveAsSnippet, AskAi, StackAdd, OpenDeck, StackPasteNext, StackClear, PasteTogetherLines, PasteTogetherMarkdown,
     Run, SwitchBoth, CopySkill, OpenInEditor,
     RefreshPrice, FollowPrice,
     OpenSetting, RecordShortcut, UseCmdSpace, UseOptSpace, UseCtrlSpace, DoubleCmd, DoubleOpt, DoubleCtrl, DoubleShift, ResetShortcut,
@@ -65,7 +65,8 @@ pub fn matches(shortcut: str, p: Press) -> bool {
         at += 3
     }
     let m = p.mods
-    if m.cmd != mods.cmd || m.shift != mods.shift || m.opt != mods.opt || m.ctrl != mods.ctrl { return false }
+    // Ranking is reset with or without Shift.
+    if m.cmd != mods.cmd || (m.shift != mods.shift && !(mods.ctrl && !mods.cmd && p.key is .Char { .. })) || m.opt != mods.opt || m.ctrl != mods.ctrl { return false }
     let name: view str = shortcut[at..shortcut.len()]
     match p.key {
         .Enter => name == "↵",
@@ -104,8 +105,10 @@ pub fn shortcut(actions: [Action], p: Press, query_empty: bool, root: bool) -> O
     let m = p.mods
     if m.cmd && !m.opt && !m.ctrl && letter(p, 'c') { return copy_action(actions, m.shift) }
     if p.key is .Enter && !m.cmd && !m.shift && !m.opt && !m.ctrl { return .None }
+    // In the lists ⌘⇧⌫ deletes as ⌘⌫ does.
+    let pressed = if !root && m.cmd && p.key is .Backspace { Press { key: p.key, mods: Mods { cmd: true, opt: m.opt, ctrl: m.ctrl }, repeat: p.repeat } } else { p }
     for a in actions {
-        if !matches(a.shortcut, p) { continue }
+        if !matches(a.shortcut, pressed) { continue }
         if p.key is .Backspace {
             if p.repeat { return .None }
             if m.cmd && (!query_empty || (root && a.id != .Quit && a.id != .ForceQuit)) { return .None }

@@ -100,7 +100,8 @@ fn alias_example(title: str) -> str {
         at_start = false
     }
     let best = if initials.len() >= 2 { initials } else { first_two }
-    try { best.to_str()? } catch { std.Malformed { .. } => "" }
+    if best.is_empty() { return "go" }
+    try { best.to_str()? } catch { std.Malformed { .. } => "go" }
 }
 
 pub struct Offered {
