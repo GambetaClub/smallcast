@@ -38,6 +38,7 @@ priv fn sessions(mut out: std.bytes.Bytes, script: str, check_wake: bool) fails 
     let checked: u64 = 0
     let early: u64 = 0
     let idle: u64 = 0
+    let step: u64 = 0
     for line in std.text.split(script, "\n") {
         if line.len() == 0 { continue }
         let parts = std.text.split(line, "\t")
@@ -47,6 +48,11 @@ priv fn sessions(mut out: std.bytes.Bytes, script: str, check_wake: bool) fails 
             continue
         }
         let now = now_of(parts[1])
+        // Theirs counts whole seconds, so only the check of the sleeps gets times in between.
+        if check_wake {
+            step += 1
+            now = later(now, (step * 389 % 1000).to_i64())
+        }
         let zone = zone_of(parts[2])
         emit(mut out, "@ ${parts[0]}")
         run(mut t, mut out, parts, now, zone)?
@@ -103,6 +109,12 @@ priv fn zones(mut out: std.bytes.Bytes, script: str) {
     }
 }
 
+priv fn lengths(t: timers.Timers, now: timers.Now, zone: timers.Zone) -> u64 {
+    let bytes = t.menu_title(now).len()
+    for it in t.items { bytes += it.row_clock(now).len() + it.row_meta(now, zone).len() + it.subtitle(now, zone).len() }
+    bytes
+}
+
 priv fn measure(mut out: std.bytes.Bytes, shown: bool, rounds: u64) needs { std.sys.Clock } {
     let zone = timers.Zone { offset_s: 0 }
     let wakes: u64 = 0
@@ -121,7 +133,7 @@ priv fn measure(mut out: std.bytes.Bytes, shown: bool, rounds: u64) needs { std.
             wakes += 1
             let due = t.advance(now)
             bytes += timers.due_toast(due).len()
-            if shown { bytes += screen(t, now, zone).len() }
+            if shown { bytes += lengths(t, now, zone) }
         }
     }
     let spent = std.sys.Clock.now() - before
