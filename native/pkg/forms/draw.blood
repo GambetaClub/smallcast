@@ -1,7 +1,6 @@
 namespace forms
 
 const BACK_SIZE: f32 = 28.0
-const TITLE_Y: f32 = 17.0
 const TITLE_H: f32 = 22.0
 const LABEL_GAP: f32 = 14.0
 const LABEL_Y: f32 = 5.0
@@ -185,7 +184,7 @@ pub fn draw(f: Form, mut v: ui.View<Msg>) {
             v.col("body", ui.Box { h: .Fill }) { mut v =>
                 if f.kind is .Snippet { snippet_fields(f, mut v, c) } else { quicklink_fields(f, mut v, c) }
             }
-            look.footer(mut v, c, hints(f), if f.saving { "Saving…" } else { "" })
+            look.footer(mut v, c, hints(f), if f.saving { "Saving…" } else if f.kind is .Snippet { "Snippets" } else { "Quicklinks" })
         }
         if !f.error.is_empty() { note(f, mut v, c) }
         if f.confirming && f.editing is .Some(e) { delete_banner(e.name, mut v, c) }
