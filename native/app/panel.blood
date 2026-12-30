@@ -82,8 +82,11 @@ priv fn Panel.follow_look(mut p: Panel, desk: Desk) needs { Front } {
     p.palette.shade = p.theme.shade(NativeSys.is_light() != 0)
     let light = p.palette.shade == .Light
     let _ = p.window.set_theme(if light { .Light } else { .Dark })
+    // Switchblade's everyday glass: how much it frosts, and the grey it lays over the desktop.
     let _ = p.window.set_glass(ui.GlassKnobs {
-        frost_opacity: 1.0
+        frost_opacity: 0.86
+        tint_alpha: if light { 0.40 } else { 0.52 }
+        tint_rgb: if light { 0xeaeaea } else { 0x0e0e0e }
         corner_radius: look.RADIUS
         appearance: if light { .Light } else { .Dark }
         ..ui.GlassKnobs.off()
@@ -130,8 +133,11 @@ priv fn Panel.show(mut p: Panel, desk: Desk, move input: launcher.Input) needs {
     p.send(.Focus)
     if p.shown { return }
     if p.window.display_at_pointer() is .Some(display) {
-        let area = std.simd.f32x4.to_array(display.frame)
-        let _ = p.window.set_panel_origin(area[0] + (area[2] - look.WIDTH) / 2.0, area[1] + (area[3] - look.HEIGHT) / 2.0)
+        let area = std.simd.f32x4.to_array(display.visible)
+        let free = std.num.max(area[3] - look.HEIGHT, 0.0)
+        // Above the middle, as Switchblade stands. The origin is the lower left corner.
+        let under_top = std.num.min(free * 0.40, area[3] * 0.22)
+        let _ = p.window.set_panel_origin(area[0] + std.num.max(area[2] - look.WIDTH, 0.0) / 2.0, area[1] + area[3] - under_top - look.HEIGHT)
     }
     // Drawing for a hidden window waits for the screen. The plain list is there from the last hide, so it shows without.
     if !plain { p.render() }
