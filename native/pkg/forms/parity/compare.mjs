@@ -15,7 +15,7 @@ const saved = (field) => (steps) => steps.at(-1).calls[0][1].input[field];
 const closed = (steps) => steps.at(-1).closed;
 const FIXED = [
   { what: "a cleared keyword is removed", item: snippet, clipboard: "", ops: [{ op: "click", on: "keyword" }, { op: "erase", from: 0, to: 9, key: "Backspace" }, save], read: saved("keyword"), old: null, now: "" },
-  { what: "a copied link loses its line break", create: "quicklink", clipboard: "https://example.com\n", ops: [{ op: "type", from: 0, to: 0, text: "Site" }, save], read: saved("url"), old: "https://example.com\n", now: "https://example.com" },
+  { what: "a copied link loses its line break", create: "quicklink", clipboard: "https://example.com\n", ops: [{ op: "click", on: "name" }, { op: "type", from: 0, to: 0, text: "Site" }, save], read: saved("url"), old: "https://example.com\n", now: "https://example.com" },
   { what: "Escape works after a click beside the fields", create: "snippet", clipboard: "", ops: [{ op: "click", on: "title" }, { op: "escape" }], read: closed, old: "", now: "cancel" },
   { what: "Command+Return works after a click beside the fields", item: snippet, clipboard: "", ops: [{ op: "click", on: "title" }, save], read: (steps) => steps.at(-1).calls.length, old: 0, now: 1 },
 ];

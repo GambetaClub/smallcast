@@ -14,6 +14,18 @@ pub enum Input {
     Backup(BackupAction),
     ChooseFiles,
     OpenRaycast,
+    /// The rest moves about the screen.
+    Filter(ui.FieldChange),
+    Section { forward: bool },
+    ShowSection(u64),
+    Step { by: i64 },
+    Cycle { forward: bool },
+    Activate,
+    Press { row: u64, pill: u64 },
+    Wheel { dy: f32 },
+    Commit,
+    Cancel,
+    Escape,
 
     Saved { id: u64, change: Change },
     LoginRead { id: u64, on: bool },
@@ -72,6 +84,8 @@ pub struct Preferences {
     pub shade: look.Shade = look.Shade.Dark,
     /// Set before drawing.
     pub now_ms: u64 = 0,
+    /// The height of the window.
+    pub height: f32 = look.HEIGHT,
     /// The app takes these after every update.
     pub requests: Vec<Request> = [],
     /// Where the app keeps its data, as the user reads it.
@@ -83,6 +97,7 @@ pub struct Preferences {
     priv remote_text: ui.TextField = ui.TextField {},
     priv branch_text: ui.TextField = ui.TextField {},
     priv editing: Option<Field> = Option.None,
+    priv at: Cursor = Cursor {},
     priv model: Option<ModelStatus> = Option.None,
     priv model_id: u64 = 0,
     priv model_work: ModelWork = ModelWork.Idle,
@@ -98,7 +113,8 @@ pub fn Preferences.new(config: store.Config, folder: str) -> Preferences {
     Preferences { folder: folder.clone(), saved: Settings { config: config.clone(), login: false } }
 }
 
-pub fn Preferences.update(mut p: Preferences, move input: Input) {
+pub fn Preferences.update(mut p: Preferences, move moved: Input) {
+    let .Some(input) = p.navigate(move moved) else { return }
     let had_model = !(input is .Open(_)) && shown(p).config.enable_recommendations
     // Escape closes the screen without leaving the field first, and what was typed must not be lost.
     if p.editing is .Some(field) && input.leaves(field) { p.save_text(field) }
@@ -167,6 +183,7 @@ pub fn Preferences.update(mut p: Preferences, move input: Input) {
         },
         .RaycastFound(path) => p.raycast = if path is .Some(at) { .Found(at.clone()) } else { .Missing },
         .Failed { request, why } => p.fail_request(request, why),
+        .Filter(_) | .Section { .. } | .ShowSection(_) | .Step { .. } | .Cycle { .. } | .Activate | .Press { .. } | .Wheel { .. } | .Commit | .Cancel | .Escape => {},
     }
     if !had_model && shown(p).config.enable_recommendations {
         p.model = .None
@@ -197,6 +214,7 @@ priv fn Preferences.next_id(mut p: Preferences) -> u64 {
 
 priv fn Preferences.open(mut p: Preferences, move config: store.Config) {
     p.editing = .None
+    p.at = Cursor {}
     p.reread(move config)
     p.raycast = .Looking
     p.imported = ""
@@ -209,7 +227,7 @@ priv fn Preferences.open(mut p: Preferences, move config: store.Config) {
     p.requests.push(.ReadLogin { id })
 }
 
-priv fn Preferences.reread(mut p: Preferences, move config: store.Config) {
+fn Preferences.reread(mut p: Preferences, move config: store.Config) {
     p.saved.config = config
     let now = shown(p).config
     if p.editing != .Some(.ScreenshotDirs) { tidy(mut p.dirs_text, std.text.join(now.screenshot_dirs, ", ")) }
@@ -228,7 +246,7 @@ priv fn Preferences.type_in(mut p: Preferences, field: Field, change: ui.FieldCh
     if action is .Changed { p.editing = .Some(field) }
 }
 
-priv fn Preferences.save_text(mut p: Preferences, field: Field) {
+fn Preferences.save_text(mut p: Preferences, field: Field) {
     p.editing = .None
     let now = shown(p).config
     match field {
