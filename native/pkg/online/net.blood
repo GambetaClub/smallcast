@@ -242,4 +242,10 @@ pub enum Effect {
     Open { url: str }
     /// Write this text to the feature's own settings file, through the keeper.
     Save { text: str }
+    /// Put the text into the app in front.
+    Paste { text: str }
+    /// Send the clipboard's text back as `TranslateMsg.Pasted`.
+    ReadClipboard
+    /// Send `TranslateMsg.Due { seq }` after this long.
+    Wake { after_ms: u64, seq: u64 }
 }
