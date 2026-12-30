@@ -1,0 +1,37 @@
+switchblade: control socket = /tmp/switchblade-headless-1235.sock
+switchblade: catalog 13 apps, indexed 6 files in 0ms (apps 0ms, files 0ms)
+switchblade: hotkey = Headless (none)
+switchblade --bench-screens (31 ViewModes, synthetic fixtures, offscreen headless panel)
+  boot_demo=2185us  root_40k_4q=532us  clip_500_filter=8us  wx_cold_mesh=3us  wx_warm_sync=2us
+  mode            enter_us  cold_us  warm_ns  filter_us  arrow_us  scroll_us  actions_us  act_nav_us  present_us
+  root            7         1010     1813     240        1         1          3           2           1594
+  clipboard       13        191      1940     4          2         1          3           2           698
+  emoji           22        136      2098     5          2         2          2           2           977
+  gif             23        46       1488     0          1         1          2           2           1572
+  camera          5         16       780      0          0         0          1           1           631
+  processes       16        183      1878     0          1         1          2           2           445
+  weather         10        1651     2832     0          3         3          3           3           627
+  schedule        20        217      1847     0          2         2          2           2           925
+  chat            5         479      2548     0          2         2          3           3           598
+  widgets         10        79       2059     0          2         2          1           0           443
+  audio           22        185      1728     0          1         1          2           2           428
+  bluetooth       23        89       1478     0          1         1          1           1           405
+  snippets        15        73       1872     0          3         2          3           3           439
+  quicklinks      5         119      4013     0          4         4          5           4           746
+  dictionary      51        3824     2518     0          0         0          0           0           369
+  timers          9         790      17370    0          15        17         17          18          414
+  tabs            15        53       1823     0          1         1          2           2           449
+  windows         11        28       1329     0          1         1          2           1           416
+  menu_items      25        26       2479     0          2         2          2           0           427
+  calc_history    3         125      2103     0          2         2          2           2           414
+  storage         21        806      7490     0          10        10         10          10          1179
+  settings        20        104      6453     4          7         6          0           0           708
+  app_icon        3         32       1156     0          1         1          1           0           397
+  contacts        23        56       1957     0          2         1          2           1           499
+  system_monitor  11        312      8604     0          7         7          8           8           577
+  translate       262       38       1566     0          0         0          1           1           382
+  scratchpad      59        18       881      0          0         0          0           0           366
+  onboarding      4         75       1098     0          1         1          0           0           406
+  speedtest       3         39       1138     0          1         1          1           1           390
+  uninstall       3         151      2201     0          2         2          2           2           445
+  plugin          28        623      3408     0          9         3          3           3           412
