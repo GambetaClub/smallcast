@@ -1,6 +1,6 @@
 namespace live
 
-pub bundle Programs = { std.sys.SystemProcess, std.sys.Clock.Live, std.tasks.PoolTasks, std.sys.ProcSys }
+pub bundle Programs = { std.sys.SystemProcess, std.sys.Clock.Live, std.tasks.PoolTasks, std.sys.ProcSys, std.sys.Net }
 
 /// A program that changes something. Nothing runs until it is passed to `perform`.
 pub struct Action { pub program: str, pub args: Vec<str>, pub seconds: u64 }
@@ -78,7 +78,7 @@ priv fn search_path(inherited: str, home: str) -> str {
 }
 
 priv fn run(cmd: std.sys.Command, limit: Limit) -> Ran needs { Programs } fails { Failed } {
-    if left(limit) == 0 { fail limit.passed(cmd) }
+    if left(limit) == 0 || std.tasks.scope_cancelled() { fail limit.passed(cmd) }
     let child = start(cmd) catch { e => fail Failed { why: "$e" } }
     let pid = child.pid()
     let got = Output { out: std.bytes.Bytes.new(), err: std.bytes.Bytes.new() }

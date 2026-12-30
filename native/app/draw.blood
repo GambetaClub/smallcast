@@ -343,7 +343,7 @@ priv fn draw_icon(p: Palette, mut v: ui.View<Msg>, c: look.Colors, s: Shown, spl
             v.row("pad", ui.Box { w: .Fixed(full), h: .Fixed(full), align: .Center, justify: .Center }) { mut v =>
                 v.row("tile", ui.Box { w: .Fixed(tile), h: .Fixed(tile), align: .Center, justify: .Center, style }) { mut v =>
                     match s.row.icon {
-                        .Picture { path } => {
+                        .Picture { path, .. } => {
                             if p.pictures.get_view(path) is .Some(seen) && seen.image is .Some(image) {
                                 let scale = tile / std.num.max(seen.w, seen.h)
                                 v.image("picture", ui.Size { w: seen.w * scale, h: seen.h * scale }, image)

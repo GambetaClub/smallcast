@@ -44,7 +44,7 @@ pub struct Shown { pub item: launcher.Item, pub row: launcher.Row, pub icon: ui.
 
 /// `image` is `.None` for a picture that cannot be read.
 @derive(Copy)
-pub struct Picture { pub image: Option<ui.ImageId>, pub w: f32 = 0.0, pub h: f32 = 0.0 }
+pub struct Picture { pub image: Option<ui.ImageId>, pub w: f32 = 0.0, pub h: f32 = 0.0, side: u32 = 0, modified_at: u64 = 0 }
 
 priv struct Press { on: Option<str>, x: f32, y: f32 }
 
@@ -277,12 +277,21 @@ pub fn Palette.next_look(mut p: Palette) -> Option<Look> {
         _ => ()
     }
     for s in p.shown {
-        if s.row.icon is .Picture(path) && !p.pictures.contains(path) { look.pictures.push(Want { path: path.clone(), side: p.pixels(ICON), large: false }) }
+        if s.row.icon is .Picture { path, modified_at } {
+            let side = p.pixels(ICON)
+            let kept = p.pictures.get_view(path) is .Some(seen) && seen.side == side && seen.modified_at == modified_at
+            if !kept { look.pictures.push(Want { path: path.clone(), side, large: false, modified_at }) }
+        }
     }
-    if look == p.looked { return .None }
+    if look == p.looked || !look.is_empty() && look.is_within(p.looked) { return .None }
     p.looked = look.clone()
     .Some(look)
 }
+
+priv fn Look.is_empty(l: Look) -> bool { l.body.is_none() && l.pictures.is_empty() }
+
+/// All of it is on its way already. Asking again would load it twice.
+priv fn Look.is_within(l: Look, asked: Look) -> bool { (l.body.is_none() || l.body == asked.body) && l.pictures.all { w => asked.pictures.contains(w) } }
 
 priv fn Palette.pixels(p: Palette, side: f32) -> u32 { (side.to_f64() * PIXELS.to_f64() * p.zoom).ceil().to_u32() }
 
@@ -306,25 +315,22 @@ pub fn Palette.keep_icons(mut p: Palette, mut window: ui.Window, icons: Vec<Draw
     }
 }
 
-pub fn Palette.keep_picture(mut p: Palette, mut window: ui.Window, path: str, large: bool, picture: Option<Thumbnail>) needs { ui.WindowHost } {
+pub fn Palette.keep_picture(mut p: Palette, mut window: ui.Window, want: Want, picture: Option<Thumbnail>) needs { ui.WindowHost } {
     let kept = upload(mut window, picture)
-    if large {
-        if std.mem.replace(mut p.large, .Some((path.clone(), move kept))) is .Some(old) { drop(mut window, old.1) }
+    if want.large {
+        if std.mem.replace(mut p.large, .Some((want.path.clone(), move kept))) is .Some(old) { drop(mut window, old.1) }
         return
     }
-    if p.pictures.len() >= MOST_PICTURES { p.drop_rows(mut window) }
-    if p.pictures.remove(path) is .Some(old) { drop(mut window, old) }
-    p.pictures.insert(path.clone(), move kept)
+    kept.side = want.side
+    kept.modified_at = want.modified_at
+    let oldest = if p.pictures.contains(want.path) || p.pictures.len() < MOST_PICTURES { want.path.clone() } else { p.pictures.keys_view()[0].clone() }
+    if p.pictures.shift_remove(oldest) is .Some(old) { drop(mut window, old) }
+    p.pictures.insert(want.path.clone(), move kept)
 }
 
-priv fn Palette.drop_rows(mut p: Palette, mut window: ui.Window) needs { ui.WindowHost } {
-    p.pictures.for_each { _, picture => drop(mut window, picture) }
-    p.pictures.clear()
-    p.looked = Look {}
-}
-
-pub fn Palette.drop_pictures(mut p: Palette, mut window: ui.Window) needs { ui.WindowHost } {
-    if p.pictures.len() > 0 { p.drop_rows(mut window) }
+/// What a hidden panel does not keep: the large picture, and that a file could not be read, which may change.
+pub fn Palette.rest(mut p: Palette, mut window: ui.Window) needs { ui.WindowHost } {
+    p.pictures.retain { _, picture => picture.image.is_some() }
     if std.mem.take(mut p.large) is .Some(old) { drop(mut window, old.1) }
     p.body = .None
 }

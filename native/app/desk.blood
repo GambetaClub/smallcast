@@ -6,7 +6,7 @@ pub bundle Work = { live.Programs, NativeSys, std.sys.Fs }
 
 pub enum Answer {
     Step { input: launcher.Input }
-    Picture { path: str, large: bool, picture: Option<Thumbnail> }
+    Picture { want: Want, picture: Option<Thumbnail> }
     Body { path: str, text: str }
     Icons { icons: Vec<Drawn> }
     /// `form` is the number the form had when it asked; `failed` is what to tell it, if anything.
@@ -23,7 +23,7 @@ pub enum Answer {
 pub struct Look { pub body: Option<str> = .None, pub pictures: Vec<Want> = [] }
 
 @derive(Eq)
-pub struct Want { pub path: str, pub side: u32, pub large: bool }
+pub struct Want { pub path: str, pub side: u32, pub large: bool, pub modified_at: u64 = 0 }
 
 pub enum Errand {
     Ask { request: launcher.Request }

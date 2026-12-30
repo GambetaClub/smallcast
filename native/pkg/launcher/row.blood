@@ -4,7 +4,8 @@ namespace launcher
 @derive(Eq)
 pub enum Icon {
     App { path: str }
-    Picture { path: str }
+    /// `modified_at` tells a picture that changed from the one drawn before.
+    Picture { path: str, modified_at: u64 }
     File { path: str }
     Folder
     Command { id: str }
@@ -80,7 +81,7 @@ priv fn file_row(f: live.FileEntry, now_ms: u64) -> Row {
     let mark: Mark = if f.is_dir { .Folder } else if f.is_image { .Image } else if std.text.lower(f.ext) == "pdf" { .Pdf } else { .File }
     let icon: Icon = match mark {
         .Folder => .Folder,
-        .Image => .Picture(f.path.clone()),
+        .Image => .Picture { path: f.path.clone(), modified_at: f.modified_at },
         _ => .File(f.path.clone()),
     }
     Row { icon, ..kind_row(f.name, "${f.parent} · ${file_facts(f, now_ms)}", badge, mark) }

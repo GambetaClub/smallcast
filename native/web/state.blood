@@ -30,7 +30,7 @@ priv fn row(r: launcher.Row) -> std.json.Value {
     let (kind, of) = match r.icon {
         .App { path } => ("app", path.clone())
         .File { path } => ("file", std.path.extension(path) ?? "")
-        .Picture { path } => ("picture", path.clone())
+        .Picture { path, .. } => ("picture", path.clone())
         .Folder => ("shape", "folder")
         .Command { id } => ("shape", smallcast.command_shape(id))
         .Kind { mark } => ("tile", name_of(mark))

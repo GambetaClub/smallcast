@@ -38,9 +38,13 @@ priv const NOISE_DIRS: [str; 13] = [
 priv const NOISE_BUNDLES: [str; 6] = [".app", ".bundle", ".framework", ".photoslibrary", ".noindex", ".xcassets"]
 priv const WINDOWS: [str; 6] = ["1h", "6h", "1d", "7d", "30d", "365d"]
 priv const MAX_HITS: u64 = 5000
+priv const FIRST_HITS: u64 = 1000
 
 /// A file that fsearch found. `mtime` is in Unix seconds.
 pub struct Hit { pub path: str, pub score: f64, pub mtime: u64 }
+
+/// What fsearch found, without the noise. `floor` is the lowest score it gave, if it had more to give.
+priv struct Found { hits: Vec<Hit>, floor: Option<f64> }
 
 /// What to ask of fsearch for a search, once in each of the `roots`.
 pub struct Asked {
@@ -84,16 +88,37 @@ pub fn search_files(home: str, search: FileSearch) -> Vec<FileEntry> needs { Pro
     let asked = search.ask(home)
     asked.roots.retain { root => exists(root) }
     let request = within(6)
+    if asked.roots.len() == 1 && !search.newest_first && best(asked, asked.roots[0], search.limit, request) is .Some(few) { return few }
     let found = std.tasks.for_n_bounded(asked.roots.len(), AT_ONCE) { i =>
         let root = asked.roots[i]
-        if search.newest_first { newest(asked, root, search.limit, request) ?? [] } else { fsearch(asked, root, "", request) ?? [] }
+        if search.newest_first { newest(asked, root, search.limit, request) ?? [] } else { every(asked, root, "", request) ?? [] }
     }
     let hits: Vec<Hit> = []
     for some in move found { hits.append_move(some) }
+    describe_all(asked, asked.order(move hits), search.limit)
+}
+
+/// The same files as from a full search, when the few best hits are enough to be sure of that.
+priv fn best(asked: Asked, root: str, limit: u64, request: Limit) -> Option<Vec<FileEntry>> needs { Programs, std.sys.Fs } {
+    let bytes = ask_daemon(asked.home, question(asked, root, "", FIRST_HITS)?, request)?
+    let found = read_hits(bytes, asked.home, FIRST_HITS)?
+    let floor = found.floor
+    let hits = asked.order(move found.hits)
+    if floor is .Some(lowest) {
+        // The order holds only named hits or none at all, so the first one tells which.
+        if hits.is_empty() || !names_all(hits[0].path, wanted_words(asked.query)) { return .None }
+        // More hits with this score may follow, and a later file goes before an earlier one.
+        hits.retain { h => h.score > lowest }
+    }
+    let out = describe_all(asked, hits, limit)
+    if floor.is_some() && out.len() < limit { .None } else { .Some(out) }
+}
+
+priv fn describe_all(asked: Asked, hits: Vec<Hit>, limit: u64) -> Vec<FileEntry> needs { std.sys.Fs } {
     let out: Vec<FileEntry> = []
-    for hit in asked.order(move hits) {
-        if out.len() == search.limit { break }
-        if describe(home, hit.path, search.folders) is .Some(entry) { out.push(entry) }
+    for hit in hits {
+        if out.len() == limit { break }
+        if describe(asked.home, hit.path, asked.folders) is .Some(entry) { out.push(entry) }
     }
     out
 }
@@ -136,43 +161,54 @@ priv fn wanted_extensions(search: FileSearch) -> Vec<str> {
 // fsearch cannot sort by time, so the window grows until it holds `limit` files.
 priv fn newest(asked: Asked, root: str, limit: u64, request: Limit) -> Option<Vec<Hit>> needs { Programs } {
     for window in WINDOWS {
-        let hits = fsearch(asked, root, window, request)?
+        let hits = every(asked, root, window, request)?
         if hits.len() >= limit { return .Some(hits) }
     }
-    fsearch(asked, root, "", request)
+    every(asked, root, "", request)
 }
 
-priv fn fsearch(asked: Asked, root: str, window: str, request: Limit) -> Option<Vec<Hit>> needs { Programs } {
+priv fn every(asked: Asked, root: str, window: str, request: Limit) -> Option<Vec<Hit>> needs { Programs } {
+    let query = question(asked, root, window, MAX_HITS)?
+    // The program also starts the daemon when it does not run.
+    let bytes = ask_daemon(asked.home, query, request) ?? output_of(std.path.join(asked.home, ".local/bin/fsearch"), [query, "--json"], request)?
+    .Some(read_hits(bytes, asked.home, MAX_HITS)?.hits)
+}
+
+priv fn question(asked: Asked, root: str, window: str, most: u64) -> Option<str> {
     if root.contains("\"") { return .None }
-    let query = "kind:${if asked.folders { "dir" } else { "file" }} in:\"$root\" limit:$MAX_HITS"
+    let query = "kind:${if asked.folders { "dir" } else { "file" }} in:\"$root\" limit:$most"
     if !asked.extensions.is_empty() { query.push(" ext:${std.text.join(asked.extensions, ",")}") }
     if !window.is_empty() { query.push(" mtime:<$window") }
     if !asked.query.is_empty() { query.push(" ${asked.query}") }
-    let bytes = output_of(std.path.join(asked.home, ".local/bin/fsearch"), [query, "--json"], request)?
-    let .Ok(answer) = try parse(bytes) else { return .None }
-    let hits = each_hit(answer)?
-    let out: Vec<Hit> = []
-    for h in hits {
-        let .Some(p) = h.get_view("path") else { continue }
+    .Some(query)
+}
+
+priv fn read_hits(bytes: [u8], home: str, most: u64) -> Option<Found> {
+    let .Ok(answer) = try std.json.Doc.parse_bytes_with(bytes, std.json.ParseOptions { surrogates: .Reject }) else { return .None }
+    let all = answer.root().get("hits")?
+    if !all.is_array() { return .None }
+    let found = Found { hits: [], floor: .None }
+    let lowest = std.f64.INFINITY
+    let each = all.elems()
+    while each.next(all) is .Some(h) {
+        let score = number_at(h, "score")
+        lowest = std.num.min(lowest, score)
+        let .Some(p) = h.get("path") else { continue }
         let .Some(path) = p.as_str() else { continue }
-        if is_noise(path, asked.home) { continue }
-        out.push(Hit { path, score: number_at(h, "score"), mtime: whole_at(h, "mtime") })
+        if is_noise(path, home) { continue }
+        found.hits.push(Hit { path, score, mtime: whole_at(h, "mtime") })
     }
-    .Some(out)
+    if all.len() >= most { found.floor = .Some(lowest) }
+    .Some(found)
 }
 
-priv fn each_hit(answer: std.json.Value) -> Option<Vec<std.json.Value>> {
-    let hits = answer.get_view("hits")?
-    elements(hits)
-}
-
-priv fn number_at(v: std.json.Value, key: str) -> f64 {
-    let .Some(n) = v.get_view(key) else { return 0.0 }
+priv fn number_at(v: std.json.DocNode, key: str) -> f64 {
+    let .Some(n) = v.get(key) else { return 0.0 }
     n.as_f64() ?? 0.0
 }
 
-priv fn whole_at(v: std.json.Value, key: str) -> u64 {
-    let .Some(n) = v.get_view(key) else { return 0 }
+priv fn whole_at(v: std.json.DocNode, key: str) -> u64 {
+    let .Some(n) = v.get(key) else { return 0 }
     n.as_u64() ?? 0
 }
 
@@ -182,30 +218,35 @@ priv fn under(path: str, dir: str) -> Option<view str> {
 }
 
 priv fn is_noise(path: str, home: str) -> bool {
-    let rel = path.clone()
-    if under(path, home) is .Some(rest) { rel = rest.to_owned() }
-    while rel.starts_with("/") { rel = rel[1..rel.len()].clone() }
+    let at = if under(path, home).is_some() { home.len() } else { 0 }
+    while at < path.len() && path.byte(at) == '/' { at += 1 }
+    let rel: view str = path[at..path.len()]
     if rel.starts_with("Library/") && under(rel, ICLOUD).is_none() && under(rel, "Library/CloudStorage").is_none() { return true }
-    let parts = rel.split("/")
-    for i in 0..parts.len() {
-        if parts[i].starts_with(".") { return true }
-        if i + 1 == parts.len() { break }
-        if one_of(NOISE_DIRS, parts[i]) { return true }
-        for suffix in NOISE_BUNDLES { if parts[i].ends_with(suffix) { return true } }
+    let start: u64 = 0
+    while (try rel.find_from("/", start)) is .Ok(end) {
+        let folder: view str = rel[start..end]
+        if folder.starts_with(".") || one_of(NOISE_DIRS, folder) { return true }
+        for suffix in NOISE_BUNDLES { if folder.ends_with(suffix) { return true } }
+        start = end + 1
     }
-    false
+    rel[start..rel.len()].starts_with(".")
 }
 
 // fsearch forgives typos, so "falko" also finds "Fallback"; when no name holds every word, the typo was the user's.
 priv fn drop_lookalikes(mut hits: Vec<Hit>, query: str) {
+    let wanted = wanted_words(query)
+    if wanted.is_empty() || !(hits.any { h => names_all(h.path, wanted) }) { return }
+    hits.retain { h => names_all(h.path, wanted) }
+}
+
+priv fn wanted_words(query: str) -> Vec<str> {
     let wanted: Vec<str> = []
     for word in words(query) {
         if word.contains(":") || word.starts_with("!") { continue }
         let bare = std.text.lower(std.text.trim_matches(word, "^$'"))
         if !bare.is_empty() { wanted.push(bare) }
     }
-    if wanted.is_empty() || !(hits.any { h => names_all(h.path, wanted) }) { return }
-    hits.retain { h => names_all(h.path, wanted) }
+    wanted
 }
 
 priv fn names_all(path: str, wanted: Vec<str>) -> bool {

@@ -198,7 +198,7 @@ priv fn Panel.settle(mut p: Panel, desk: Desk) needs { Front } {
     }
     p.save_log(desk)
     if p.palette.next_look() is .Some(look) { let _ = desk.looks.try_send(look) }
-    if !p.shown { p.palette.drop_pictures(mut p.window) }
+    if !p.shown { p.palette.rest(mut p.window) }
 }
 
 priv fn Panel.scroll(mut p: Panel, dy: f32) {
@@ -341,7 +341,7 @@ priv fn Panel.take_answers(mut p: Panel, desk: Desk) needs { Front } {
                 p.palette.prefer(move input)
                 p.step(desk, .Tick)
             }
-            .Picture { path, large, picture } => p.palette.keep_picture(mut p.window, path, large, picture)
+            .Picture { want, picture } => p.palette.keep_picture(mut p.window, want, picture)
             .Body { path, text } => p.palette.body = .Some((path, text))
             .Icons { icons } => {
                 p.palette.keep_icons(mut p.window, icons)
