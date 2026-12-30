@@ -1,0 +1,307 @@
+namespace monitor
+
+const COLUMNS_GAP: f32 = 28.0
+const COLUMN_W: f32 = (look.WIDTH - look.SPINE_X * 2.0 - COLUMNS_GAP * 2.0) / 3.0
+const HALF_W: f32 = (look.WIDTH - look.SPINE_X * 2.0 - COLUMNS_GAP) * 0.5
+const FULL_W: f32 = look.WIDTH - look.SPINE_X * 2.0
+const TITLE_H: f32 = 20.0
+const TITLE_GAP: f32 = 4.0
+const VALUE_H: f32 = 36.0
+const VALUE_GAP: f32 = 12.0
+const PLOT_H: f32 = 136.0
+const CHARTS_H: f32 = TITLE_H + TITLE_GAP + VALUE_H + VALUE_GAP + PLOT_H + look.RULE_W
+const STATS_H: f32 = 76.0
+const LEVEL_H: f32 = 4.0
+const VALUE_SIZE: f32 = 28.0
+const LIST_VIEW_H: f32 = 368.0
+const META_W: f32 = 198.0
+const TITLE_MOST_W: f32 = 220.0
+const STROKES_PER_CANVAS: u64 = 256
+
+pub fn draw(m: Monitor, mut v: ui.View<Msg>, c: look.Colors) {
+    if m.screen == .None { return }
+    bind_keys(m.screen, mut v)
+    let on_list = m.screen == .Processes
+    v.stack("monitor", ui.Box { h: .Fill }) { mut v =>
+        look.screen(mut v, "frame", if on_list { "" } else { "System Monitor" }, c, Msg.Escape) { mut _v => }
+        v.col("over", ui.Box { h: .Fill }) { mut v =>
+            if on_list {
+                draw_search(m, mut v, c)
+                v.col("list", ui.Box { h: .Fill }) { mut v => draw_list(m, mut v, c) }
+            } else {
+                v.spacer("header", .Fill, .Fixed(look.SEARCH_H))
+                v.col("readings", ui.Box { h: .Fill, pad: ui.Insets { left: look.SPINE_X, top: look.INSET, right: look.SPINE_X, bottom: 0.0 } }) { mut v =>
+                    draw_readings(m.system, mut v, c)
+                }
+            }
+            draw_footer(m, mut v, c)
+        }
+    }
+}
+
+fn bind_keys(screen: Screen, mut v: ui.View<Msg>) {
+    let cmd = ui.Mods { cmd: true }
+    v.key(.Char('r'), cmd, Msg.Refresh)
+    if screen == .Monitor {
+        v.key(.Char('o'), cmd, Msg.OpenProcesses)
+        v.key(.Char('c'), cmd, Msg.CopySummary)
+        return
+    }
+    let none = ui.Mods {}
+    let opt = ui.Mods { opt: true }
+    let ctrl = ui.Mods { ctrl: true }
+    v.key(.Up, none, Msg.Step(.Up))
+    v.key(.Down, none, Msg.Step(.Down))
+    v.key(.Char('p'), ctrl, Msg.Step(.Up))
+    v.key(.Char('k'), ctrl, Msg.Step(.Up))
+    v.key(.Char('n'), ctrl, Msg.Step(.Down))
+    v.key(.Char('j'), ctrl, Msg.Step(.Down))
+    v.key(.PageUp, none, Msg.Step(.PageUp))
+    v.key(.PageDown, none, Msg.Step(.PageDown))
+    v.key(.Up, opt, Msg.Step(.PageUp))
+    v.key(.Down, opt, Msg.Step(.PageDown))
+    v.key(.Home, none, Msg.Step(.Top))
+    v.key(.End, none, Msg.Step(.Bottom))
+    v.key(.Up, cmd, Msg.Step(.Top))
+    v.key(.Down, cmd, Msg.Step(.Bottom))
+    v.key(.Enter, none, Msg.Quit(false))
+    v.key(.Enter, cmd, Msg.Quit(true))
+    v.key(.Backspace, cmd, Msg.Erase)
+    v.key(.Tab, none, Msg.ToggleSort)
+    v.key(.Char('c'), ui.Mods { cmd: true, shift: true }, Msg.CopyPid)
+}
+
+fn draw_readings(s: System, mut v: ui.View<Msg>, c: look.Colors) {
+    if !s.ready {
+        look.empty(mut v, "empty", "Reading system activity…", "CPU, memory, disk, battery and network", c)
+        return
+    }
+    v.row("charts", ui.Box { h: .Fixed(CHARTS_H), gap: COLUMNS_GAP }) { mut v =>
+        let accent = ui.Color { a: 0.95, ..c.accent }
+        let quiet = ui.Color { a: 0.85, ..c.dim }
+        let memory = match s.pressure { .Normal => c.accent, .Warn => c.warn, .Critical => c.danger }
+        chart_column(mut v, "cpu", c) { mut v =>
+            reading(mut v, "CPU", if s.cpu.len() > 0 { percent(s.cpu_x10) } else { "—" }, "", c.dim, COLUMN_W, c)
+            v.stack("plot", ui.Box { w: .Fixed(COLUMN_W), h: .Fixed(PLOT_H) }) { mut v =>
+                plot(mut v, "line", s.cpu, cpu_scale(s.cpu.peak()), accent, true, 2.2, c)
+            }
+        }
+        chart_column(mut v, "memory", c) { mut v =>
+            let value = if s.mem_total == 0 { "—" } else { memory_size(s.mem_used) }
+            let warning = if s.mem_total == 0 || s.pressure == .Normal { "" } else { "${pressure_name(s.pressure)} pressure" }
+            reading(mut v, "Memory", value, warning, memory, COLUMN_W, c)
+            if s.mem_total > 0 { v.describe(0, "of ${memory_size(s.mem_total)} · ${pressure_name(s.pressure)} pressure") }
+            v.stack("plot", ui.Box { w: .Fixed(COLUMN_W), h: .Fixed(PLOT_H) }) { mut v =>
+                plot(mut v, "line", s.memory, 1000, ui.Color { a: 0.95, ..memory }, true, 2.2, c)
+            }
+        }
+        chart_column(mut v, "network", c) { mut v =>
+            let down = if s.received.len() > 0 { "↓ ${link_rate(s.rx_rate)}" } else { "—" }
+            let up = if s.sent.len() > 0 { "↑ ${link_rate(s.tx_rate)}" } else { "" }
+            reading(mut v, "Network", down, up, c.dim, COLUMN_W, c)
+            let scale = network_scale(s.received, s.sent)
+            v.stack("plot", ui.Box { w: .Fixed(COLUMN_W), h: .Fixed(PLOT_H) }) { mut v =>
+                plot(mut v, "received", s.received, scale, accent, true, 2.2, c)
+                plot(mut v, "sent", s.sent, scale, quiet, false, 1.8, c)
+            }
+        }
+    }
+    v.spacer("between", .Fill, .Fixed(look.HEIGHT - look.FOOTER_H - COLUMNS_GAP - STATS_H - look.SEARCH_H - look.INSET - CHARTS_H))
+    let absent = s.battery.state == .Absent
+    v.row("levels", ui.Box { h: .Fixed(STATS_H), gap: COLUMNS_GAP }) { mut v =>
+        let w = if absent { FULL_W } else { HALF_W }
+        v.col("disk", ui.Box { w: .Fixed(w), h: .Fixed(STATS_H) }) { mut v =>
+            let known = s.disk_total > 0
+            reading(mut v, "Disk Available", if known { disk_size(s.disk_free) } else { "—" }, "", c.dim, w, c)
+            if known {
+                v.describe(0, "${disk_size(s.disk_total)} total")
+                level_bar(mut v, share_x10(s.disk_free, s.disk_total), c.accent, w, c)
+            }
+        }
+        if !absent {
+            v.col("battery", ui.Box { w: .Fixed(w), h: .Fixed(STATS_H) }) { mut v => draw_battery(s.battery, mut v, c) }
+        }
+    }
+}
+
+@inline
+fn chart_column(mut v: ui.View<Msg>, key: str, c: look.Colors, body: |mut ui.View<Msg>| -> ()) {
+    let track = v.style(ui.Style { bg: .Some(c.fill_2) })
+    v.col(key, ui.Box { w: .Fixed(COLUMN_W), h: .Fixed(CHARTS_H) }) { mut v =>
+        body(mut v)
+        v.rect("baseline", ui.Box { w: .Fixed(COLUMN_W), h: .Fixed(look.RULE_W), style: track })
+    }
+}
+
+// The title and, under it, the figure, as large as it fits.
+fn reading(mut v: ui.View<Msg>, title: str, value: str, beside: str, beside_ink: ui.Color, w: f32, c: look.Colors) {
+    let name = look.text_style(mut v, look.TYPE_ROW, look.WEIGHT_HEADLINE, c.dim)
+    v.row("title", ui.Box { h: .Fixed(TITLE_H), gap: 6.0 }) { mut v =>
+        v.text_box("name", title, .Fill, .Hug, name)
+        if !beside.is_empty() {
+            let side = look.text_style(mut v, look.TYPE_ROW, ui.FACE_REGULAR, beside_ink)
+            v.text_box("beside", beside, .Hug, .Hug, side)
+        }
+    }
+    v.spacer("under title", .Fill, .Fixed(TITLE_GAP))
+    let size = VALUE_SIZE
+    while size > look.TYPE_HERO && v.measure_text(value, ui.Font.sized(size, ui.FACE_LIGHT)) > w - 2.0 { size -= 1.0 }
+    let figure = look.text_style(mut v, size, ui.FACE_LIGHT, c.title)
+    v.col("value", ui.Box { h: .Fixed(VALUE_H), justify: .Center }) { mut v => v.text_box("figure", value, .Fill, .Hug, figure) }
+    v.spacer("under value", .Fill, .Fixed(VALUE_GAP))
+}
+
+// The fill under the line fades with the height above the baseline, so both its triangles share one gradient.
+fn plot(mut v: ui.View<Msg>, key: str, h: History, scale: u64, ink: ui.Color, filled: bool, width: f32, c: look.Colors) {
+    let curve = Curve.new()
+    curve.trace(h, scale, COLUMN_W, PLOT_H)
+    if filled {
+        let strength: f32 = if c.back.r > 0.5 { 0.18 } else { 0.24 }
+        curve.fill(PLOT_H, strength, ink) { t => v.tri(t) }
+    }
+    let style = ui.canvas.StrokeStyle { width, ink, caps: ui.CAP_ROUND }
+    let size = ui.Size { w: COLUMN_W, h: PLOT_H }
+    v.col(key, ui.Box { w: .Fixed(COLUMN_W), h: .Fixed(PLOT_H) }) { mut v =>
+        // One canvas holds 256 strokes; the others lie over it.
+        v.stack("strokes", ui.Box { w: .Fixed(COLUMN_W), h: .Fixed(PLOT_H) }) { mut v =>
+            let from: u64 = 0
+            let n: u64 = 0
+            while from < curve.count {
+                let to = std.num.min(from + STROKES_PER_CANVAS, curve.count)
+                v.col_ix(n, ui.Box { w: .Fixed(COLUMN_W), h: .Fixed(PLOT_H) }) { mut v =>
+                    v.canvas("curve", size) { mut box, _ =>
+                        for i in from..to {
+                            let p = curve.pieces[i]
+                            box.quad_bezier(ui.canvas.Pt { x: p.x0, y: p.y0 }, ui.canvas.Pt { x: p.cx, y: p.cy }, ui.canvas.Pt { x: p.x1, y: p.y1 }, style)
+                        }
+                    }
+                }
+                from = to
+                n += 1
+            }
+        }
+    }
+}
+
+fn level_bar(mut v: ui.View<Msg>, x10: u64, ink: ui.Color, w: f32, c: look.Colors) {
+    let track = v.style(ui.Style { bg: .Some(c.fill_2), corners: .Capsule })
+    let fill = v.style(ui.Style { bg: .Some(ui.Color { a: 0.92, ..ink }), corners: .Capsule })
+    let done = (w * std.num.min(x10, 1000).to_f32() / 1000.0).round()
+    v.spacer("above level", .Fill, .Fill)
+    v.row("level", ui.Box { w: .Fixed(w), h: .Fixed(LEVEL_H), style: track }) { mut v =>
+        if done > 0.0 { v.rect("done", ui.Box { w: .Fixed(done), h: .Fixed(LEVEL_H), style: fill }) }
+    }
+}
+
+fn draw_battery(b: Battery, mut v: ui.View<Msg>, c: look.Colors) {
+    let known = b.percent >= 0
+    let value = if known { "${b.percent}%" } else { "—" }
+    let note = if b.minutes >= 0 && b.state == .Charging { "Charging · ${duration(b.minutes)} to full" }
+        else if b.minutes >= 0 && b.state == .Discharging { "${duration(b.minutes)} left" }
+        else { power_name(b.state) }
+    v.stack("top", ui.Box { w: .Fixed(HALF_W) }) { mut v =>
+        v.col("words", ui.Box { w: .Fixed(HALF_W) }) { mut v =>
+            reading(mut v, "Battery", value, "", c.dim, HALF_W, c)
+            v.describe(0, note)
+        }
+        if b.state == .Charging {
+            let after = v.measure_text("Battery", ui.Font.sized(look.TYPE_ROW, look.WEIGHT_HEADLINE)) + 4.0
+            v.col("mark", ui.Box { pad: ui.Insets { left: after, top: 3.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                v.system_symbol("charging", "bolt.fill", 14.0, 12.0, 1, ui.IconTint.Color(c.good))
+            }
+        }
+    }
+    if known {
+        let low = b.state == .Discharging && b.percent < 20
+        level_bar(mut v, b.percent.to_u64() * 10, if low { c.danger } else { c.good }, HALF_W, c)
+    }
+}
+
+fn draw_search(m: Monitor, mut v: ui.View<Msg>, c: look.Colors) {
+    let right = look.SPINE_X + 90.0
+    v.row("search", ui.Box { h: .Fixed(look.SEARCH_H), align: .Center, pad: ui.Insets { left: look.SEARCH_X_INSIDE, top: 0.0, right, bottom: 0.0 } }) { mut v =>
+        let field = v.style(ui.Style {
+            bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()),
+            color: .Some(if m.query.value.is_empty() { c.faint } else { c.title }), caret_ink: .Some(c.caret),
+            font: ui.Font.sized(look.TYPE_SEARCH, look.WEIGHT_SEARCH), pad: ui.Insets.zero(),
+        })
+        // The ring of keyboard focus goes to a text, which draws none: the caret shows enough here.
+        let no_ring = v.style(ui.Style { focus_for: v.scope_id().child("query") })
+        v.text_field("query", "Filter processes or :port…", m.query, ui.FieldSpec { h: .Fixed(30.0), style: field }) { move change => Msg.Edit(move change) }
+        v.text_box("no ring", "", .Fixed(1.0), .Fixed(1.0), no_ring)
+    }
+}
+
+fn draw_list(m: Monitor, mut v: ui.View<Msg>, c: look.Colors) {
+    let n = m.rows.len()
+    if n == 0 {
+        look.empty(mut v, "empty", "No matching processes", "Try a different app name or PID", c)
+        return
+    }
+    let first = (m.scroll / look.ROW_H).to_u64()
+    let end = std.num.min(((m.scroll + LIST_VIEW_H) / look.ROW_H).to_u64() + 1, n)
+    let at = ui.ListAt { first, end, anchor: first, top: first.to_f32() * look.ROW_H - m.scroll, sticky: .None, count: n }
+    v.stack("rows box", ui.Box { h: .Fixed(LIST_VIEW_H) }) { mut v =>
+        v.col("rows", ui.Box { h: .Fixed(LIST_VIEW_H), pad: ui.Insets.xy(look.INSET, 0.0) }) { mut v =>
+            v.list("list", ui.Box { h: .Fixed(LIST_VIEW_H), style: v.style(ui.Style { clip_children: true }) }, at) { mut v =>
+                for i in first..end { draw_row(m, i, mut v, c) }
+            }
+            v.on_input { move e => if e.kind is .Wheel { dy, .. } { .Send(Msg.Wheel(dy)) } else { .Pass } }
+        }
+        if m.scrolling {
+            v.col("bar", ui.Box { pad: ui.Insets { left: look.WIDTH - look.SCROLLBAR_INSET - look.SCROLLBAR_W, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                look.scrollbar(mut v, "thumb", LIST_VIEW_H, n.to_f32() * look.ROW_H, m.scroll, 1.0, c)
+            }
+        }
+    }
+}
+
+fn draw_row(m: Monitor, i: u64, mut v: ui.View<Msg>, c: look.Colors) {
+    let p = m.processes[m.rows[i]]
+    let chosen = i == m.selected
+    let back = v.style(look.row_style(c, chosen))
+    let name = look.text_style(mut v, look.TYPE_LABEL, ui.FACE_MEDIUM, if chosen { c.title } else { c.ink })
+    let command = look.text_style(mut v, look.TYPE_UI, ui.FACE_REGULAR, if chosen { c.dim } else { c.faint })
+    let figures = v.style(ui.Style { font: ui.Font.aligned(look.TYPE_CHIP, ui.FACE_REGULAR, .Right), color: .Some(if chosen { c.dim } else { c.faint }) })
+    let row_w = look.WIDTH - look.INSET * 2.0
+    v.row_ix(i, ui.Box { w: .Fixed(row_w), h: .Fixed(look.ROW_H), align: .Center, style: back, pad: ui.Insets.xy(look.ROW_PAD, 0.0) }) { mut v =>
+        let bundle = bundle_of(p.command)
+        if bundle.is_empty() {
+            let listening = p.port > 0
+            let tile = v.style(ui.Style { bg: .Some(if listening { c.tint } else { c.fill_2 }), border_w: look.RULE_W, border: .Some(if listening { c.tint_rim } else { c.chip_rim }), corners: .Circle })
+            v.col("tile", ui.Box { w: .Fixed(look.ROW_ICON), h: .Fixed(look.ROW_ICON), align: .Center, justify: .Center, style: tile }) { mut v =>
+                v.system_symbol("symbol", if listening { "network" } else { "cpu" }, 14.0, 12.0, 2, ui.IconTint.Color(if listening { c.accent_soft } else { c.ink }))
+            }
+        } else {
+            v.icon("app", bundle, ui.Size { w: look.ROW_ICON, h: look.ROW_ICON }, ui.IconSpec { kind: .File, tint: .Native {} })
+        }
+        v.spacer("after icon", .Fixed(look.ROW_TEXT_X - look.SPINE_X - look.ROW_ICON), .Fixed(1.0))
+        let heading = title(p)
+        let wide = v.measure_text(heading, ui.Font.sized(look.TYPE_LABEL, ui.FACE_MEDIUM))
+        let heading_w = if wide > TITLE_MOST_W { TITLE_MOST_W } else { wide.ceil() + 6.0 }
+        let clipped = v.style(ui.Style { clip_children: true })
+        v.col("title", ui.Box { w: .Fixed(heading_w), h: .Fixed(TITLE_H), justify: .Center, style: clipped }) { mut v => v.text("text", heading, name) }
+        let left = look.WIDTH - 228.0 - (look.ROW_TEXT_X + heading_w + 8.0)
+        v.spacer("after title", .Fixed(8.0), .Fixed(1.0))
+        v.col("command", ui.Box { w: .Fixed(std.num.max(left, 0.0)), h: .Fixed(TITLE_H), justify: .Center, style: clipped }) { mut v =>
+            if left > 40.0 { v.text("text", p.command, command) }
+        }
+        v.spacer("before figures", .Fill, .Fixed(1.0))
+        v.col("figures", ui.Box { w: .Fixed(META_W), h: .Fixed(TITLE_H), justify: .Center }) { mut v => v.text_box("text", meta(p), .Fill, .Hug, figures) }
+    }
+    v.describe(if chosen { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+    v.on_click(Msg.Select(i))
+}
+
+fn draw_footer(m: Monitor, mut v: ui.View<Msg>, c: look.Colors) {
+    let hints: Vec<look.Hint> = []
+    let status = if !m.toast.is_empty() { m.toast.clone() } else if m.screen == .Monitor { "System Monitor" } else { "Processes" }
+    if m.screen == .Monitor {
+        hints.push(look.Hint { keys: "⌘O", what: "Processes" })
+    } else {
+        if m.query.value.is_empty() && m.rows.len() > 1 { hints.push(look.Hint { keys: "⇥", what: m.sort_title() }) }
+        if !m.rows.is_empty() { hints.push(look.Hint { keys: "↵", what: "Quit" }) }
+    }
+    hints.push(look.Hint { keys: "⌘K", what: "Actions" })
+    look.footer(mut v, c, hints.view_of(), status)
+}

@@ -1,0 +1,105 @@
+namespace monitor
+
+pub const CORES_MAX: u64 = 128
+pub const IFACES_MAX: u64 = 64
+pub const SYSTEM_BYTES: u64 = HEAD_BYTES + CORES_MAX * CORE_BYTES + IFACES_MAX * IFACE_BYTES
+
+const HEAD_WORDS: u64 = 18
+const HEAD_BYTES: u64 = HEAD_WORDS * 8
+const CORE_BYTES: u64 = 16
+const IFACE_BYTES: u64 = 32
+const NAME_BYTES: u64 = 16
+const LAYOUT: u64 = 1
+
+/// Cumulative ticks as Mach counts them, in 32 bits, so they wrap.
+@derive(Copy)
+pub struct Core { pub user: u32 = 0, pub system: u32 = 0, pub idle: u32 = 0, pub nice: u32 = 0 }
+
+@derive(Copy)
+pub struct Iface { pub name: [u8; 16], pub rx: u64 = 0, pub tx: u64 = 0 }
+
+/// One snapshot of the raw counters, as `sc_monitor_system` lays it out.
+pub struct Reading {
+    /// Of a clock that keeps running during sleep.
+    pub mono_ns: u64 = 0
+    pub page_size: u64 = 0
+    pub internal_pages: u64 = 0
+    pub purgeable_pages: u64 = 0
+    pub wired_pages: u64 = 0
+    pub compressed_pages: u64 = 0
+    pub mem_total: u64 = 0
+    pub pressure_level: u64 = 0
+    pub disk_free: u64 = 0
+    pub disk_total: u64 = 0
+    pub battery: bool = false
+    pub charging: bool = false
+    pub charged: bool = false
+    pub on_ac: bool = false
+    pub capacity: u64 = 0
+    pub capacity_max: u64 = 0
+    /// Minutes, or -1 when macOS does not know.
+    pub to_full: i64 = -1
+    pub to_empty: i64 = -1
+    pub core_count: u64 = 0
+    pub cores: [Core; 128]
+    pub iface_count: u64 = 0
+    pub ifaces: [Iface; 64]
+}
+
+pub fn Reading.empty() -> Reading {
+    Reading { cores: [Core {}; 128], ifaces: [Iface { name: [0; 16] }; 64] }
+}
+
+fn word(b: [u8], at: u64) -> u64 {
+    let out: u64 = 0
+    for i in 0..8u64 { out |= b[at + i].to_u64() << (i * 8) }
+    out
+}
+
+fn half(b: [u8], at: u64) -> u32 {
+    let out: u32 = 0
+    for i in 0..4u32 { out |= b[at + i.to_u64()].to_u32() << (i * 8) }
+    out
+}
+
+fn signed(v: u64) -> i64 { if v > 1_000_000 { -1 } else { v.to_i64() } }
+
+pub fn Reading.parse(b: [u8]) -> Option<Reading> {
+    if b.len() < HEAD_BYTES || word(b, 0) != LAYOUT { return .None }
+    let r = Reading.empty()
+    r.mono_ns = word(b, 8)
+    r.page_size = word(b, 16)
+    r.internal_pages = word(b, 24)
+    r.purgeable_pages = word(b, 32)
+    r.wired_pages = word(b, 40)
+    r.compressed_pages = word(b, 48)
+    r.mem_total = word(b, 56)
+    r.pressure_level = word(b, 64)
+    r.disk_free = word(b, 72)
+    r.disk_total = word(b, 80)
+    let flags = word(b, 88)
+    r.battery = (flags & 1) != 0
+    r.charging = (flags & 2) != 0
+    r.charged = (flags & 4) != 0
+    r.on_ac = (flags & 8) != 0
+    r.capacity = word(b, 96)
+    r.capacity_max = word(b, 104)
+    r.to_full = signed(word(b, 112))
+    r.to_empty = signed(word(b, 120))
+    r.core_count = word(b, 128)
+    r.iface_count = word(b, 136)
+    if r.core_count > CORES_MAX || r.iface_count > IFACES_MAX { return .None }
+    let ifaces_at = HEAD_BYTES + r.core_count * CORE_BYTES
+    if b.len() < ifaces_at + r.iface_count * IFACE_BYTES { return .None }
+    for i in 0..r.core_count {
+        let at = HEAD_BYTES + i * CORE_BYTES
+        r.cores[i] = Core { user: half(b, at), system: half(b, at + 4), idle: half(b, at + 8), nice: half(b, at + 12) }
+    }
+    for i in 0..r.iface_count {
+        let at = ifaces_at + i * IFACE_BYTES
+        let face = Iface { name: [0; 16], rx: word(b, at + 16), tx: word(b, at + 24) }
+        for j in 0..NAME_BYTES { face.name[j] = b[at + j] }
+        r.ifaces[i] = face
+    }
+    .Some(r)
+}

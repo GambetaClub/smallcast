@@ -1,0 +1,231 @@
+namespace monitor
+
+pub const PROCESS_BYTES: u64 = 1_048_576
+const LIST_MAX: u64 = 2048
+pub const VIEW_MAX: u64 = 256
+const RECORD_BYTES: u64 = 40
+const HEAD: u64 = 32
+
+pub struct Process {
+    pub pid: u64
+    pub name: str
+    pub command: str
+    pub port: u64 = 0
+    pub cpu_x10: u64 = 0
+    pub mem_mb: u64 = 0
+    /// Cumulative processor time and the moment the process began, which tells a reused PID apart.
+    pub cpu_ns: u64 = 0
+    pub started: u64 = 0
+    priv name_lower: str = ""
+    priv command_lower: str = ""
+}
+
+pub fn Process.new(pid: u64, move name: str, move command: str) -> Process {
+    let name_lower = std.text.lower(name)
+    let command_lower = std.text.lower(command)
+    Process { pid, name: move name, command: move command, name_lower: move name_lower, command_lower: move command_lower }
+}
+
+/// Every process of this user, as `sc_monitor_processes` lays them out.
+pub struct Listing { pub mono_ns: u64, pub processes: Vec<Process> }
+
+// The reader cuts long names at a byte, which can fall inside a letter.
+fn lossy(b: [u8]) -> str {
+    for cut in 0..4u64 {
+        if cut > b.len() { break }
+        if (try std.text.from_utf8_slice(b[0..b.len() - cut])) is .Ok(s) { return s }
+    }
+    ""
+}
+
+pub fn Listing.parse(b: [u8]) -> Option<Listing> {
+    if b.len() < HEAD || word(b, 0) != LAYOUT { return .None }
+    let mono_ns = word(b, 8)
+    let own = word(b, 16)
+    let count = word(b, 24)
+    let out: Vec<Process> = []
+    let at = HEAD
+    for _ in 0..count {
+        if at + RECORD_BYTES > b.len() { break }
+        let pid = half(b, at).to_u64()
+        let port = half(b, at + 4).to_u64()
+        let cpu_ns = word(b, at + 8)
+        let resident = word(b, at + 16)
+        let started = word(b, at + 24)
+        let name_len = half(b, at + 32).to_u64()
+        let command_len = half(b, at + 36).to_u64()
+        let name_at = at + RECORD_BYTES
+        let command_at = name_at + name_len
+        at = command_at + command_len
+        if at > b.len() { break }
+        if pid <= 1 || pid == own || port > 65535 || name_len == 0 { continue }
+        let p = Process.new(pid, lossy(b[name_at..command_at]), lossy(b[command_at..at]))
+        p.port = port
+        p.cpu_ns = cpu_ns
+        p.mem_mb = resident / 1_048_576
+        p.started = started
+        out.push(move p)
+    }
+    .Some(Listing { mono_ns, processes: out })
+}
+
+fn busiest_first(a: Process, b: Process) -> std.Ordering {
+    if a.cpu_x10 != b.cpu_x10 { return std.Ord.cmp(b.cpu_x10, a.cpu_x10) }
+    if a.mem_mb != b.mem_mb { return std.Ord.cmp(b.mem_mb, a.mem_mb) }
+    std.Ord.cmp(a.pid, b.pid)
+}
+
+/// CPU is the time used since the listing before, over the real time between them.
+pub fn measure(mut now: Listing, before: Listing) {
+    if now.mono_ns < before.mono_ns || now.mono_ns - before.mono_ns < MIN_DT_NS { return }
+    let dt = now.mono_ns - before.mono_ns
+    let seen: Map<u64, u64> = Map.new()
+    for i in 0..before.processes.len() { seen.insert(before.processes[i].pid, i) }
+    for i in 0..now.processes.len() {
+        let .Some(j) = seen.lookup(now.processes[i].pid) else { continue }
+        let used = now.processes[i].cpu_ns
+        let was = before.processes[j].cpu_ns
+        if before.processes[j].started != now.processes[i].started || used < was { continue }
+        let spent = used - was
+        now.processes[i].cpu_x10 = if spent / 10 > dt { 9999 } else { std.num.min(spent * 1000 / dt, 9999) }
+    }
+}
+
+/// The busiest first. Past the cap, those that listen on a port stay.
+pub fn rank(mut all: Vec<Process>) {
+    all.sort_by(|a: Process, b: Process| -> std.Ordering { busiest_first(a, b) })
+    if all.len() <= LIST_MAX { return }
+    let listeners: u64 = 0
+    for p in all { if p.port > 0 { listeners += 1 } }
+    let quiet = if listeners >= LIST_MAX { 0 } else { LIST_MAX - listeners }
+    let kept: u64 = 0
+    all.retain(|p: Process| -> bool {
+        if p.port > 0 { return true }
+        kept += 1
+        kept <= quiet
+    })
+    if all.len() > LIST_MAX { all.truncate(LIST_MAX) }
+}
+
+fn number(s: str) -> Option<u64> {
+    if s.is_empty() || !std.text.is_ascii_digit(s.byte(0)) { return .None }
+    (try std.num.parse_u64(s)).ok()
+}
+
+/// `:3000` or `port 80`.
+pub fn port_query(query: str) -> Option<u64> {
+    let q = std.text.lower(std.text.trim(query))
+    let digits: view str = if q.len() >= 2 && q.len() <= 6 && q.byte(0) == ':' {
+        q[1..q.len()]
+    } else if q.starts_with("port") {
+        let at: u64 = 4
+        while at < q.len() && (q.byte(at) == ' ' || q.byte(at) == '\t') { at += 1 }
+        if at == 4 { return .None }
+        q[at..q.len()]
+    } else {
+        return .None
+    }
+    let n = number(digits.clone()) ?? return .None
+    if n < 1 || n > 65535 { .None } else { .Some(n) }
+}
+
+fn port_hit(p: Process, term: str) -> bool { p.port > 0 && term.len() > 1 && term.byte(0) == ':' && term == ":${p.port}" }
+
+fn matches(p: Process, term: str) -> bool {
+    p.name_lower.contains(term) || p.command_lower.contains(term) || "${p.pid}".starts_with(term) || port_hit(p, term)
+}
+
+// Exact name, then every term at its start, then one of them, then its port, then anything else.
+fn tier(p: Process, terms: Vec<str>, query: str) -> Option<u64> {
+    let all = true
+    let any = false
+    let port = false
+    for term in terms {
+        if !matches(p, term) { return .None }
+        if p.name_lower.starts_with(term) { any = true } else { all = false }
+        if port_hit(p, term) { port = true }
+    }
+    .Some(if p.name_lower == query { 0 } else if all { 1 } else if any { 2 } else if port { 3 } else { 4 })
+}
+
+/// The `.app` that holds the executable of `command`, or "".
+pub fn bundle_of(command: str) -> str {
+    let at = bundle_end(command) ?? return ""
+    command[0..at].clone()
+}
+
+fn bundle_end(command: str) -> Option<u64> {
+    if command.len() < 15 || command.byte(0) != '/' { return .None }
+    let at = (try command.find(".app/Contents/")).ok() ?? return .None
+    // An argument that names a bundle is not the process's own.
+    if (try command.find(" /")).ok() is .Some(argument) && argument < at { return .None }
+    if at == 0 { .None } else { .Some(at + 4) }
+}
+
+fn main_of_app(command: str) -> bool {
+    let at = bundle_end(command) ?? return false
+    command[at..command.len()].starts_with("/Contents/MacOS/")
+}
+
+@derive(Copy)
+struct Hit { at: u64, tier: u64, helper: bool }
+
+fn closer(all: Vec<Process>, a: Hit, b: Hit) -> std.Ordering {
+    if a.tier != b.tier { return std.Ord.cmp(a.tier, b.tier) }
+    if a.helper != b.helper { return if a.helper { .Greater } else { .Less } }
+    if all[a.at].cpu_x10 != all[b.at].cpu_x10 { return std.Ord.cmp(all[b.at].cpu_x10, all[a.at].cpu_x10) }
+    if all[a.at].mem_mb != all[b.at].mem_mb { return std.Ord.cmp(all[b.at].mem_mb, all[a.at].mem_mb) }
+    if all[a.at].pid != all[b.at].pid { return std.Ord.cmp(all[a.at].pid, all[b.at].pid) }
+    std.Ord.cmp(a.at, b.at)
+}
+
+/// The rows to show, as places in `all`. `all` is in the order of `rank`.
+pub fn filter(all: Vec<Process>, query: str, by_memory: bool) -> Vec<u64> {
+    if by_memory && query.is_empty() {
+        let order = [i for i: u64 in 0..all.len()]
+        order.sort_by(|a: u64, b: u64| -> std.Ordering {
+            if all[a].mem_mb != all[b].mem_mb { std.Ord.cmp(all[b].mem_mb, all[a].mem_mb) } else { std.Ord.cmp(a, b) }
+        })
+        if order.len() > VIEW_MAX { order.truncate(VIEW_MAX) }
+        return order
+    }
+    let trimmed = std.text.trim(query)
+    if trimmed.is_empty() { return [i for i: u64 in 0..std.num.min(all.len(), VIEW_MAX)] }
+    if port_query(trimmed) is .Some(port) {
+        let out = [i for i: u64 in 0..all.len() if all[i].port == port]
+        let digits = "$port"
+        for i in 0..all.len() {
+            if all[i].port != port && all[i].port > 0 && "${all[i].port}".starts_with(digits) { out.push(i) }
+        }
+        return out
+    }
+    let lower = std.text.lower(trimmed)
+    let body = if lower.starts_with("kill ") { std.text.trim(lower[5..lower.len()]) } else { lower }
+    let terms = std.text.split_whitespace(body)
+    if terms.is_empty() { return [] }
+    let hits: Vec<Hit> = []
+    for i in 0..all.len() {
+        if tier(all[i], terms, body) is .Some(t) { hits.push(Hit { at: i, tier: t, helper: !main_of_app(all[i].command) }) }
+    }
+    hits.sort_by(|a: Hit, b: Hit| -> std.Ordering { closer(all, a, b) })
+    if hits.len() > VIEW_MAX { hits.truncate(VIEW_MAX) }
+    [h.at for h in hits]
+}
+
+pub fn title(p: Process) -> str { if p.port > 0 { "${p.name}  :${p.port}" } else { p.name.clone() } }
+
+pub fn meta(p: Process) -> str { "PID ${p.pid} · ${percent(p.cpu_x10)} · ${p.mem_mb} MB" }
+
+fn opencode_server(p: Process) -> bool { (p.port == 4096 || p.port == 49374) && p.name_lower.starts_with("opencode") }
+
+/// Why this process is never signalled.
+pub fn refusal(p: Process) -> Option<str> {
+    if opencode_server(p) { return .Some("Protected process (OpenCode server)") }
+    if p.pid <= 1 { return .Some("Protected system process") }
+    .None
+}
+
+pub fn confirm_text(p: Process, force: bool) -> str {
+    let target = "${p.name} :${p.port} (PID ${p.pid})"
+    if force { "Press ⌘↵ again to force kill $target" } else { "Press ↵ or click again to quit $target" }
+}

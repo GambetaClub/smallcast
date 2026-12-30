@@ -1,0 +1,127 @@
+namespace monitor.parity
+
+pub fn main() needs { std.sys.Fs, std.sys.Env, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    match args[0] {
+        "eval" => evaluate(std.sys.Fs.read_text(args[1])?, args[2])?
+        "render" => provide { ui.WindowHost } { monitor.parity.render(args[1]) }
+        "bench" => bench()
+        _ => {}
+    }
+}
+
+fn number(s: str) -> u64 { (try std.num.parse_u64(s)).ok() ?? 0 }
+
+fn hex_digit(b: u8) -> u8 { if b >= 'a' { b - 'a' + 10 } else { b - '0' } }
+
+fn bytes(hex: str) -> Vec<u8> {
+    [hex_digit(hex.byte(i * 2)) * 16 + hex_digit(hex.byte(i * 2 + 1)) for i: u64 in 0..hex.len() / 2]
+}
+
+fn line(mut out: std.bytes.Bytes, text: str) {
+    out.push_str(text.replace("\n", "\\n").replace("\t", "\\t"))
+    out.push_str("\n")
+}
+
+fn history(h: monitor.History) -> str {
+    let out = ""
+    for i in 0..h.len() { out.push("${h.at(i)},") }
+    out
+}
+
+fn filled(values: str) -> monitor.History {
+    let h = monitor.History.new()
+    for v in std.text.split(values, ",") { if !v.is_empty() { h.push(number(v)) } }
+    h
+}
+
+fn milli(v: f32) -> i64 { (v * 100.0).round().to_i64() }
+
+fn curve(mut out: std.bytes.Bytes, h: monitor.History, scale: u64) {
+    let c = monitor.Curve.new()
+    c.trace(h, scale, 218.0, 136.0)
+    let text = "curve"
+    for i in 0..c.count {
+        let p = c.pieces[i]
+        text.push(" ${milli(p.x0)} ${milli(p.y0)} ${milli(p.cx)} ${milli(p.cy)} ${milli(p.x1)} ${milli(p.y1)}")
+    }
+    line(mut out, text)
+    let tris: Vec<ui.engine.TriInst> = []
+    c.fill(136.0, 0.24, ui.Color.from_rgb(0x69b5ff, 0.95)) { t => tris.push(t) }
+    let fill = "fill"
+    for t in tris {
+        let a = std.simd.f32x2.to_array(t.a)
+        let b = std.simd.f32x2.to_array(t.b)
+        let d = std.simd.f32x2.to_array(t.c)
+        let ia = std.simd.f16x4.to_array(t.ink_a)
+        let ib = std.simd.f16x4.to_array(t.ink_b)
+        fill.push(" ${milli(a[0])} ${milli(a[1])} ${milli(b[0])} ${milli(b[1])} ${milli(d[0])} ${milli(d[1])} ${milli(ia[3].to_f32())} ${milli(ib[3].to_f32())}")
+    }
+    line(mut out, fill)
+}
+
+fn listing(hex: str) -> monitor.Listing { monitor.Listing.parse(bytes(hex).view_of()) ?? monitor.Listing { mono_ns: 0, processes: [] } }
+
+fn processes(mut out: std.bytes.Bytes, parts: Vec<str>) {
+    let before = listing(parts[1])
+    let now = listing(parts[2])
+    monitor.measure(mut now, before)
+    monitor.rank(mut now.processes)
+    let all = std.mem.take(mut now.processes)
+    let query = parts[3].replace("\\t", "\t")
+    let shown = monitor.filter(all, query, parts[4] == "1")
+    let ids = "rows ${shown.len()}:"
+    for i in shown { ids.push(" ${all[i].pid}") }
+    line(mut out, ids)
+    for k in 0..std.num.min(shown.len(), 6) {
+        let p = all[shown[k]]
+        let refused = if monitor.refusal(p) is .Some(why) { why } else { "" }
+        let ask = if p.port > 0 { "${monitor.confirm_text(p, false)}|${monitor.confirm_text(p, true)}" } else { "" }
+        line(mut out, "${monitor.title(p)}|${monitor.meta(p)}|${monitor.bundle_of(p.command)}|$refused|$ask")
+    }
+}
+
+fn evaluate(cases: str, path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out = std.bytes.Bytes.new()
+    let system = monitor.System.new()
+    for row in std.text.split(cases, "\n") {
+        if row.is_empty() { continue }
+        let parts = std.text.split(row, "\t")
+        match parts[0] {
+            "reset" => system = monitor.System.new()
+            "sample" => {
+                if monitor.Reading.parse(bytes(parts[1]).view_of()) is .Some(r) { system.apply(move r) }
+                line(mut out, "${system.summary()}|cpu ${history(system.cpu)}|mem ${history(system.memory)}|rx ${history(system.received)}|tx ${history(system.sent)}")
+            }
+            "format" => {
+                let v = number(parts[1])
+                let minutes = (v % 100_000).to_i64() - 10
+                line(mut out, "${monitor.percent(v % 1001)}|${monitor.memory_size(v)}|${monitor.disk_size(v)}|${monitor.link_rate(v)}|${monitor.duration(minutes)}")
+            }
+            "rate" => line(mut out, "${monitor.rate(number(parts[1]), number(parts[2]), number(parts[3]))} ${monitor.share_x10(number(parts[1]), number(parts[2]))}")
+            "iface" => {
+                let name: [u8; 16] = [0; 16]
+                for i in 0..std.num.min(parts[1].len(), 16) { name[i] = parts[1].byte(i) }
+                line(mut out, "${monitor.counted(name)}")
+            }
+            "cpu" => {
+                let h = filled(parts[1])
+                curve(mut out, h, monitor.cpu_scale(h.peak()))
+            }
+            "memory" => curve(mut out, filled(parts[1]), 1000)
+            "network" => {
+                let rx = filled(parts[1])
+                let tx = filled(parts[2])
+                let scale = monitor.network_scale(rx, tx)
+                curve(mut out, rx, scale)
+                curve(mut out, tx, scale)
+            }
+            "list" => processes(mut out, parts)
+            _ => {}
+        }
+    }
+    std.sys.Fs.write(path, out.into_vec())?
+}
+
+fn bench() {}

@@ -1,0 +1,195 @@
+namespace monitor
+
+pub const INTERVAL_MS: u64 = 1000
+const INTERVAL_NS: u64 = 1_000_000_000
+const MIN_DT_NS: u64 = 50_000_000
+const MAX_GAP_NS: u64 = 5_000_000_000
+pub const HISTORY: u64 = 60
+
+@derive(Copy, Eq)
+pub enum Pressure { Normal, Warn, Critical }
+
+@derive(Copy, Eq)
+pub enum Power { Absent, Discharging, Charging, Charged, OnAc }
+
+@derive(Copy)
+pub struct Battery { pub state: Power = .Absent, pub percent: i64 = -1, pub minutes: i64 = -1 }
+
+/// The last minute of one figure, oldest first.
+pub struct History { priv values: [u64; 60], priv start: u64 = 0, priv count: u64 = 0 }
+
+pub fn History.new() -> History { History { values: [0; 60] } }
+pub fn History.len(h: History) -> u64 { h.count }
+pub fn History.at(h: History, i: u64) -> u64 { h.values[(h.start + i) % HISTORY] }
+pub fn History.clear(mut h: History) { h.count = 0 }
+
+pub fn History.push(mut h: History, v: u64) {
+    h.values[(h.start + h.count) % HISTORY] = v
+    if h.count < HISTORY { h.count += 1 } else { h.start = (h.start + 1) % HISTORY }
+}
+
+pub fn History.peak(h: History) -> u64 {
+    let out: u64 = 0
+    for i in 0..h.count { out = std.num.max(out, h.at(i)) }
+    out
+}
+
+/// Shares are in tenths of a percent and rates in bytes a second.
+pub struct System {
+    pub ready: bool = false
+    pub cpu: History
+    pub memory: History
+    pub received: History
+    pub sent: History
+    pub cpu_x10: u64 = 0
+    pub rx_rate: u64 = 0
+    pub tx_rate: u64 = 0
+    pub mem_used: u64 = 0
+    pub mem_total: u64 = 0
+    pub pressure: Pressure = .Normal
+    pub disk_free: u64 = 0
+    pub disk_total: u64 = 0
+    pub battery: Battery = Battery {}
+    priv previous: Reading
+    priv has_previous: bool = false
+}
+
+pub fn System.new() -> System {
+    System { cpu: History.new(), memory: History.new(), received: History.new(), sent: History.new(), previous: Reading.empty() }
+}
+
+pub fn share_x10(part: u64, whole: u64) -> u64 {
+    if whole == 0 { return 0 }
+    if whole > 18_000_000_000_000_000 { return share_x10(part / 1000, whole / 1000) }
+    let p = std.num.min(part, whole)
+    p / whole * 1000 + p % whole * 1000 / whole
+}
+
+/// A counter that went back, as after a reset, or an interval too short to use reads 0.
+pub fn rate(previous: u64, current: u64, dt_ns: u64) -> u64 {
+    if dt_ns < MIN_DT_NS || current <= previous { return 0 }
+    if dt_ns > 18_000_000_000 { return (current - previous) / (dt_ns / INTERVAL_NS) }
+    let delta = current - previous
+    delta / dt_ns * INTERVAL_NS + delta % dt_ns * INTERVAL_NS / dt_ns
+}
+
+// The difference across one wrap of 32 bits. Half the range or more is a counter that went back.
+@overflow(wrap)
+fn ticks(previous: u32, current: u32) -> u64 {
+    let d = current - previous
+    if d >= 0x8000_0000 { 0 } else { d.to_u64() }
+}
+
+fn cpu_share(previous: Reading, current: Reading) -> u64 {
+    let busy: u64 = 0
+    let total: u64 = 0
+    for i in 0..current.core_count {
+        let p = previous.cores[i]
+        let c = current.cores[i]
+        let worked = ticks(p.user, c.user) + ticks(p.system, c.system) + ticks(p.nice, c.nice)
+        busy += worked
+        total += worked + ticks(p.idle, c.idle)
+    }
+    if total == 0 { return 0 }
+    std.num.min(busy * 1000 / total, 1000)
+}
+
+fn starts(name: [u8; 16], prefix: str) -> bool {
+    for i in 0..prefix.len() { if i >= NAME_BYTES || name[i] != prefix.byte(i) { return false } }
+    true
+}
+
+fn numbered(name: [u8; 16], prefix: str, need_digit: bool) -> bool {
+    if !starts(name, prefix) { return false }
+    let digits: u64 = 0
+    for i in prefix.len()..NAME_BYTES {
+        let b = name[i]
+        if b == 0 || b == ':' { break }
+        if !std.text.is_ascii_digit(b) { return false }
+        digits += 1
+    }
+    !need_digit || digits > 0
+}
+
+/// Not loopback, and no tunnel, bridge or bond master, which would count the same bytes twice.
+pub fn counted(name: [u8; 16]) -> bool {
+    if name[0] == 0 || numbered(name, "lo", false) || numbered(name, "bond", true) { return false }
+    for prefix in ["utun", "ipsec", "gif", "stf", "tun", "tap", "wg", "docker", "veth", "br-", "virbr", "bridge"] {
+        if starts(name, prefix) { return false }
+    }
+    true
+}
+
+fn same(a: [u8; 16], b: [u8; 16]) -> bool {
+    for i in 0..NAME_BYTES { if a[i] != b[i] { return false } }
+    true
+}
+
+// Matched by name: an interface that comes or goes adds no spike.
+fn traffic(previous: Reading, current: Reading, dt_ns: u64) -> (u64, u64) {
+    let rx: u64 = 0
+    let tx: u64 = 0
+    for i in 0..current.iface_count {
+        let c = current.ifaces[i]
+        if !counted(c.name) { continue }
+        for j in 0..previous.iface_count {
+            let p = previous.ifaces[j]
+            if same(p.name, c.name) {
+                rx += rate(p.rx, c.rx, dt_ns)
+                tx += rate(p.tx, c.tx, dt_ns)
+                break
+            }
+        }
+    }
+    (rx, tx)
+}
+
+fn used_memory(r: Reading) -> u64 {
+    let app = if r.internal_pages > r.purgeable_pages { r.internal_pages - r.purgeable_pages } else { 0 }
+    let used = (app + r.wired_pages + r.compressed_pages) * r.page_size
+    if r.mem_total > 0 { std.num.min(used, r.mem_total) } else { used }
+}
+
+fn battery(r: Reading) -> Battery {
+    if !r.battery { return Battery {} }
+    let state: Power = if r.charging { .Charging } else if r.charged { .Charged } else if r.on_ac { .OnAc } else { .Discharging }
+    let percent = if r.capacity_max > 0 { r.capacity * 100 / r.capacity_max } else { r.capacity }
+    let minutes = if r.charging { r.to_full } else if !r.on_ac { r.to_empty } else { -1 }
+    Battery { state, percent: std.num.min(percent, 100).to_i64(), minutes }
+}
+
+/// Memory, disk and battery show at once. CPU and network need the reading before, and a gap longer than
+/// five seconds starts the curves again instead of averaging across it.
+pub fn System.apply(mut s: System, move r: Reading) {
+    let dt = if s.has_previous && r.mono_ns >= s.previous.mono_ns { r.mono_ns - s.previous.mono_ns } else { MAX_GAP_NS + 1 }
+    if dt < MIN_DT_NS { return }
+    let consecutive = dt <= MAX_GAP_NS
+    s.ready = true
+    s.mem_used = used_memory(r)
+    s.mem_total = r.mem_total
+    s.pressure = if r.pressure_level >= 4 { .Critical } else if r.pressure_level == 2 { .Warn } else { .Normal }
+    s.disk_free = r.disk_free
+    s.disk_total = r.disk_total
+    s.battery = battery(r)
+
+    if !consecutive || r.mem_total == 0 || r.mem_total != s.previous.mem_total { s.memory.clear() }
+    if r.mem_total > 0 { s.memory.push(share_x10(s.mem_used, s.mem_total)) }
+    if consecutive && r.core_count > 0 && s.previous.core_count == r.core_count {
+        s.cpu_x10 = cpu_share(s.previous, r)
+        s.cpu.push(s.cpu_x10)
+    } else {
+        s.cpu.clear()
+    }
+    if consecutive && r.iface_count > 0 && s.previous.iface_count > 0 {
+        let (rx, tx) = traffic(s.previous, r, dt)
+        s.rx_rate = rx
+        s.tx_rate = tx
+        s.received.push(rx)
+        s.sent.push(tx)
+    } else {
+        s.received.clear()
+        s.sent.clear()
+    }
+    s.previous = move r
+    s.has_previous = true
+}
