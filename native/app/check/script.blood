@@ -145,7 +145,7 @@ priv fn lists(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host } {
     close(mut r, desk)
 
     let _ = other(["copy", board.clone(), "copied by the user"])
-    settle(mut r, desk, 1200)
+    r.expect(desk, "what the user copies is saved") { _ => on_disk(home, "clipboard.json").contains("copied by the user") }
     Keys.shortcut(smallcast.CLIPBOARD_SHORTCUT)
     r.expect(desk, "the second shortcut opens the clipboard list with the user's copy") { p => p.shown && p.palette.launcher.mode == .Clipboard && title_of(p, 0) == "copied by the user" }
     r.expect(desk, "the snippets that the app copied are not in it") { p => !marks(p).contains("the body") && !marks(p).contains("4711") }
