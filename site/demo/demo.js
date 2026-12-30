@@ -1,279 +1,378 @@
-// Draws what smallcast's own code says is in its list, and tells it what the visitor does.
+// Gives smallcast's own panel its input, keeps the tabs in step with it and opens the windows that it asks for.
 import { session, KEY, MOD } from './session.js'
+import { painter, font } from './paint.js'
+import { desk } from './windows.js'
 
-const WIDTH = 760
-const NARROW = 620
-const ROW = 48
-const SAID_MS = 1800
-const MAC = /Mac|iP(hone|ad|od)/.test(navigator.platform)
+/** What a tab does, as a person would: type, go down to the row of that name, press Return, and go on from there. */
+const VIEWS = [
+  { tab: 'v1', shows: s => s.view === 'list' && s.mode === 'All' },
+  { tab: 'v2', shows: s => s.mode === 'Clipboard', type: 'clipboard', run: 'Show Clipboard History' },
+  { tab: 'v3', shows: s => s.mode === 'Files', type: 'find files', run: 'Find Files', then: ['plan'] },
+  { tab: 'v4', shows: s => s.mode === 'Snippets', type: 'snippets', run: 'Search Snippets' },
+  { tab: 'v5', shows: s => s.view === 'monitor' || s.view === 'processes', type: 'system monitor', run: 'System Monitor' },
+  { tab: 'v6', shows: s => s.view === 'preferences', type: 'preferences', run: 'Open Preferences', then: [KEY.ArrowDown, KEY.ArrowDown], until: ['blood', KEY.ArrowRight] },
+]
+const LETTER_MS = 42, KEY_MS = 150, BEGIN_MS = 220, SAID_MS = 6000
+// Reload, a new window and their like stay with the browser.
+const COMMANDS = 'eco,'
+const ROLE = { heading: 5, button: 7, field: 8, switch: 9 }, STATE = { on: 1, selected: 4, choice: 16 }
 
-const el = (tag, name, ...inside) => {
-  const e = document.createElement(tag)
+const mac = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform)
+const still = matchMedia('(prefers-reduced-motion: reduce)'), touch = matchMedia('(hover: none)'), light = matchMedia('(prefers-color-scheme: light)')
+const at = file => new URL(file, import.meta.url).href
+const el = (tag, name, props = {}, ...inside) => {
+  const e = Object.assign(document.createElement(tag), props)
   if (name) e.className = name
   e.append(...inside)
   return e
 }
-const at = file => new URL(file, import.meta.url)
-
-const sheet = () => new Promise((loaded, failed) => {
-  const link = el('link')
-  Object.assign(link, { rel: 'stylesheet', href: at('demo.css'), onload: loaded, onerror: failed })
-  document.head.append(link)
-})
+const set = (e, all) => { for (const [name, value] of Object.entries(all)) value === null ? e.removeAttribute(name) : e.setAttribute(name, value) }
+const pause = ms => new Promise(done => setTimeout(done, ms))
 
 const get = async file => {
   const answer = await fetch(at(file))
   if (!answer.ok) throw Error(`${file}: ${answer.status}`)
   return answer
 }
-
-const picture = async file => {
-  const image = new Image()
-  image.src = at(file)
-  await image.decode()
-}
+const sheet = () => new Promise((loaded, failed) => {
+  document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: at('demo.css'), onload: loaded, onerror: () => failed(Error('demo.css')) }))
+})
 
 // Browsers round the clock, so a search that took no time only took less than one step of it.
-const step = () => {
+const grain = (() => {
   const from = performance.now()
   let now = from
   while (now === from) now = performance.now()
   return now - from
-}
+})()
+const digits = Math.min(Math.max(Math.round(-Math.log10(grain)), 0), 2)
 
-const colours = look => {
-  const say = shade => Object.entries(shade).map(([name, colour]) => `--sc-${name}:${colour}`).join(';')
-  return `.sc{${say(look.dark)}}@media(prefers-color-scheme:light){.sc{${say(look.light)}}}body:has(#blood:checked) .sc{${say(look.blood)}}`
-}
+export async function mount(shots, pressed) {
+  const canvas = el('canvas')
+  const field = el('input', 'sc-field', { type: 'text', autocomplete: 'off', spellcheck: false, enterKeyHint: 'go' })
+  set(field, { autocapitalize: 'none', autocorrect: 'off', 'aria-describedby': 'sc-about' })
+  const about = el('p', 'sc-unseen', { id: 'sc-about', textContent: 'smallcast’s own panel, compiled for the browser, on invented data. Type to search, use the arrow keys to move and Return to choose.' })
+  const heard = el('p', 'sc-unseen', { role: 'status' })
+  const list = el('div', 'sc-read', { id: 'sc-list' })
+  const glass = el('div', 'sc-glass', {}, list, field)
+  const said = el('span'), took = el('span')
+  const foot = el('p', 'sc-foot', {}, said, took)
+  const root = el('div', 'live', { role: 'group', ariaLabel: 'smallcast, live, on invented data' }, canvas, glass, about, heard, foot)
+  set(canvas, { 'aria-hidden': 'true' })
 
-export async function mount(frame) {
   const [wasm, bytes] = await Promise.all([
-    get('smallcast.wasm').then(r => r.arrayBuffer()), get('world.json').then(r => r.arrayBuffer()),
-    sheet(), ...['Notes.webp', 'rtf.webp', 'pdf.webp'].map(picture),
+    get('smallcast.wasm.gz').then(r => new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()), get('world.json').then(r => r.arrayBuffer()),
+    // Text is measured before it is drawn, so the page's own face has to be here first.
+    sheet(), ...(mac ? [] : [400, 500, 600].map(w => document.fonts.load(`${w} 16px Inter`))),
   ])
-  const world = new Uint8Array(bytes)
-  const { pictures } = JSON.parse(new TextDecoder().decode(world))
-  const began = performance.now()
-  const clock = () => performance.now() - began
-  const app = await session(wasm, world, clock)
+  shots.append(root)
+  const world = new Uint8Array(bytes), { pictures } = JSON.parse(new TextDecoder().decode(world))
+  const files = Object.fromEntries(['Notes', 'rtf', 'pdf', 'ics'].map(name => [name, at(`${name}.webp`)]))
+  const began = performance.now(), clock = () => performance.now() - began
+
+  let now, quiet = still.matches, seen = true, dead = false, moving = false, scheduled = false, timer, hover = null
+  let turn = 0, acting = false, following = false, chosen = false, byKey = false, hush, spoken = 0
+  let pen, frames = 0
+  const app = await session(wasm, world, clock, {
+    reduced: quiet, measure: (...text) => pen.measure(...text),
+    paint: frame => { frames++; pen.draw(frame, now?.shade ?? 'dark', document.activeElement !== field) },
+    // The painter needs the measures of the app, and the app needs the painter to measure its first text.
+    ready: look => { pen = painter(canvas, look, Object.values(pictures).map(at), files, () => { if (now) paint(true) }) },
+  })
   const look = app.look()
-  const grain = step()
-  const digits = Math.min(Math.max(Math.round(-Math.log10(grain)), 0), 2)
 
-  document.head.append(el('style', '', colours(look)))
-  const field = el('input')
-  Object.assign(field, { type: 'text', autocomplete: 'off', spellcheck: false, enterKeyHint: 'go' })
-  for (const [name, value] of Object.entries({
-    role: 'combobox', 'aria-label': 'Search in smallcast', 'aria-expanded': 'true', 'aria-controls': 'sc-list', 'aria-autocomplete': 'list', 'aria-describedby': 'sc-about', autocapitalize: 'none', autocorrect: 'off',
-  })) field.setAttribute(name, value)
-  const chip = el('button', 'sc-chip')
-  chip.type = 'button'
-  const list = el('ul', 'sc-list')
-  Object.assign(list, { id: 'sc-list', role: 'listbox', ariaLabel: 'Results', tabIndex: -1 })
-  const empty = el('div', 'sc-empty', el('p'), el('p'))
-  const left = el('div', 'sc-hints'), right = el('div', 'sc-hints')
-  const pill = el('p', 'sc-pill'), question = el('p', 'sc-question')
-  const beside = el('div', 'sc-beside')
-  const footer = el('div', 'sc-footer', left, right)
-  footer.ariaHidden = 'true'
-  pill.ariaHidden = 'true'
-  question.role = 'alert'
-  const below = document.querySelector('.below')
-  const about = el('span', '', 'This is smallcast’s own search, compiled for the browser, on invented data. Click the field and type.')
-  about.id = 'sc-about'
-  const took = el('p', 'sc-took')
-  const said = el('p', 'sc-said')
-  const heard = el('p', 'sc-heard')
-  heard.role = 'status'
-
-  const panel = el('div', 'sc', el('div', 'sc-main', el('div', 'sc-search', chip, field), list, empty, footer), beside, pill, question, heard)
-  panel.role = 'group'
-  panel.ariaLabel = 'smallcast, live, on invented data'
-
-  const shape = (name, side) => {
-    const box = el('span', side)
-    box.innerHTML = look.shapes[name] ?? ''
-    return box
-  }
-  const image = (file, name) => {
-    const i = el('img', name)
-    Object.assign(i, { src: at(file), alt: '', draggable: false })
-    return i
-  }
-  const tile = (mark, inside) => {
-    const [, from, to] = look.tiles[mark]
-    const t = el('span', `sc-tile sc-${mark}`, inside)
-    t.style.backgroundImage = `linear-gradient(${from}, ${to})`
-    return t
-  }
-  const icon = (kind, of, title) => {
-    if (kind === 'shape') return shape(of, 'sc-shape')
-    if (kind === 'tile') return tile(of, look.tiles[of][0] ? shape(look.tiles[of][0], 'sc-glyph') : '=')
-    if (kind === 'picture') return image(pictures[of], 'sc-thumb')
-    if (kind === 'file') return image(`${of}.webp`, 'sc-file')
-    // Only the icon that the pictures of the README show; the other apps get a letter.
-    return title === 'Notes' ? image('Notes.webp', 'sc-app') : tile('Image', title[0])
-  }
-  const row = ([title, subtitle, badge, keyword, mark, kind, of], i) => {
-    const words = el('span', 'sc-words', el('span', 'sc-name', title))
-    if (subtitle) words.append(el('span', 'sc-sub', subtitle))
-    const li = el('li', '', el('span', 'sc-icon', icon(kind, of, title)), words)
-    if (keyword) li.append(el('kbd', 'sc-keyword', keyword))
-    li.append(shape(mark, 'sc-kind'))
-    Object.assign(li, { id: `sc-${i}`, role: 'option', ariaLabel: [title, subtitle, badge].filter(Boolean).join(', ') })
-    return li
-  }
-  const hints = all => all.map(([keys, label]) => el('span', '', el('kbd', '', keys), label))
-
-  let now, drawn = [], timer, hush
-  // Until the first click the wheel and the finger scroll the page, not the list.
-  const use = () => panel.classList.add('sc-used')
-
-  const keep = (box, value, fill) => {
-    const text = JSON.stringify(value)
-    if (box.shown === text) return
-    box.shown = text
-    box.replaceChildren(...fill())
-  }
-
-  function draw(still) {
-    const s = now = app.state()
-    if (field.value !== s.query) field.value = s.query
-    field.placeholder = s.placeholder
-    chip.hidden = !s.label
-    chip.textContent = `${s.label}  ✕`
-    chip.ariaLabel = `Leave ${s.label}`
-    s.rows.forEach((r, i) => {
-      const text = JSON.stringify(r)
-      if (drawn[i] === text) return
-      drawn[i] = text
-      list.children[i] ? list.children[i].replaceWith(row(r, i)) : list.append(row(r, i))
-    })
-    while (list.children.length > s.rows.length) list.lastChild.remove()
-    drawn.length = s.rows.length
-    list.querySelector('[aria-selected=true]')?.setAttribute('aria-selected', 'false')
-    list.children[s.selected]?.setAttribute('aria-selected', 'true')
-    if (s.rows.length) field.setAttribute('aria-activedescendant', `sc-${s.selected}`)
-    else field.removeAttribute('aria-activedescendant')
-    list.hidden = !s.rows.length
-    empty.hidden = !list.hidden
-    empty.firstChild.textContent = s.title
-    empty.lastChild.textContent = s.hint
-    keep(left, s.left, () => hints(s.left))
-    keep(right, s.right, () => hints(s.right))
-    panel.classList.toggle('sc-split', Boolean(s.preview))
-    keep(beside, s.preview, () => {
-      if (!s.preview) return []
-      const [path, ...facts] = s.preview
-      return path ? [el('div', 'sc-large', image(pictures[path])), ...facts.map(f => el('p', '', f))] : ['No selection']
-    })
-    question.textContent = s.question
-    question.hidden = !s.question
-    if (!still) {
-      const top = s.selected * ROW
-      list.scrollTop = Math.min(Math.max(list.scrollTop, top + ROW - (list.clientHeight - 12)), top)
-    }
-    if (s.outcome || s.message) tell(s.outcome || s.message, s.outcome)
-    else if (!still) quiet()
+  function fail(error) {
+    if (dead) return
+    dead = true
     clearTimeout(timer)
-    if (s.tick !== null) timer = setTimeout(() => { app.tick(); draw(true) }, Math.max(s.tick - clock(), 0) + 1)
+    console.error(error)
+    root.remove()
+    shots.classList.remove('live-on')
   }
 
-  function quiet() {
-    clearTimeout(hush)
-    pill.hidden = true
-    said.replaceChildren(about)
+  function paint(all = false) {
+    if (dead) return
+    try { moving = app.frame(all) } catch (error) { return fail(error) }
+    if (moving) request()
+  }
+  function request() {
+    if (scheduled || dead || !seen || document.hidden) return
+    scheduled = true
+    requestAnimationFrame(() => {
+      scheduled = false
+      if (dead || !seen || document.hidden) return
+      if (hover) {
+        const [x, y] = hover
+        hover = null
+        return act(() => app.move(x, y))
+      }
+      paint()
+    })
   }
 
-  function tell(text, outcome) {
-    pill.textContent = `✓ ${text}`
-    pill.hidden = false
-    heard.textContent = text
-    said.textContent = outcome ? `On your Mac: ${text[0].toLowerCase()}${text.slice(1)}. Nothing opens here.` : `On your Mac: “${text}”. Your clipboard here is as it was.`
+  /** Does something to the app, draws what came of it and tells the page. */
+  function act(what) {
+    if (dead) return
+    try {
+      const answer = what()
+      const s = app.state()
+      const shade = s.shade !== now?.shade
+      now = s
+      paint(shade)
+      follow(shade)
+      return answer
+    } catch (error) { fail(error) }
+  }
+
+  function follow(shade) {
+    // Where the field stands is known once the frame is drawn.
+    const place = app.state().field, news = now
+    now.field = place
+    if (shade) recolour()
+    layField()
+    read()
+    if (news.outcome || news.news.length) tell(news)
+    const words = news.question || news.error || news.message
+    if (words && words !== heard.textContent) heard.textContent = words
+    if (!acting) mark()
+    clearTimeout(timer)
+    if (now.tick !== null && seen && !document.hidden) timer = setTimeout(() => act(app.tick), Math.max(now.tick - clock(), 0) + 1)
+  }
+
+  function recolour() {
+    for (const [name, colour] of Object.entries(look[now.shade])) root.style.setProperty(`--sc-${name}`, colour)
+    // This page is dark, so System begins as that. Once a visitor picks a theme, it follows their own system.
+    if (now.shade !== 'dark' && !chosen) {
+      chosen = true
+      app.system(light.matches, quiet)
+    }
+  }
+
+  const composing = () => field.matches('.sc-composing')
+  function layField() {
+    const f = now.field, listed = now.view === 'list'
+    field.classList.toggle('sc-off', !f)
+    if (f) {
+      const [text, name, [x, y, w, h]] = f, [search, label, pad, tall] = look.type, big = h >= tall
+      field.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px;padding:0 ${big ? 0 : pad}px;font:${font(big ? search : label, 0)}`
+      if (!composing() && field.value !== text) field.value = text
+      set(field, { 'aria-label': listed ? 'Search in smallcast' : name })
+    } else {
+      field.value = ''
+      set(field, { 'aria-label': 'smallcast. Escape goes back.' })
+    }
+    set(field, listed
+      ? { role: 'combobox', 'aria-expanded': String(now.rows.length > 0), 'aria-controls': 'sc-list', 'aria-autocomplete': 'list' }
+      : { role: null, 'aria-expanded': null, 'aria-controls': null, 'aria-autocomplete': null, 'aria-activedescendant': null })
+    if (listed) set(field, { 'aria-activedescendant': now.rows.length ? `sc-${now.selected}` : null })
+  }
+
+  /** The canvas is only a picture, so a screen reader gets the same things in the same places. */
+  function read() {
+    const listed = now.view === 'list'
+    set(list, listed ? { role: 'listbox', 'aria-label': now.label || 'Results' } : { role: 'group', 'aria-label': now.view })
+    const text = JSON.stringify(listed ? [now.rows, now.title, now.hint] : now.nodes)
+    list.style.transform = listed ? `translateY(${look.measures.search - now.offset}px)` : ''
+    if (list.shown !== text) {
+      list.shown = text
+      list.replaceChildren(...(listed ? options() : now.nodes.map(node)))
+    }
+    if (!listed) return
+    list.querySelector('[aria-selected=true]')?.setAttribute('aria-selected', 'false')
+    list.querySelector(`#sc-${now.selected}`)?.setAttribute('aria-selected', 'true')
+  }
+  function options() {
+    if (!now.rows.length) return [el('p', '', { textContent: [now.title, now.hint].filter(Boolean).join('. ') })]
+    const groups = []
+    now.rows.forEach(([title, subtitle, badge, keyword, section, top, h], i) => {
+      const words = [title, subtitle, badge, keyword && !subtitle.includes(keyword) && keyword].filter(Boolean).join(', ')
+      const option = el('div', '', { id: `sc-${i}`, role: 'option', ariaLabel: words, ariaSelected: 'false' })
+      option.style.cssText = `top:${top}px;height:${h}px`
+      if (section || !groups.length) groups.push(el('div', '', { role: 'group', ariaLabel: section || now.label }))
+      groups.at(-1).append(option)
+    })
+    return groups
+  }
+  function node([role, name, value, flags, [x, y, w, h]]) {
+    const pressed = role === ROLE.button || role === ROLE.switch
+    const e = el(pressed ? 'button' : 'span', '', { textContent: [name, value].filter(Boolean).join(', ') })
+    if (role === ROLE.field) e.hidden = true
+    if (role === ROLE.heading) set(e, { role: 'heading', 'aria-level': '3' })
+    if (role === ROLE.switch) set(e, { role: 'switch', 'aria-checked': String(Boolean(flags & STATE.on)) })
+    if (flags & STATE.choice) set(e, { 'aria-pressed': String(Boolean(flags & STATE.selected)) })
+    if (pressed) {
+      Object.assign(e, { type: 'button', tabIndex: -1 })
+      e.addEventListener('click', event => { event.stopPropagation(); press(x + w / 2, y + h / 2) })
+    }
+    e.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`
+    return e
+  }
+
+  const windows = desk({
+    from: root, quiet: () => quiet, touch: () => touch.matches,
+    focus: () => { if (!touch.matches) field.focus({ preventScroll: true }) },
+    picture: path => pictures[path] && at(pictures[path]),
+  })
+  function tell({ outcome, news }) {
+    const opened = news.some(([what, of]) => windows.open(what, of))
+    const text = outcome && outcome[0].toLowerCase() + outcome.slice(1)
+    said.textContent = !text || opened ? '' : `On your Mac: ${text}. Nothing opens here.`
+    if (outcome) heard.textContent = opened ? outcome : said.textContent
+    foot.classList.toggle('sc-told', Boolean(said.textContent))
     clearTimeout(hush)
-    hush = setTimeout(() => { pill.hidden = !now.message }, SAID_MS)
+    hush = setTimeout(() => { said.textContent = ''; foot.classList.remove('sc-told') }, SAID_MS)
   }
 
   function search(text) {
-    const ms = app.query(text)
+    const ms = act(() => app.query(text))
+    if (ms === undefined) return
     took.textContent = `smallcast’s search took ${ms > 0 ? ms.toFixed(digits) : `less than ${grain.toFixed(digits)}`} ms in your browser`
-    draw()
   }
 
-  field.addEventListener('input', () => { search(field.value) })
-  field.addEventListener('focus', () => {
-    if (!panel.classList.contains('sc-used')) field.select()
-    use()
+  // Tabs and panel follow each other. A tab's typing ends as soon as the visitor does anything.
+  const tabs = VIEWS.map(view => [view, document.getElementById(view.tab)]).filter(([, tab]) => tab)
+  function mark() {
+    const tab = tabs.find(([view]) => view.shows(now))?.[1]
+    if (!tab || tab.checked) return
+    following = true
+    tab.checked = true
+    tab.dispatchEvent(new Event('change', { bubbles: true }))
+    following = false
+  }
+  function* typing(text) {
+    for (let i = 1; i <= text.length; i++) { search(text.slice(0, i)); yield LETTER_MS }
+  }
+  function* steps({ type, run, then = [], until }) {
+    act(app.open)
+    yield BEGIN_MS
+    if (!type) return
+    yield* typing(type)
+    yield KEY_MS
+    const row = now.rows.findIndex(([title]) => title === run)
+    while (now.selected < row) { key(KEY.ArrowDown); yield KEY_MS }
+    key(KEY.Enter)
+    yield KEY_MS
+    for (const next of then) {
+      if (typeof next === 'string') yield* typing(next)
+      else { key(next); yield KEY_MS }
+    }
+    for (let i = 0; until && now.shade !== until[0] && i < 4; i++) { key(until[1]); yield KEY_MS * 3 }
+  }
+  async function show(view, quick) {
+    const mine = ++turn
+    acting = true
+    for (const wait of steps(view)) {
+      if (quick) continue
+      await pause(wait)
+      if (mine !== turn) return
+    }
+    acting = false
+    mark()
+  }
+  /** `fresh` is for a letter: what the tab has typed so far goes, and the visitor's own word begins. */
+  function interrupt(fresh) {
+    if (!acting) return
+    turn++
+    acting = false
+    if (fresh) act(app.open)
+    mark()
+  }
+  for (const [view, tab] of tabs) tab.addEventListener('change', () => { if (!following && !dead) show(view, quiet) })
+
+  const key = (code, mods = 0) => act(() => app.key(code, mods))
+  function press(x, y, mods = 0) {
+    act(() => { app.move(x, y); app.down(x, y, mods) })
+    act(() => app.up(x, y, mods))
+  }
+  const point = e => {
+    const box = canvas.getBoundingClientRect(), { width, height } = look.measures
+    return [(e.clientX - box.left) * width / box.width, (e.clientY - box.top) * height / box.height]
+  }
+
+  root.addEventListener('pointermove', e => { if (e.pointerType !== 'touch') { hover = point(e); request() } })
+  root.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch') { hover = [-1, -1]; request() } })
+  glass.addEventListener('mousedown', e => { if (e.target !== field) e.preventDefault() })
+  glass.addEventListener('pointerdown', e => {
+    interrupt(false)
+    if (e.pointerType === 'touch' || e.target === field) return
+    field.focus({ preventScroll: true })
+    if (e.button === 0 || e.button === 2) press(...point(e), e.button === 2 ? MOD.right : 0)
   })
+  // A tap on a row must not call up the keyboard of a phone. A tap on the field does.
+  glass.addEventListener('click', e => {
+    if (e.target === field || !(e.pointerType === 'touch' || !e.pointerType && touch.matches)) return
+    press(...point(e))
+    act(() => app.move(-1, -1))
+  })
+  glass.addEventListener('contextmenu', e => { if (e.target !== field) e.preventDefault() })
+  glass.addEventListener('wheel', e => {
+    // The page keeps its wheel until the panel is in use, and gets it back at the end of a list.
+    if (document.activeElement !== field || e.ctrlKey) return
+    const unit = e.deltaMode === 1 ? 16 : 1
+    act(() => app.move(...point(e)))
+    const before = frames
+    act(() => app.scroll(-e.deltaX * unit, -e.deltaY * unit))
+    if (frames > before) e.preventDefault()
+  }, { passive: false })
+
   field.addEventListener('keydown', e => {
-    if (e.isComposing || e.altKey || e.shiftKey) return
-    const mods = (e.metaKey ? MOD.cmd : 0) | (e.ctrlKey ? MOD.ctrl : 0)
-    const letter = MAC && mods === MOD.ctrl && 'npjku'.includes(e.key) && e.key.charCodeAt(0)
-    const code = letter || (mods === 0 || (mods === MOD.cmd && e.key === 'Enter')) && KEY[e.key] || MAC && mods === MOD.cmd && e.key === 'Backspace' && !field.value && KEY.Delete
-    // Delete alone, and everything else, edits the text or belongs to the browser.
-    if (!code || (e.key === 'Delete' && !mods)) return
+    if (e.isComposing || e.keyCode === 229) return
+    const cmd = mac ? e.metaKey : e.ctrlKey, letter = e.key.length === 1 ? e.key.toLowerCase() : ''
+    const mods = (cmd && MOD.cmd) | (e.shiftKey && MOD.shift) | (e.altKey && MOD.alt) | (mac && e.ctrlKey && MOD.ctrl)
+    if (e.key !== 'Tab' && !['Shift', 'Meta', 'Control', 'Alt'].includes(e.key)) interrupt(Boolean(letter) && !cmd)
+    if (e.key === 'Tab') return
+    if (e.key === 'Escape' && now.view === 'list' && now.mode === 'All' && !now.query) return field.blur()
+    const listed = now.view === 'list', empty = !field.value
+    let code
+    if (['Enter', 'Escape', 'ArrowUp', 'ArrowDown'].includes(e.key)) code = !listed || !e.altKey && !e.shiftKey ? KEY[e.key] : 0
+    else if (['PageUp', 'PageDown'].includes(e.key)) code = listed ? 0 : KEY[e.key]
+    else if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) code = !listed && empty && KEY[e.key]
+    else if (e.key === 'Backspace') code = empty && KEY.Backspace
+    else if (mac && mods === MOD.ctrl && 'npjku'.includes(letter)) code = letter.charCodeAt(0)
+    else if (cmd && letter && COMMANDS.includes(letter) && field.selectionStart === field.selectionEnd) code = letter.charCodeAt(0)
+    if (!code) return
     e.preventDefault()
-    app.key(code, mods)
-    draw()
-    if (code === KEY.Escape) field.blur()
+    key(code, mods)
   })
-
-  let last = ''
-  list.addEventListener('pointermove', e => {
-    const place = `${e.clientX} ${e.clientY}`
-    const li = e.target.closest('li')
-    // A list that moves under a still pointer selects nothing.
-    if (e.pointerType !== 'mouse' || place === last || !li) return
-    last = place
-    const i = [...list.children].indexOf(li)
-    if (i === now.selected) return
-    app.point(i)
-    draw(true)
+  field.addEventListener('compositionstart', () => { interrupt(true); field.classList.add('sc-composing') })
+  field.addEventListener('compositionend', () => { field.classList.remove('sc-composing'); layField() })
+  field.addEventListener('beforeinput', () => interrupt(true))
+  field.addEventListener('input', () => {
+    if (now.view === 'list') search(field.value)
+    else act(() => app.edit(field.value))
   })
-  list.addEventListener('click', e => {
-    const li = e.target.closest('li')
-    if (!li) return
-    use()
-    app.click([...list.children].indexOf(li))
-    draw()
-  })
-  chip.addEventListener('click', () => { app.leaveList(); draw(); field.focus({ preventScroll: true }) })
-  panel.addEventListener('mousedown', e => { if (e.target !== field) e.preventDefault() })
-  panel.addEventListener('pointerup', e => { if (e.pointerType === 'mouse' && e.target !== chip) field.focus({ preventScroll: true }) })
-
-  let finger = false
-  const tries = [['notes'], ['1280*0.75'], ['/tri', 'Folders'], [':png'], ['', 'Clipboard']].map(([text, name = text]) => {
-    const b = el('button', '', name)
-    b.type = 'button'
-    b.addEventListener('pointerdown', e => { finger = e.pointerType === 'touch' })
-    b.addEventListener('click', () => {
-      use()
-      app.open(name === 'Clipboard')
-      text ? search(text) : draw()
-      frame.scrollIntoView({ block: 'nearest' })
-      if (finger) return
-      field.focus({ preventScroll: true })
-      field.setSelectionRange(text.length, text.length)
-    })
-    return b
-  })
-  const row2 = el('div', 'sc-tries', ...tries)
-  row2.role = 'group'
-  row2.ariaLabel = 'Searches to try'
+  // A ring only for who comes with the Tab key: a text field always counts as :focus-visible.
+  document.addEventListener('keydown', e => { byKey = e.key === 'Tab' }, true)
+  document.addEventListener('pointerdown', () => { byKey = false }, true)
+  field.addEventListener('focus', () => { root.classList.toggle('key-focus', byKey); paint(true) })
+  field.addEventListener('blur', () => { root.classList.remove('key-focus'); paint(true) })
 
   const fit = () => {
-    const wide = frame.clientWidth
-    const base = wide < NARROW ? wide : WIDTH
-    panel.style.width = `${base}px`
-    panel.style.transform = `scale(${wide / base})`
+    glass.style.transform = `scale(${root.clientWidth / look.measures.width})`
+    if (pen.resize(root.clientWidth, devicePixelRatio) && now) paint(true)
   }
+  const wake = () => { if (now) { act(app.tick); paint(true) } }
   fit()
-  new ResizeObserver(fit).observe(frame)
+  new ResizeObserver(fit).observe(root)
+  addEventListener('resize', fit)
+  new IntersectionObserver(([entry]) => {
+    const was = seen
+    seen = entry.isIntersecting
+    seen && !was ? wake() : seen || clearTimeout(timer)
+  }, { rootMargin: '80px' }).observe(shots)
+  document.addEventListener('visibilitychange', () => { document.hidden ? clearTimeout(timer) : wake() })
+  still.addEventListener('change', () => { quiet = still.matches; act(() => app.system(chosen && light.matches, quiet)) })
+  light.addEventListener('change', () => { if (chosen) act(() => app.system(light.matches, quiet)) })
 
-  app.query('notes')
-  frame.append(panel)
-  draw()
-  below.replaceChildren(el('div', '', said, took), row2)
-  frame.classList.add('alive')
-  performance.mark('smallcast-ready')
+  await show((tabs.find(([, tab]) => tab.checked) ?? tabs[0])?.[0] ?? VIEWS[0], true)
+  took.textContent = ''
+  // The stills give way in one frame, once every drawing of the first one is there.
+  while (pen.waiting && !dead) await pause(10)
+  if (dead) return
+  paint(true)
+  requestAnimationFrame(() => {
+    shots.classList.add('live-on')
+    performance.mark('smallcast-ready')
+  })
+  if (pressed && !touch.matches) field.focus({ preventScroll: true })
 }

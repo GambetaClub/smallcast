@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the live panel of the website into site/demo/. The result is committed, as the site is plain files.
-# Needs node, cwebp and `brew install llvm@21 lld@21`: Apple's clang does not know WebAssembly.
+# Needs node, cwebp and `brew install llvm@21 lld@21`: Apple's clang does not know WebAssembly. Then run stills.mjs.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/../..
@@ -11,8 +11,9 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 mkdir -p "$site"
-(cd "$here/.." && "$BLOOD" pkg fetch && "$BLOOD" build smallcast.web --cdylib --target wasm32-unknown-unknown --opt z -o "$site/smallcast.wasm")
-chmod 644 "$site/smallcast.wasm"
+(cd "$here/.." && "$BLOOD" pkg fetch && "$BLOOD" build smallcast.web --cdylib --target wasm32-unknown-unknown --opt z -o "$work/smallcast.wasm")
+# Packed here, as not every host packs WebAssembly on its way. Without -n the file would change with the clock.
+gzip -9 -n -c "$work/smallcast.wasm" > "$site/smallcast.wasm.gz"
 [ "${1:-}" != --code ] || exit 0
 
 sh "$here/home.sh" "$work"

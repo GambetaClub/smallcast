@@ -1,90 +1,93 @@
-/// smallcast's own lists, search, keys and actions for the website, on the invented data of docs/readme/home.sh.
-/// The page only draws what `sc_state` says and passes on what the visitor does.
+/// smallcast's own panel for the website, on the invented data of docs/readme/home.sh: its lists, search, keys and drawing.
+/// The page supplies the width of a text, a clock and input, and paints the display list that it is handed.
 namespace smallcast.web
 
 priv shareable extern service Page {
     /// Text for the page. It is only valid during the call.
     fn take(text: [u8]) = "sc_take"
+    /// One frame. Every buffer is only valid during the call.
+    fn paint(
+        quads: [ui.engine.QuadInst], strokes: [ui.engine.StrokeInst], runs: [ui.engine.TextRun], icons: [ui.engine.IconRun],
+        images: [ui.engine.ImageInst], tris: [ui.engine.TriInst], clips: [ui.engine.ClipRect], text: [u8]
+    ) = "sc_paint"
 }
 
-struct Session {
-    launcher: launcher.Launcher
-    out: Vec<launcher.Request> = []
-    world: World
-    now: u64
-    hidden: bool = false
-    /// What the real app would have done outside its panel.
-    outcome: str = ""
-}
-
-priv const DOWN: u32 = 1
-priv const UP: u32 = 2
-priv const ENTER: u32 = 3
-priv const ESCAPE: u32 = 4
-priv const DELETE: u32 = 5
-priv const CMD: u32 = 1
-priv const CTRL: u32 = 2
+/// Everything here runs on these two: the mathematics of the ranking and the page's fonts.
+priv bundle Host = { rank.Libm, ui.WindowHost }
 
 @export("sc_start")
-fn start(world: [u8]) -> u64 {
+fn start(world: [u8], reduced: u32) -> u64 {
     let w = World.read(world) catch { Unreadable { .. } => { return 0 } }
-    provide { rank.Libm } {
-        let out: Vec<launcher.Request> = []
-        let l = launcher.Launcher.new("web", rank.Recents {}, w.made_ms, mut out)
-        let s = Session { launcher: move l, out: move out, now: w.made_ms, world: move w }
-        s.launcher.step(.Opened { session: "web", clipboard: false }, s.now, mut s.out)
-        s.carry()
+    provide { rank.Libm, ui.WindowHost } {
+        let s = Session.new(move w)
+        s.still(reduced != 0)
         std.hot.box_new<Session>(move s)
     }
 }
 
 /// `at` is the time since the start, in milliseconds.
-priv fn step(id: u64, at: f64, move input: launcher.Input) needs { rank.Libm } {
+@inline
+priv fn with(id: u64, at: f64, act: |mut Session| -> ()) {
     let s = std.hot.box_take<Session>(id)
-    s.now = s.world.made_ms + at.to_u64()
-    s.hidden = false
-    s.outcome = ""
-    s.send(move input)
-    s.carry()
-    s.leave_screen()
-    if s.hidden {
-        s.send(.Hidden)
-        s.send(.Opened { session: "web", clipboard: false })
-        s.carry()
-    }
+    s.arrive(at)
+    act(mut s)
     std.hot.box_put<Session>(id, move s)
 }
 
-@export("sc_open")
-fn open(id: u64, at: f64, clipboard: u32) { provide { rank.Libm } { step(id, at, .Opened { session: "web", clipboard: clipboard != 0 }) } }
-
+/// Only the search, so that the page can time it. `sc_settle` does the rest.
 @export("sc_query")
-fn query(id: u64, at: f64, text: [u8]) { provide { rank.Libm } { step(id, at, .Query(std.text.from_utf8_lossy(text))) } }
-
-@export("sc_key")
-fn key(id: u64, at: f64, code: u32, mods: u32) {
-    let key: launcher.Key = match code {
-        DOWN => .Down
-        UP => .Up
-        ENTER => .Enter
-        ESCAPE => .Escape
-        DELETE => .Delete
-        _ => .Char(std.text.Char(code))
-    }
-    provide { rank.Libm } { step(id, at, .Key { key, mods: launcher.Mods { cmd: mods & CMD != 0, ctrl: mods & CTRL != 0 } }) }
+fn query(id: u64, at: f64, text: [u8]) {
+    provide { rank.Libm, ui.WindowHost } { with(id, at) { mut s => s.search(std.text.from_utf8_lossy(text)) } }
 }
 
-@export("sc_point")
-fn point(id: u64, at: f64, row: u32) { provide { rank.Libm } { step(id, at, .Pointed(row.to_u64())) } }
+@export("sc_settle")
+fn settle(id: u64, at: f64) { provide { rank.Libm, ui.WindowHost } { with(id, at) { mut s => s.found() } } }
+
+/// The new text of the field that has the keyboard, when that is not the search.
+@export("sc_edit")
+fn edit(id: u64, at: f64, text: [u8]) {
+    provide { rank.Libm, ui.WindowHost } { with(id, at) { mut s => s.type_in(std.text.from_utf8_lossy(text)) } }
+}
+
+@export("sc_open")
+fn open(id: u64, at: f64) { provide { rank.Libm, ui.WindowHost } { with(id, at) { mut s => s.open() } } }
+
+/// An event as the window of the Mac reports it.
+@export("sc_event")
+fn event(id: u64, at: f64, kind: u32, mods: u32, a: i32, b: i32) {
+    provide { rank.Libm, ui.WindowHost } { with(id, at) { mut s => s.route(kind, mods, a, b) } }
+}
 
 @export("sc_click")
-fn click(id: u64, at: f64, row: u32) { provide { rank.Libm } { step(id, at, .Clicked(row.to_u64())) } }
-
-@export("sc_leave_list")
-fn leave_list(id: u64, at: f64) { provide { rank.Libm } { step(id, at, .ChipClosed) } }
+fn click(id: u64, at: f64, row: u32) { provide { rank.Libm, ui.WindowHost } { with(id, at) { mut s => s.step(.Clicked(row.to_u64())) } } }
 
 @export("sc_tick")
-fn tick(id: u64, at: f64) { provide { rank.Libm } { step(id, at, .Tick) } }
+fn tick(id: u64, at: f64) { provide { rank.Libm, ui.WindowHost } { with(id, at) { mut s => s.tick() } } }
+
+/// Whether macOS, which here is the browser, is light, and whether it asks for less motion.
+@export("sc_system")
+fn system(id: u64, at: f64, light: u32, reduced: u32) {
+    provide { rank.Libm, ui.WindowHost } {
+        with(id, at) { mut s =>
+            s.light = light != 0
+            s.still(reduced != 0)
+            s.follow_look()
+        }
+    }
+}
+
+/// Paints when something has changed. Answers 1 while something still moves.
+@export("sc_frame")
+fn frame(id: u64, at: f64, all: u32) -> u32 {
+    let s = std.hot.box_take<Session>(id)
+    let moving = provide { rank.Libm, ui.WindowHost, Page } {
+        s.arrive(at)
+        if all != 0 { s.scene.invalidate() }
+        s.draw_frame()
+    }
+    std.hot.box_put<Session>(id, move s)
+    if moving { 1 } else { 0 }
+}
 
 @export("sc_state")
 fn state(id: u64) {
