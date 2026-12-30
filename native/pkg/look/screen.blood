@@ -1,16 +1,20 @@
 namespace look
 
-pub const WIDTH: f32 = 760.0
-pub const HEIGHT: f32 = 500.0
-pub const RADIUS: f32 = 14.0
-pub const BORDER: f32 = 1.0
-pub const FOOTER_H: f32 = 32.0
 const TOPBAR_H: f32 = 32.0
 
+/// The window's surface and outer edge. A column of `rim_box` inside it draws the inner edge.
 pub fn frame_box<Msg>(mut v: ui.View<Msg>, c: Colors) -> ui.Box {
     let style = v.style(ui.Style {
-        bg: .Some(c.back), radius: RADIUS, squircle: true, border_w: BORDER, border: .Some(c.line), clip_children: true,
-        pad: ui.Insets.all(BORDER),
+        bg: .Some(c.sheet), radius: RADIUS, squircle: true, border_w: RIM_W, border: .Some(c.rim_outer), clip_children: true,
+        pad: ui.Insets.all(RIM_W),
+    })
+    ui.Box { h: .Fill, style }
+}
+
+pub fn rim_box<Msg>(mut v: ui.View<Msg>, c: Colors) -> ui.Box {
+    let style = v.style(ui.Style {
+        radius: RADIUS - RIM_W, squircle: true, border_w: RIM_W, border: .Some(c.rim_inner), clip_children: true,
+        pad: ui.Insets.all(RIM_W),
     })
     ui.Box { h: .Fill, style }
 }
@@ -19,7 +23,8 @@ pub fn frame_box<Msg>(mut v: ui.View<Msg>, c: Colors) -> ui.Box {
 pub fn screen<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, title: str, c: Colors, close: Msg, body: |mut ui.View<Msg>| -> ()) {
     v.key(.Escape, ui.Mods {}, close.clone())
     let outer = frame_box(mut v, c)
-    v.col(key, outer) { mut v =>
+    let inner = rim_box(mut v, c)
+    v.col(key, outer) { mut v => v.col("rim", inner) { mut v =>
         let name = text_style(mut v, 13.0, ui.FACE_MEDIUM, c.ink)
         v.row("topbar", ui.Box { h: .Fixed(TOPBAR_H), gap: 10.0, align: .Center, pad: ui.Insets { left: 14.0, top: 10.0, right: 14.0, bottom: 0.0 } }) { mut v =>
             v.text_box("title", title, .Fill, .Hug, name)
@@ -30,7 +35,7 @@ pub fn screen<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, title: str, c: Colo
             v.button_styled("back", "esc to close", back, close.clone())
         }
         v.scroll("body", ui.Box { h: .Fill, pad: ui.Insets { left: 18.0, top: 12.0, right: 18.0, bottom: 18.0 } }) { mut v => body(mut v) }
-    }
+    } }
 }
 
 pub fn rule<Msg>(mut v: ui.View<Msg>, key: str, c: Colors) {
