@@ -6,8 +6,6 @@ const PAGE_W: f32 = 560.0
 const PAGE_FIELD_Y: f32 = 72.0
 const PAGE_NOTE_Y: f32 = 114.0
 const VALUE_W: f32 = 520.0
-const ROW_END: f32 = look.SPINE_X - look.INSET
-const TITLE_X: f32 = look.SPINE_X - look.INSET
 const CMD: ui.Mods = ui.Mods { cmd: true }
 
 pub fn draw(p: Preferences, mut v: ui.View<Input>) {
@@ -29,6 +27,11 @@ priv fn list(p: Preferences, mut v: ui.View<Input>, c: look.Colors) {
         v.key(.Left, ui.Mods {}, .Cycle { forward: false })
         v.key(.Right, ui.Mods {}, .Cycle { forward: true })
     }
+    let all = choosable(rows).to_i64()
+    v.key(.Up, ui.Mods {}, .Step { by: -1 })
+    v.key(.Down, ui.Mods {}, .Step { by: 1 })
+    v.key(.Up, CMD, .Step { by: -all })
+    v.key(.Down, CMD, .Step { by: all })
     let outer = look.frame_box(mut v, c)
     v.col("settings", outer) { mut v =>
         let inner = look.rim_box(mut v, c)
@@ -54,13 +57,12 @@ priv fn list(p: Preferences, mut v: ui.View<Input>, c: look.Colors) {
             tabs(p, mut v, c)
             v.spacer("under tabs", .Fill, .Fixed(LIST_Y - TABS_Y - look.TAB_H))
             if rows.is_empty() {
-                let none = v.style(ui.Style { font: ui.Font.aligned(look.TYPE_LABEL, ui.FACE_REGULAR, .Center), color: .Some(c.faint) })
-                v.text("none", "No matching preferences", none)
+                look.empty(mut v, "none", "No matching preferences", "Try another word, like backup or theme", c)
             } else {
                 rows_of(p, mut v, c, rows, at)
                 if at is .Some(i) { help(mut v, rows[i].row, c) }
             }
-            v.spacer("rest", .Fill, .Fill)
+            if !rows.is_empty() { v.spacer("rest", .Fill, .Fill) }
             // A result takes the footer's place for the name, as a toast does.
             look.footer(mut v, c, hints(controls, p.at.pill), if p.imported.is_empty() { TITLE } else { "✓ ${p.imported}" })
         }
@@ -82,7 +84,7 @@ priv fn back_button(mut v: ui.View<Input>, c: look.Colors, move press: Input) {
     v.button_box("back", "‹", .Fixed(BACK_SIZE), .Fixed(BACK_SIZE), back, move press)
 }
 
-/// Bound on the node that has the focus, so they come before the app's keys that scroll.
+/// Also on the node with the focus: there they come before the app's keys that scroll.
 priv fn arrows(mut v: ui.View<Input>, rows: Vec<Shown>) {
     let all = choosable(rows).to_i64()
     v.on_key(.Up, ui.Mods {}, .Step { by: -1 })
@@ -92,19 +94,11 @@ priv fn arrows(mut v: ui.View<Input>, rows: Vec<Shown>) {
 }
 
 priv fn tabs(p: Preferences, mut v: ui.View<Input>, c: look.Colors) {
-    let all = sections(p)
-    let pad = ui.Insets { left: look.SPINE_X, top: 0.0, right: look.SPINE_X, bottom: 0.0 }
-    v.row("tabs", ui.Box { h: .Fixed(look.TAB_H), gap: look.TAB_GAP, align: .Center, pad }) { mut v =>
-        for i in 0..all.len() {
-            let on = i == p.at.tab && p.at.filter.value.is_empty()
-            let style = v.style(ui.Style {
-                font: ui.Font.sized(look.TYPE_CHIP, look.WEIGHT_PILL), color: .Some(if on { c.title } else { c.dim }), hover_color: .Some(c.title),
-                bg: .Some(if on { c.fill_3 } else { ui.Color.clear() }), hover_bg: .Some(c.fill_3), radius: look.PILL_RADIUS,
-                pad: ui.Insets.xy(look.TAB_PAD_X, 5.0), focus_for: v.scope_id().child(all[i].title),
-            })
-            v.button_box(all[i].title, all[i].title, .Hug, .Fixed(look.TAB_H), style, .ShowSection(i))
-            v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
-        }
+    let names = [s.title.clone() for s in sections(p)]
+    // While the filter shows matches of every section, none is lit.
+    let on = if p.at.filter.value.is_empty() { p.at.tab } else { names.len() }
+    v.row("strip", ui.Box { h: .Fixed(look.TAB_H), pad: ui.Insets { left: look.SPINE_X, top: 0.0, right: look.SPINE_X, bottom: 0.0 } }) { mut v =>
+        look.choice(mut v, "tabs", names, on, c) { i => .ShowSection(i) }
     }
 }
 
@@ -138,43 +132,28 @@ priv fn rows_of(p: Preferences, mut v: ui.View<Input>, c: look.Colors, rows: Vec
 }
 
 priv fn draw_row(p: Preferences, mut v: ui.View<Input>, c: look.Colors, rows: Vec<Shown>, number: u64, on: bool, r: Row) {
-    let plain = ui.Style { radius: look.ROW_RADIUS, bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() }
-    let back: ui.Style = if !on {
-        ui.Style { hover_bg: .Some(c.hover), ..plain }
-    } else if c.shine is .Some(shine) {
-        ui.Style { gradient: .Some(shine.surface), border_w: 1.0, border: .Some(shine.edge), ..plain }
-    } else {
-        ui.Style { bg: .Some(c.active), border_w: look.RULE_W, border: .Some(c.active_rim), ..plain }
-    }
-    // Size zero paints nothing and still names the row for a screen reader.
-    v.button_box("row", r.title, .Fill, .Fill, v.style(ui.Style { font: ui.Font.sized(0.0, ui.FACE_REGULAR), ..back }), .Press { row: number, pill: 0 })
-    if r.controls.get_view(0) is .Some(.Switch { on: checked, .. }) { v.describe_switch(checked) }
-    arrows(mut v, rows)
-    v.row("content", ui.Box { h: .Fixed(look.ROW_H), gap: 8.0, align: .Center, pad: ui.Insets { left: TITLE_X, top: 0.0, right: ROW_END, bottom: 0.0 } }) { mut v =>
-        let name = look.text_style(mut v, look.TYPE_ROW, look.WEIGHT_ROW, if r.tone is .Danger { c.danger } else if on { c.title } else { c.ink })
-        v.text_box("title", r.title, .Fill, .Hug, name)
-        let quiet = v.style(ui.Style { font: ui.Font.aligned(look.TYPE_LABEL, ui.FACE_REGULAR, .Right), color: .Some(if on { c.title } else { c.dim }) })
-        if !r.value.is_empty() { v.col("value", ui.Box { w: .Hug, max_w: VALUE_W }) { mut v => v.text_box("text", r.value, .Hug, .Hug, quiet) } }
-        for i in 0..r.controls.len() {
-            match r.controls[i] {
-                .Switch { on: checked, .. } => switch(mut v, c, checked),
-                .Themes { chosen } => v.text_box("theme", look.THEME_NAMES[look.THEMES.find_index { t => t == chosen } ?? 0], .Hug, .Hug, quiet),
-                .Field { .. } => v.text_box("open", "›", .Hug, .Hug, quiet),
-                .Button { label, kind, enabled, hint, .. } => pill(mut v, c, i, label, kind, enabled, on && i == p.at.pill, hint, .Press { row: number, pill: i }),
+    v.stack("row", ui.Box { style: v.style(look.row_style(c, on)) }) { mut v =>
+        if r.controls.get_view(0) is .Some(.Switch { on: checked, .. }) {
+            look.switch_row(mut v, "switch", r.title, "", checked, c, .Press { row: number, pill: 0 })
+            return
+        }
+        // Size zero paints nothing and still names the row for a screen reader.
+        v.button_box("press", r.title, .Fill, .Fill, v.style(ui.Style { font: ui.Font.sized(0.0, ui.FACE_REGULAR), bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() }), .Press { row: number, pill: 0 })
+        arrows(mut v, rows)
+        v.row("content", ui.Box { h: .Fixed(look.ROW_H), gap: 8.0, align: .Center, pad: ui.Insets.xy(look.ROW_PAD, 0.0) }) { mut v =>
+            let name = look.text_style(mut v, look.TYPE_ROW, look.WEIGHT_ROW, if r.tone is .Danger { c.danger } else if on { c.title } else { c.ink })
+            v.text_box("title", r.title, .Fill, .Hug, name)
+            let quiet = v.style(ui.Style { font: ui.Font.aligned(look.TYPE_LABEL, ui.FACE_REGULAR, .Right), color: .Some(if on { c.title } else { c.dim }) })
+            if !r.value.is_empty() { v.col("value", ui.Box { w: .Hug, max_w: VALUE_W }) { mut v => v.text_box("text", r.value, .Hug, .Hug, quiet) } }
+            for i in 0..r.controls.len() {
+                match r.controls[i] {
+                    .Switch { .. } => {},
+                    .Themes { chosen } => v.text_box("theme", look.THEME_NAMES[look.THEMES.find_index { t => t == chosen } ?? 0], .Hug, .Hug, quiet),
+                    .Field { .. } => v.text_box("open", "›", .Hug, .Hug, quiet),
+                    .Button { label, kind, enabled, hint, .. } => pill(mut v, c, i, label, kind, enabled, on && i == p.at.pill, hint, .Press { row: number, pill: i }),
+                }
             }
         }
-    }
-}
-
-priv fn switch(mut v: ui.View<Input>, c: look.Colors, on: bool) {
-    let thumb_w = look.SWITCH_H - 2.0 * look.SWITCH_INSET
-    let track = v.style(ui.Style {
-        corners: .Capsule, bg: .Some(if on { c.accent_fill } else { c.fill_2 }), border_w: look.RULE_W, border: .Some(if on { c.accent_rim } else { c.line_strong }),
-        pad: ui.Insets { left: if on { look.SWITCH_W - thumb_w - look.SWITCH_INSET } else { look.SWITCH_INSET }, top: look.SWITCH_INSET, right: 0.0, bottom: 0.0 },
-    })
-    let thumb = v.style(ui.Style { corners: .Circle, bg: .Some(if on { c.knob_on } else { c.knob_off }) })
-    v.col("switch", ui.Box { w: .Fixed(look.SWITCH_W), h: .Fixed(look.SWITCH_H), style: track }) { mut v =>
-        v.rect("thumb", ui.Box { w: .Fixed(thumb_w), h: .Fixed(thumb_w), style: thumb })
     }
 }
 
@@ -233,15 +212,8 @@ priv fn page(p: Preferences, mut v: ui.View<Input>, c: look.Colors, field: Field
                     v.text_box("title", title, .Fill, .Hug, name)
                 }
                 v.col("search", ui.Box { pad: ui.Insets { left: side, top: PAGE_FIELD_Y - look.SEARCH_H, right: side, bottom: 0.0 } }) { mut v =>
-                    let value = p.text_in(field)
-                    let style = v.style(ui.Style {
-                        font: ui.Font.sized(look.TYPE_LABEL, ui.FACE_REGULAR), color: .Some(if value.value.is_empty() { c.faint } else { c.title }), caret_ink: .Some(c.caret),
-                        bg: .Some(c.fill_3), hover_bg: .Some(c.fill_3), pressed_bg: .Some(c.fill_3), radius: look.FIELD_RADIUS,
-                        border_w: 1.0, border: .Some(c.accent_rim), hover_border: .Some(c.accent_rim), pressed_border: .Some(c.accent_rim),
-                        pad: ui.Insets.xy(look.FIELD_PAD_X - 1.0, 8.0),
-                    })
                     // The id of the filter: the focus stays where it was.
-                    v.text_field("filter", placeholder, value, ui.FieldSpec { h: .Fixed(look.FIELD_H), style }) { move change => .Typed { field, change } }
+                    look.field(mut v, "filter", placeholder, p.text_in(field), c) { move change => .Typed { field, change } }
                     v.on_input { move e => if e.kind is .Blur { .Send(.Left(field)) } else { .Pass } }
                 }
             }
