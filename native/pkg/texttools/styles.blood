@@ -1,10 +1,35 @@
 namespace texttools;
 
-priv const SMALL_CAPS_LOWER: [u32; 26] = [
-    0x1d00, 0x0299, 0x1d04, 0x1d05, 0x1d07, 0xa730, 0x0262, 0x029c, 0x026a,
-    0x1d0a, 0x1d0b, 0x029f, 0x1d0d, 0x0274, 0x1d0f, 0x1d18, 0xa7af, 0x0280,
-    0xa731, 0x1d1b, 0x1d1c, 0x1d20, 0x1d21, 0x0078, 0x028f, 0x1d22,
-]
+priv fn small_cap(i: u8) -> u32 {
+    match i {
+        0 => 0x1d00,
+        1 => 0x0299,
+        2 => 0x1d04,
+        3 => 0x1d05,
+        4 => 0x1d07,
+        5 => 0xa730,
+        6 => 0x0262,
+        7 => 0x029c,
+        8 => 0x026a,
+        9 => 0x1d0a,
+        10 => 0x1d0b,
+        11 => 0x029f,
+        12 => 0x1d0d,
+        13 => 0x0274,
+        14 => 0x1d0f,
+        15 => 0x1d18,
+        16 => 0xa7af,
+        17 => 0x0280,
+        18 => 0xa731,
+        19 => 0x1d1b,
+        20 => 0x1d1c,
+        21 => 0x1d20,
+        22 => 0x1d21,
+        23 => 0x0078,
+        24 => 0x028f,
+        _ => 0x1d22,
+    }
+}
 
 priv fn script_scalar(b: u8) -> u32 {
     if std.text.is_ascii_upper(b) {
@@ -94,7 +119,7 @@ priv fn font_scalar(c: Change, b: u8) -> u32 {
         Change.Fraktur => fraktur_scalar(b)
         Change.DoubleStruck => double_struck_scalar(b)
         Change.SmallCaps => {
-            if std.text.is_ascii_lower(b) { SMALL_CAPS_LOWER[(b - 'a').to_u64()] }
+            if std.text.is_ascii_lower(b) { small_cap(b - 'a') }
             else { b.to_u32() }
         }
         Change.Fullwidth => {

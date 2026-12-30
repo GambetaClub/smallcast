@@ -1,0 +1,106 @@
+namespace texttools.bench;
+
+priv const NOW: i64 = 1700000000
+
+priv fn decoded(hex: str) -> str {
+    let bytes = std.enc.hex_decode_vec(hex) ?? return ""
+    std.bytes.to_str(bytes) ?? ""
+}
+
+priv fn time_answer(q: str, now: i64, random: [u8]) -> (u64, u64) {
+    let reps: u64 = 1
+    loop {
+        let allocs = std.perf.heap_allocs()
+        let from = std.perf.now_ns()
+        for _ in 0..reps {
+            texttools.answer(q, now, random).is_some().black_box()
+        }
+        let spent = std.perf.now_ns() - from
+        if spent >= 200_000 || reps >= 65536 { return (spent / reps, (std.perf.heap_allocs() - allocs) / reps) }
+        reps = reps * 4
+    }
+}
+
+priv fn time_inline(q: str) -> (u64, u64) {
+    let reps: u64 = 1
+    loop {
+        let allocs = std.perf.heap_allocs()
+        let from = std.perf.now_ns()
+        for _ in 0..reps {
+            texttools.typed_change(q).is_some().black_box()
+        }
+        let spent = std.perf.now_ns() - from
+        if spent >= 200_000 || reps >= 65536 { return (spent / reps, (std.perf.heap_allocs() - allocs) / reps) }
+        reps = reps * 4
+    }
+}
+
+priv fn time_inspect(q: str, now: i64) -> (u64, u64) {
+    let reps: u64 = 1
+    loop {
+        let allocs = std.perf.heap_allocs()
+        let from = std.perf.now_ns()
+        for _ in 0..reps {
+            texttools.inspect(q, now, |t: i64| -> i64 { 0 }).is_some().black_box()
+        }
+        let spent = std.perf.now_ns() - from
+        if spent >= 200_000 || reps >= 65536 { return (spent / reps, (std.perf.heap_allocs() - allocs) / reps) }
+        reps = reps * 4
+    }
+}
+
+priv fn time_offers(sel: str, q: str) -> (u64, u64) {
+    let reps: u64 = 1
+    loop {
+        let allocs = std.perf.heap_allocs()
+        let from = std.perf.now_ns()
+        for _ in 0..reps {
+            let rows = texttools.offers(sel, q)
+            for o in rows {
+                let result = texttools.apply(o.change, sel) ?? ""
+                texttools.preview_line(result, 56).len().black_box()
+            }
+            rows.len().black_box()
+        }
+        let spent = std.perf.now_ns() - from
+        if spent >= 200_000 || reps >= 65536 { return (spent / reps, (std.perf.heap_allocs() - allocs) / reps) }
+        reps = reps * 4
+    }
+}
+
+priv fn time_names(sel: str, q: str) -> (u64, u64) {
+    let reps: u64 = 1
+    loop {
+        let allocs = std.perf.heap_allocs()
+        let from = std.perf.now_ns()
+        for _ in 0..reps {
+            texttools.offers(sel, q).len().black_box()
+        }
+        let spent = std.perf.now_ns() - from
+        if spent >= 200_000 || reps >= 65536 { return (spent / reps, (std.perf.heap_allocs() - allocs) / reps) }
+        reps = reps * 4
+    }
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    let random: Vec<u8> = []
+    for i: u64 in 0..64u64 { random.push(((i * 7 + 3) % 256).to_u8()) }
+    let lines = std.text.split(std.sys.Fs.read_text(args[0])?, "\n")
+    for n: u64 in 0..lines.len() {
+        if lines[n].len() == 0 { continue }
+        let f = std.text.split(lines[n], " ")
+        let q = decoded(f[1])
+        let sel = decoded(f[2])
+        let (ns, allocs): (u64, u64) = match f[0] {
+            "answer" => time_answer(q, NOW, random)
+            "inline" => time_inline(q)
+            "inspect" => time_inspect(q, NOW)
+            "offers" => time_offers(sel, q)
+            "names" => time_names(sel, q)
+            _ => (0, 0)
+        }
+        std.sys.Stdio.write_out("$n\t$ns\t$allocs\n")?
+    }
+}

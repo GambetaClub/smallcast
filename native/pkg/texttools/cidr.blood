@@ -42,16 +42,19 @@ priv fn push_ipv4(mut out: std.bytes.Bytes, ip: u64) {
 priv fn ipv4(ip: u64) -> str {
     let out = std.bytes.Bytes.with_capacity(16)
     push_ipv4(mut out, ip)
-    into_str(out)
+    into_str(move out)
 }
 
-priv fn commas(n: u64) -> str {
+priv fn push_commas(mut out: std.bytes.Bytes, n: u64) {
     let raw = "$n"
-    if raw.len() <= 3 { return raw }
-    let out = std.bytes.Bytes.with_capacity(raw.len() + raw.len() / 3)
     for i: u64 in 0..raw.len() {
         if i > 0 && (raw.len() - i) % 3 == 0 { out.push_byte(',') }
         out.push_byte(raw.byte(i))
     }
-    into_str(out)
+}
+
+priv fn commas(n: u64) -> str {
+    let out = std.bytes.Bytes.with_capacity(26)
+    push_commas(mut out, n)
+    into_str(move out)
 }

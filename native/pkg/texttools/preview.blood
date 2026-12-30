@@ -35,7 +35,7 @@ priv fn preview(text: str) -> str {
         i = take
         gap = true
     }
-    shortened(into_str(buf))
+    shortened(into_str(move buf))
 }
 
 priv fn json_preview(text: str) -> str {
@@ -77,5 +77,5 @@ priv fn json_preview(text: str) -> str {
         }
         i += 1
     }
-    shortened(into_str(buf))
+    shortened(into_str(move buf))
 }

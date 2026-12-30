@@ -337,7 +337,7 @@ priv fn hex_views(s: str) -> (str, str) {
         }
     }
     if s.len() > 16 { short.push_str(" …") }
-    (into_str(short), into_str(full))
+    (into_str(move short), into_str(move full))
 }
 
 priv fn base64_source(s: str) -> Option<str> {
@@ -379,7 +379,7 @@ priv fn binary(ip: u64) -> str {
         let v = (ip >> ((3 - k) * 8)) & 255
         for bit: u64 in 0..8 { out.push_byte(if ((v >> (7 - bit)) & 1) != 0 { '1' } else { '0' }) }
     }
-    into_str(out)
+    into_str(move out)
 }
 
 priv fn address_range(net: u64) -> str {
@@ -524,7 +524,7 @@ priv fn inspect_timestamp(s: str, now_s: i64, zone: |i64| -> i64) -> Option<View
         "ISO-8601   $iso",
         "UTC        $utc",
         "Local      $local ($label)",
-        "Weekday    ${WEEKDAY_LONG[weekday_index(day)]}",
+        "Weekday    ${weekday_long(weekday_index(day))}",
         "Relative   $rel",
         "Seconds    $seconds",
         "Millis     $millis",

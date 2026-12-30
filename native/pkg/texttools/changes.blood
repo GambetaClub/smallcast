@@ -32,141 +32,151 @@ pub enum Change {
     Fullwidth,
 }
 
-priv const TITLES: [str; 25] = [
-    "Strip Tracking URL",
-    "Pretty JSON",
-    "UPPERCASE",
-    "lowercase",
-    "Title Case",
-    "kebab-case",
-    "snake_case",
-    "camelCase",
-    "Single Line",
-    "Trim & Clean",
-    "Wrap in Backticks",
-    "URL Encode",
-    "URL Decode",
-    "Reverse",
-    "Monospace",
-    "Bold",
-    "Italic",
-    "Bold Italic",
-    "Script",
-    "Bold Script",
-    "Small Caps",
-    "Strikethrough",
-    "Fraktur",
-    "Double-Struck",
-    "Fullwidth",
-]
-priv const TITLES_LOW: [str; 25] = [
-    "strip tracking url",
-    "pretty json",
-    "uppercase",
-    "lowercase",
-    "title case",
-    "kebab-case",
-    "snake_case",
-    "camelcase",
-    "single line",
-    "trim & clean",
-    "wrap in backticks",
-    "url encode",
-    "url decode",
-    "reverse",
-    "monospace",
-    "bold",
-    "italic",
-    "bold italic",
-    "script",
-    "bold script",
-    "small caps",
-    "strikethrough",
-    "fraktur",
-    "double-struck",
-    "fullwidth",
-]
-priv const SLUGS: [str; 25] = [
-    "strip-tracking-url",
-    "pretty-json",
-    "uppercase",
-    "lowercase",
-    "title-case",
-    "kebab-case",
-    "snake-case",
-    "camel-case",
-    "single-line",
-    "trim-clean",
-    "wrap-backticks",
-    "url-encode",
-    "url-decode",
-    "reverse",
-    "monospace",
-    "bold",
-    "italic",
-    "bold-italic",
-    "script",
-    "bold-script",
-    "small-caps",
-    "strikethrough",
-    "fraktur",
-    "double-struck",
-    "fullwidth",
-]
-priv const SYMBOLS: [str; 25] = [
-    "link.badge.plus",
-    "curlybraces",
-    "textformat.size.larger",
-    "textformat.size.smaller",
-    "textformat",
-    "wand.and.stars",
-    "wand.and.stars",
-    "wand.and.stars",
-    "wand.and.stars",
-    "scissors",
-    "chevron.left.forwardslash.chevron.right",
-    "link",
-    "link",
-    "arrow.left.arrow.right",
-    "textformat",
-    "textformat",
-    "textformat",
-    "textformat",
-    "textformat",
-    "textformat",
-    "textformat",
-    "textformat",
-    "textformat",
-    "textformat",
-    "textformat",
-]
-priv const KEYWORDS: [str; 25] = [
-    "strip tracking url utm clean link params query transform transforms selection",
-    "pretty json prettyjson format indent beautify transform transforms selection",
-    "uppercase upper allcaps caps case transform transforms selection",
-    "lowercase lower small case transform transforms selection",
-    "title case titlecase capitalize headline transform transforms selection",
-    "kebab-case kebab kebabcase slug slugify dash hyphen case transform transforms selection",
-    "snake_case snake snakecase underscore identifier case transform transforms selection",
-    "camelcase camel variable identifier case transform transforms selection",
-    "single line singleline oneline unwrap join collapse newline transform transforms selection",
-    "trim clean strip whitespace spaces indent transform transforms selection",
-    "wrap backticks backtick inline quote markdown transform transforms selection",
-    "url encode urlencode percent escape uri query transform transforms selection",
-    "url decode urldecode unurl percent unescape uri query transform transforms selection",
-    "reverse rev backwards flip mirror transform transforms selection",
-    "monospace mono teletype fixed font fonts fancy unicode transform transforms selection",
-    "bold sans strong heavy font fonts fancy unicode transform transforms selection",
-    "italic italics oblique emphasis font fonts fancy unicode transform transforms selection",
-    "bold italic bolditalic emphasis font fonts fancy unicode transform transforms selection",
-    "script cursive handwriting font fonts fancy unicode transform transforms selection",
-    "bold script boldscript cursive font fonts fancy unicode transform transforms selection",
-    "small caps smallcaps petite typography font fonts fancy unicode transform transforms selection",
-    "strikethrough strike crossout crossed font fonts fancy unicode transform transforms selection",
-    "fraktur gothic blackletter medieval font fonts fancy unicode transform transforms selection",
-    "double struck doublestruck blackboard hollow math font fonts fancy unicode transform transforms selection",
-    "fullwidth wide vaporwave font fonts fancy unicode transform transforms selection",
-]
+priv fn title_of(i: u64) -> str {
+    match i {
+        0 => "Strip Tracking URL",
+        1 => "Pretty JSON",
+        2 => "UPPERCASE",
+        3 => "lowercase",
+        4 => "Title Case",
+        5 => "kebab-case",
+        6 => "snake_case",
+        7 => "camelCase",
+        8 => "Single Line",
+        9 => "Trim & Clean",
+        10 => "Wrap in Backticks",
+        11 => "URL Encode",
+        12 => "URL Decode",
+        13 => "Reverse",
+        14 => "Monospace",
+        15 => "Bold",
+        16 => "Italic",
+        17 => "Bold Italic",
+        18 => "Script",
+        19 => "Bold Script",
+        20 => "Small Caps",
+        21 => "Strikethrough",
+        22 => "Fraktur",
+        23 => "Double-Struck",
+        _ => "Fullwidth",
+    }
+}
+priv fn title_low(i: u64) -> str {
+    match i {
+        0 => "strip tracking url",
+        1 => "pretty json",
+        2 => "uppercase",
+        3 => "lowercase",
+        4 => "title case",
+        5 => "kebab-case",
+        6 => "snake_case",
+        7 => "camelcase",
+        8 => "single line",
+        9 => "trim & clean",
+        10 => "wrap in backticks",
+        11 => "url encode",
+        12 => "url decode",
+        13 => "reverse",
+        14 => "monospace",
+        15 => "bold",
+        16 => "italic",
+        17 => "bold italic",
+        18 => "script",
+        19 => "bold script",
+        20 => "small caps",
+        21 => "strikethrough",
+        22 => "fraktur",
+        23 => "double-struck",
+        _ => "fullwidth",
+    }
+}
+priv fn slug_of(i: u64) -> str {
+    match i {
+        0 => "strip-tracking-url",
+        1 => "pretty-json",
+        2 => "uppercase",
+        3 => "lowercase",
+        4 => "title-case",
+        5 => "kebab-case",
+        6 => "snake-case",
+        7 => "camel-case",
+        8 => "single-line",
+        9 => "trim-clean",
+        10 => "wrap-backticks",
+        11 => "url-encode",
+        12 => "url-decode",
+        13 => "reverse",
+        14 => "monospace",
+        15 => "bold",
+        16 => "italic",
+        17 => "bold-italic",
+        18 => "script",
+        19 => "bold-script",
+        20 => "small-caps",
+        21 => "strikethrough",
+        22 => "fraktur",
+        23 => "double-struck",
+        _ => "fullwidth",
+    }
+}
+priv fn symbol_of(i: u64) -> str {
+    match i {
+        0 => "link.badge.plus",
+        1 => "curlybraces",
+        2 => "textformat.size.larger",
+        3 => "textformat.size.smaller",
+        4 => "textformat",
+        5 => "wand.and.stars",
+        6 => "wand.and.stars",
+        7 => "wand.and.stars",
+        8 => "wand.and.stars",
+        9 => "scissors",
+        10 => "chevron.left.forwardslash.chevron.right",
+        11 => "link",
+        12 => "link",
+        13 => "arrow.left.arrow.right",
+        14 => "textformat",
+        15 => "textformat",
+        16 => "textformat",
+        17 => "textformat",
+        18 => "textformat",
+        19 => "textformat",
+        20 => "textformat",
+        21 => "textformat",
+        22 => "textformat",
+        23 => "textformat",
+        _ => "textformat",
+    }
+}
+priv fn keywords_of(i: u64) -> str {
+    match i {
+        0 => "strip tracking url utm clean link params query transform transforms selection",
+        1 => "pretty json prettyjson format indent beautify transform transforms selection",
+        2 => "uppercase upper allcaps caps case transform transforms selection",
+        3 => "lowercase lower small case transform transforms selection",
+        4 => "title case titlecase capitalize headline transform transforms selection",
+        5 => "kebab-case kebab kebabcase slug slugify dash hyphen case transform transforms selection",
+        6 => "snake_case snake snakecase underscore identifier case transform transforms selection",
+        7 => "camelcase camel variable identifier case transform transforms selection",
+        8 => "single line singleline oneline unwrap join collapse newline transform transforms selection",
+        9 => "trim clean strip whitespace spaces indent transform transforms selection",
+        10 => "wrap backticks backtick inline quote markdown transform transforms selection",
+        11 => "url encode urlencode percent escape uri query transform transforms selection",
+        12 => "url decode urldecode unurl percent unescape uri query transform transforms selection",
+        13 => "reverse rev backwards flip mirror transform transforms selection",
+        14 => "monospace mono teletype fixed font fonts fancy unicode transform transforms selection",
+        15 => "bold sans strong heavy font fonts fancy unicode transform transforms selection",
+        16 => "italic italics oblique emphasis font fonts fancy unicode transform transforms selection",
+        17 => "bold italic bolditalic emphasis font fonts fancy unicode transform transforms selection",
+        18 => "script cursive handwriting font fonts fancy unicode transform transforms selection",
+        19 => "bold script boldscript cursive font fonts fancy unicode transform transforms selection",
+        20 => "small caps smallcaps petite typography font fonts fancy unicode transform transforms selection",
+        21 => "strikethrough strike crossout crossed font fonts fancy unicode transform transforms selection",
+        22 => "fraktur gothic blackletter medieval font fonts fancy unicode transform transforms selection",
+        23 => "double struck doublestruck blackboard hollow math font fonts fancy unicode transform transforms selection",
+        _ => "fullwidth wide vaporwave font fonts fancy unicode transform transforms selection",
+    }
+}
 
 pub fn change_at(i: u64) -> Change {
     match i {
@@ -228,10 +238,10 @@ priv fn index(c: Change) -> u64 {
     }
 }
 
-pub fn Change.title(c: Change) -> str { TITLES[index(c)].clone() }
-pub fn Change.slug(c: Change) -> str { SLUGS[index(c)].clone() }
-pub fn Change.symbol(c: Change) -> str { SYMBOLS[index(c)].clone() }
-pub fn Change.keywords(c: Change) -> str { KEYWORDS[index(c)].clone() }
+pub fn Change.title(c: Change) -> str { title_of(index(c)) }
+pub fn Change.slug(c: Change) -> str { slug_of(index(c)) }
+pub fn Change.symbol(c: Change) -> str { symbol_of(index(c)) }
+pub fn Change.keywords(c: Change) -> str { keywords_of(index(c)) }
 pub fn Change.is_font(c: Change) -> bool { index(c) >= 14 }
 
 priv fn available_size(selection: str) -> bool {
@@ -289,7 +299,7 @@ priv fn restyled(change: Change, raw: str) -> str {
             i = end
         }
     }
-    into_str(out)
+    into_str(move out)
 }
 
 priv fn upper_follows(raw: str, at: u64) -> bool {
@@ -331,7 +341,7 @@ priv fn joined_words(raw: str, separator: u8) -> str {
         i = end
     }
     if words == 0 { return std.text.trim(raw) }
-    into_str(out)
+    into_str(move out)
 }
 
 priv fn title_case(raw: str) -> str {
@@ -353,7 +363,7 @@ priv fn title_case(raw: str) -> str {
         }
         i = end
     }
-    into_str(out)
+    into_str(move out)
 }
 
 priv fn reversed(raw: str) -> str {
@@ -364,7 +374,7 @@ priv fn reversed(raw: str) -> str {
         out.push_str(raw[prev..at])
         at = prev
     }
-    into_str(out)
+    into_str(move out)
 }
 
 priv fn single_line(raw: str) -> str {
@@ -382,7 +392,7 @@ priv fn single_line(raw: str) -> str {
             out.push_byte(b)
         }
     }
-    into_str(out)
+    into_str(move out)
 }
 
 priv fn trim_lines(raw: str) -> str {
@@ -396,7 +406,7 @@ priv fn trim_lines(raw: str) -> str {
         out.push_byte('\n')
         start = at + 1
     }
-    let all = into_str(out)
+    let all = into_str(move out)
     std.text.trim(all)
 }
 

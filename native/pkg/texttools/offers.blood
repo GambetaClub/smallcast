@@ -141,7 +141,25 @@ priv fn has_keyword(keywords: str, term: str) -> bool {
     false
 }
 
+// Every word of the slugs and keywords: a term found nowhere in it matches no change.
+priv const VOCABULARY: str = "strip-tracking-url pretty-json uppercase lowercase title-case kebab-case snake-case camel-case single-line trim-clean wrap-backticks url-encode url-decode reverse monospace bold italic bold-italic script bold-script small-caps strikethrough fraktur double-struck fullwidth strip tracking url utm clean link params query transform transforms selection pretty json prettyjson format indent beautify upper allcaps caps case lower small title titlecase capitalize headline kebab kebabcase slug slugify dash hyphen snake_case snake snakecase underscore identifier camelcase camel variable single line singleline oneline unwrap join collapse newline trim whitespace spaces wrap backticks backtick inline quote markdown encode urlencode percent escape uri decode urldecode unurl unescape rev backwards flip mirror mono teletype fixed font fonts fancy unicode sans strong heavy italics oblique emphasis bolditalic cursive handwriting boldscript smallcaps petite typography strike crossout crossed gothic blackletter medieval double struck doublestruck blackboard hollow math wide vaporwave"
+
+priv fn unknown_term(q: str, terms: u64) -> bool {
+    let at: u64 = 0
+    loop {
+        let (start, end) = std.text.next_word(q, at)
+        if start >= q.len() { return false }
+        at = end
+        let t: view str = q[start..end]
+        if terms >= 2 && (t == "in" || t == "to" || t == "as") { continue }
+        if !VOCABULARY.contains(t) { return true }
+    }
+}
+
 priv fn score(i: u64, query: str, terms: u64) -> (i64, u64) {
+    let title = title_low(i)
+    let slug = slug_of(i)
+    let keywords = keywords_of(i)
     let total: i64 = 0
     let mask: u64 = 0
     let matched: u64 = 0
@@ -152,21 +170,22 @@ priv fn score(i: u64, query: str, terms: u64) -> (i64, u64) {
         at = end
         let t: view str = query[start..end]
         if terms >= 2 && (t == "in" || t == "to" || t == "as") {
-            let (_, hl) = title_score(TITLES_LOW[i], t)
+            let (_, hl) = title_score(title, t)
             mask = mask | hl
             continue
         }
         if t.len() < 3 { return (0, 0) }
         matched += 1
-        let (in_title, hl) = title_score(TITLES_LOW[i], t)
+        if !keywords.contains(t) && !slug.contains(t) { return (0, 0) }
+        let (in_title, hl) = title_score(title, t)
         if in_title > 0 {
             total += in_title
             mask = mask | hl
-        } else if SLUGS[i] == t {
+        } else if slug == t {
             total += 2400
-        } else if SLUGS[i].starts_with(t) {
+        } else if slug.starts_with(t) {
             total += 1950
-        } else if has_keyword(KEYWORDS[i], t) || (t == "sel" && has_keyword(KEYWORDS[i], "selection")) {
+        } else if has_keyword(keywords, t) || (t == "sel" && has_keyword(keywords, "selection")) {
             total += if category_term(t) { 1200 } else { 1750 }
         } else {
             return (0, 0)
@@ -228,7 +247,7 @@ priv fn contextual(selection: str) -> Vec<Offer> {
 priv fn matching(selection: str, q: str) -> Vec<Offer> {
     let out: Vec<Offer> = []
     let terms = term_count(q)
-    if terms == 0 { return out }
+    if terms == 0 || unknown_term(q, terms) { return out }
     let (first_start, first_end) = std.text.next_word(q, 0)
     let category = terms == 1 && category_term(q[first_start..first_end])
     let trigger = named(q, terms)
@@ -238,7 +257,7 @@ priv fn matching(selection: str, q: str) -> Vec<Offer> {
         let change = change_at(i)
         if !available(change, selection) { continue }
         let contextual = change == Change.StripTrackingUrl || change == Change.PrettyJson
-        let exact = q == TITLES_LOW[i] || q == SLUGS[i]
+        let exact = q == title_low(i) || q == slug_of(i)
         let spread = i.to_i64() * 4
         let offer = if exact || (trigger is .Some(k) && k == change) {
             let bonus: i64 = if contextual { 400 } else { 0 }

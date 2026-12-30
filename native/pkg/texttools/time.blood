@@ -1,9 +1,44 @@
 namespace texttools;
 
 priv const DAY_S: i64 = 86400
-priv const WEEKDAY_SHORT: [str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-priv const WEEKDAY_LONG: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
-priv const MONTHS: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+priv fn weekday_short(i: u64) -> str {
+    match i {
+        0 => "Sun",
+        1 => "Mon",
+        2 => "Tue",
+        3 => "Wed",
+        4 => "Thu",
+        5 => "Fri",
+        _ => "Sat",
+    }
+}
+priv fn weekday_long(i: u64) -> str {
+    match i {
+        0 => "Sunday",
+        1 => "Monday",
+        2 => "Tuesday",
+        3 => "Wednesday",
+        4 => "Thursday",
+        5 => "Friday",
+        _ => "Saturday",
+    }
+}
+priv fn month_short(i: u64) -> str {
+    match i {
+        0 => "Jan",
+        1 => "Feb",
+        2 => "Mar",
+        3 => "Apr",
+        4 => "May",
+        5 => "Jun",
+        6 => "Jul",
+        7 => "Aug",
+        8 => "Sep",
+        9 => "Oct",
+        10 => "Nov",
+        _ => "Dec",
+    }
+}
 
 priv fn floor_div(a: i64, b: i64) -> i64 { std.i64.div_floor(a, b) }
 priv fn floor_mod(a: i64, b: i64) -> i64 { std.i64.rem_floor(a, b) }
@@ -82,8 +117,8 @@ priv fn iso_utc(t: i64, millis: u64) -> str {
 priv fn local_long(local_s: i64) -> str {
     let day = floor_div(local_s, DAY_S)
     let (y, m, d) = civil_from_days(day)
-    let month = MONTHS[if m >= 1 && m <= 12 { m - 1 } else { 11 }]
-    "${WEEKDAY_SHORT[weekday_index(day)]} $month $d, $y ${hms(floor_mod(local_s, DAY_S))}"
+    let month = month_short(m - 1)
+    "${weekday_short(weekday_index(day))} $month $d, $y ${hms(floor_mod(local_s, DAY_S))}"
 }
 
 priv fn relative(t: i64, now_s: i64) -> str {

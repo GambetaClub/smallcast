@@ -157,7 +157,7 @@ priv fn inspect_cron(s: str, now_s: i64, zone: |i64| -> i64) -> Option<View> {
         if i == 0 { first = utc }
         let day = floor_div(local, DAY_S)
         let label: str = if off == 0 { "UTC" } else { utc_label(off) }
-        lines.push("${i + 1}. ${WEEKDAY_SHORT[weekday_index(day)]} ${ymd(day)} ${hm(floor_mod(local, DAY_S))} $label · ${relative(utc, now_s)}")
+        lines.push("${i + 1}. ${weekday_short(weekday_index(day))} ${ymd(day)} ${hm(floor_mod(local, DAY_S))} $label · ${relative(utc, now_s)}")
     }
     let status: str = if runs.len() > 0 { "Next ${relative(first, now_s)}" } else { "No upcoming run" }
     let tone: u8 = if runs.len() > 0 { 1 } else { 2 }

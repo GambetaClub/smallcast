@@ -45,7 +45,7 @@ pub fn password(random: [u8]) -> Option<str> {
         let v = random[i].to_u64()
         if v >= limit { continue }
         out.push_byte(PASSWORD_ALPHABET.byte(v % n))
-        if out.len() == PASSWORD_LENGTH { return .Some(into_str(out)) }
+        if out.len() == PASSWORD_LENGTH { return .Some(into_str(move out)) }
     }
     .None
 }
@@ -59,7 +59,7 @@ pub fn uuid(random: [u8]) -> Option<str> {
         let v = if i == 6 { (b & 0x0f) | 0x40 } else if i == 8 { (b & 0x3f) | 0x80 } else { b }
         out.push_hex(v.to_u64(), 2, std.enc.Case.Lower)
     }
-    .Some(into_str(out))
+    .Some(into_str(move out))
 }
 
 priv fn random_answer(kind: RandomKind, random: [u8]) -> Option<Answer> {
@@ -113,9 +113,23 @@ priv fn url_answer(s: str) -> Option<Answer> {
 
 priv fn cidr_answer(s: str) -> Option<Answer> {
     let c = cidr(s) ?? return .None
-    let range = "${ipv4(c.first)} - ${ipv4(c.last)}"
-    let subtitle = "Mask ${ipv4(c.mask)} · Net ${ipv4(c.net)} · Bcast ${ipv4(c.bcast)}"
-    .Some(Answer { title: "$range · ${commas(c.usable)} hosts", subtitle, copy_text: range, category: "CIDR", symbol: "network" })
+    let range = std.bytes.Bytes.with_capacity(40)
+    push_ipv4(mut range, c.first)
+    range.push_str(" - ")
+    push_ipv4(mut range, c.last)
+    let title = std.bytes.Bytes.with_capacity(64)
+    title.push_bytes(range.view_of())
+    title.push_str(" · ")
+    push_commas(mut title, c.usable)
+    title.push_str(" hosts")
+    let subtitle = std.bytes.Bytes.with_capacity(80)
+    subtitle.push_str("Mask ")
+    push_ipv4(mut subtitle, c.mask)
+    subtitle.push_str(" · Net ")
+    push_ipv4(mut subtitle, c.net)
+    subtitle.push_str(" · Bcast ")
+    push_ipv4(mut subtitle, c.bcast)
+    .Some(Answer { title: into_str(move title), subtitle: into_str(move subtitle), copy_text: into_str(move range), category: "CIDR", symbol: "network" })
 }
 
 priv fn cron_answer(s: str) -> Option<Answer> {
@@ -160,13 +174,15 @@ pub fn answer(text: str, now_s: i64, random: [u8]) -> Option<Answer> {
     if first == '{' || first == '[' {
         if json_answer(s) is .Some(a) { return .Some(a) }
     }
-    if random_kind(s) is .Some(kind) { return random_answer(kind, random) }
-    if command_answer(s) is .Some(a) { return .Some(a) }
-    if first == 'e' {
-        if jwt_answer(s, now_s) is .Some(a) { return .Some(a) }
-    }
-    if first == 'h' || first == 'H' {
-        if url_answer(s) is .Some(a) { return .Some(a) }
+    match std.text.ascii_lower(first) {
+        'u' | 'g' | 'p' => {
+            if random_kind(s) is .Some(kind) { return random_answer(kind, random) }
+            if command_answer(s) is .Some(a) { return .Some(a) }
+        }
+        'b' => if command_answer(s) is .Some(a) { return .Some(a) },
+        'e' => if jwt_answer(s, now_s) is .Some(a) { return .Some(a) },
+        'h' => if url_answer(s) is .Some(a) { return .Some(a) },
+        _ => (),
     }
     if std.text.is_ascii_digit(first) {
         if cidr_answer(s) is .Some(a) { return .Some(a) }
@@ -174,5 +190,6 @@ pub fn answer(text: str, now_s: i64, random: [u8]) -> Option<Answer> {
     if bare_base64(s) is .Some(dec) {
         return .Some(base64_answer(preview(dec), "Base64 decoded · ${dec.len()} B", dec.clone()))
     }
+    if first != '*' && !std.text.is_ascii_digit(first) { return .None }
     cron_answer(s)
 }

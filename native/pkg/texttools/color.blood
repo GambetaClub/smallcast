@@ -639,7 +639,7 @@ priv fn color_hex_text(r: u8, g: u8, b: u8, a: u8) -> str {
     color_push_hex_bytes(mut buf, g)
     color_push_hex_bytes(mut buf, b)
     if a < 255 { color_push_hex_bytes(mut buf, a) }
-    into_str(buf)
+    into_str(move buf)
 }
 
 priv fn color_rgb_text(r: u8, g: u8, b: u8, a: u8) -> str {
@@ -813,8 +813,6 @@ priv fn skip_blank(s: str, from: u64) -> u64 {
     std.text.skip_bytes(s, from, std.text.is_ascii_space)
 }
 
-priv const COLOR_NAMES: [str; 43] = ["red", "coral", "tomato", "crimson", "orange", "gold", "yellow", "lime", "green", "teal", "cyan", "aqua", "skyblue", "dodgerblue", "blue", "indigo", "rebeccapurple", "purple", "violet", "magenta", "fuchsia", "pink", "hotpink", "salmon", "brown", "tan", "beige", "ivory", "white", "silver", "gray", "grey", "slategray", "slategrey", "darkgray", "darkgrey", "charcoal", "black", "navy", "olive", "maroon", "turquoise", "lavender"]
-
 priv fn color_word(s: str) -> bool {
     let end: u64 = 0
     while end < s.len() && std.text.is_ascii_alpha(s.byte(end)) { end += 1 }
@@ -824,10 +822,9 @@ priv fn color_word(s: str) -> bool {
         return equals_fold(word, "rgb") || equals_fold(word, "rgba") || equals_fold(word, "hsl") || equals_fold(word, "hsla") || equals_fold(word, "oklch")
     }
     if end < s.len() && !std.text.is_ascii_space(s.byte(end)) { return false }
-    for i: u64 in 0..COLOR_NAMES.len() {
-        if equals_fold(word, COLOR_NAMES[i]) { return true }
-    }
-    false
+    let low = std.bytes.Bytes.with_capacity(end)
+    for i: u64 in 0..end { low.push_byte(std.text.ascii_lower(word.byte(i))) }
+    color_parse_named(into_str(move low)) is .Some
 }
 
 priv fn color_answer(s: str) -> Option<ColorAnswer> {

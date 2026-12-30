@@ -171,6 +171,44 @@ def gen_time():
         t = R.choice([str(n), iso, iso2, f"ts {n}", f"epoch  {n}", f"UNIX\t{n}", f"Timestamp", "EPOCH", "unix", f"ts{n}", f"ts {iso}", "tİmestamp"])
         yield pad(t) if i % 5 else mutate(t)
 
+def gen_edges():
+    yield "b64 " + "x" * 65532
+    yield "b64 " + "x" * 65533
+    yield "url " + "y" * 70000
+    for digits in range(0, 14):
+        for pads in range(0, 5):
+            body = base64.b64encode(b"abcdefghij").decode().rstrip("=")[:digits] + "=" * pads
+            yield "unb64 " + body
+            yield body
+            yield "unb64 " + " ".join(body)
+    for p in range(0, 35):
+        yield f"10.11.12.13/{p}"
+        yield f"255.255.255.255/{p}"
+    for lo, hi, at in [(0, 59, 0), (0, 23, 1), (1, 31, 2), (1, 12, 3), (0, 7, 4)]:
+        for v in [lo - 1, lo, lo + 1, hi - 1, hi, hi + 1]:
+            for shape in ["{v}", "*/{v}", "{v}-{v}", "{lo}-{v}", "{v}-{lo}", "{lo},{v}", "{v},"]:
+                f = ["*"] * 5
+                f[at] = shape.format(v=v, lo=lo)
+                yield " ".join(f)
+    for f in ["0 9 * * 0", "0 9 * * 6", "0 9 * * 7", "0 9 * * 0,6", "0 9 * * 6,0", "0 9 * * 1-5", "0 0 */1 * *", "*/1 */1 */1 */1 */1", "0 */1 * * *", "0 12 * * *", "0 0 * * *", "59 23 31 12 *"]:
+        yield f
+    for t in [999999999, 1000000000, 4102444799, 4102444800, 4102444801, 999999999999, 1000000000000, 4102444800000, 4102444800001, 100000000000, 99999999999, 253402300799, 253402300800, 9223372036, 9223372037]:
+        yield str(t)
+        yield f"ts {t}"
+    for d in [-31536000, -86400, -86399, -3600, -3599, -60, -59, -1, 0, 1, 59, 60, 3599, 3600, 3660, 86399, 86400, 90000, 31535999, 31536000]:
+        yield str(NOW + d)
+        for claim in ["exp", "nbf", "iat"]:
+            yield jwt('{"%s":%d,"sub":"edge"}' % (claim, NOW + d))
+        yield jwt('{"exp":%d,"nbf":%d}' % (NOW + 100000, NOW + d))
+    for n in range(90, 101):
+        for ch in ["a", "é", "日", "👍", " "]:
+            yield "[\"" + "x" * (n % 7) + ch * n + "\"]"
+            yield "b64 " + "y" * (n % 5) + ch * n
+            yield base64.b64encode((("z" * (n % 3)) + ch * (n // len(ch.encode()))).encode()).decode()
+    for h in ["2023-02-28", "2023-02-29", "2024-02-29", "2100-02-29", "2000-02-29", "2023-04-31", "2023-12-31"]:
+        yield h
+        yield h + "T23:59:59.999+23:59"
+
 NAMES = "red coral tomato crimson orange gold yellow lime green teal cyan aqua skyblue dodgerblue blue indigo rebeccapurple purple violet magenta fuchsia pink hotpink salmon brown tan beige ivory white silver gray grey slategray slategrey darkgray darkgrey charcoal black navy olive maroon turquoise lavender".split()
 
 def gen_color():
@@ -200,6 +238,7 @@ def gen_words():
             yield w[:n]
 
 def gen_select():
+    yield from ["don't", "O\u2019Neil", "a.b c-d e_f(g)h", "x" * 56, "x" * 57, "é" * 57, "👨‍👩‍👧" * 60]
     parts = ["camelCase", "PascalCase", "HTTPServer", "snake_case", "kebab-case", "XMLHttpRequest2", "iOS", "don't", "O’Neil", "éCole", "ǄEMAL", "ΣΟΦΙΑΣ", "İstanbul", "ﬁne", "naïve",
              "Straße", "ÉTÉ", "word", "Word", "WORD", "a1B2", "__init__", "--flag", "`code`", "a b", "&c", "100%"]
     yield ""; yield " "; yield "\n\n"; yield "a" * 3000
@@ -244,7 +283,8 @@ def gen_queries():
         q = R.choice([" ", " ", "  "]).join(qword() for _ in range(R.choice([1, 1, 2, 2, 3, 4])))
         yield pad(q) if i % 10 else mutate(q)
 
-SELECTIONS = ["hello World", "https://example.com/?utm_source=a&q=1", '{"b":2,"a":[1]}', "  fooBar_baz-QUX  \n two ", "café İstanbul 👨‍👩‍👧", "[1,2", "x"]
+SELECTIONS = ["don't O’Neil rock'n'roll l'été",
+              "hello World", "https://example.com/?utm_source=a&q=1", '{"b":2,"a":[1]}', "  fooBar_baz-QUX  \n two ", "café İstanbul 👨‍👩‍👧", "[1,2", "x"]
 
 def cases():
     out = []
@@ -252,7 +292,7 @@ def cases():
         out.append((op, zone, now, rng, a, b))
     nows = lambda: R.choice([NOW, NOW, NOW, 0, 951827696, 1709164800 - 1, 1735689599, 4000000000, -100000, R.randint(0, 2**32)])
     seen = []
-    for name, g in [("table", iter(TABLE)), ("json", gen_json()), ("b64", gen_b64()), ("url", gen_url()), ("jwt", gen_jwt()), ("cidr", gen_cidr()), ("cron", gen_cron()), ("time", gen_time()), ("color", gen_color()), ("words", gen_words())]:
+    for name, g in [("table", iter(TABLE)), ("json", gen_json()), ("b64", gen_b64()), ("url", gen_url()), ("jwt", gen_jwt()), ("cidr", gen_cidr()), ("cron", gen_cron()), ("time", gen_time()), ("color", gen_color()), ("words", gen_words()), ("edges", gen_edges())]:
         for t in g:
             z, n = (0, NOW) if name == "table" else (R.randrange(3), nows())
             add("answer", t, now=n, rng=R.randrange(3))
@@ -267,6 +307,10 @@ def cases():
         add("apply", s)
     for s in gen_select():
         add("apply", s)
+    add("apply", "a" * 1048576)
+    add("apply", "a" * 1048577)
+    add("offers", SELECTIONS[0], "sel " * 64)
+    add("offers", SELECTIONS[0], "sel " * 65)
     queries = list(gen_queries())
     for i, q in enumerate(queries):
         add("offers", SELECTIONS[i % len(SELECTIONS)], q)
@@ -301,6 +345,8 @@ def expected_difference(case, theirs, ours):
     t, o = theirs.split("\t"), ours.split("\t")
     size = len(text.strip(" \t\n\r\f").encode())
     if op in ("answer", "inspect") and size > 65536 and ours == "none": return "text over 64 KiB refused"
+    if op == "apply" and len(text.encode()) > 1048576 and all(o[i + 5] == "-" for i in range(1, len(o), 6)): return "selection over 1 MiB not changed"
+    if op == "offers" and len(case[5].strip().encode()) > 256 and ours == "rows": return "query over 256 bytes offers nothing"
     if op == "answer" and t[0] == "some" and o[0] == "some" and len(t) == len(o) and t[4] == "JWT":
         if o[2].startswith("Not verified · ") and [t[1]] + t[3:] == [o[1]] + o[3:] and (o[2] == "Not verified · " + t[2]): return "JWT answer says not verified"
     if op == "inspect" and t[0] == "some" and o[0] == "some" and len(t) == len(o) and t[1] == "JWT":

@@ -73,7 +73,7 @@ priv fn numeric_date(raw: str) -> Option<i64> {
         exp = if exp_neg { -v } else { v }
     }
     if i != raw.len() { return .None }
-    let ds = into_str(digits)
+    let ds = into_str(move digits)
     let first: u64 = 0
     while first < ds.len() && ds.byte(first) == '0' { first += 1 }
     if first == ds.len() { return .Some(0i64) }

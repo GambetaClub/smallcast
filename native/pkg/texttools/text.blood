@@ -1,7 +1,11 @@
 namespace texttools;
 
-priv fn into_str(buf: std.bytes.Bytes) -> str {
-    std.bytes.to_str(buf.view_of()) ?? ""
+priv fn into_str(move buf: std.bytes.Bytes) -> str {
+    let built = try std.text.Builder.from_bytes(move buf)
+    match move built {
+        .Ok(b) => b.finish(),
+        .Err(_) => "",
+    }
 }
 
 priv fn starts_fold(s: str, lower_prefix: str) -> bool {

@@ -186,7 +186,7 @@ priv fn pretty_valid(s: str) -> str {
         }
         i += 1
     }
-    into_str(out)
+    into_str(move out)
 }
 
 pub fn pretty_json(raw: str) -> Option<str> {

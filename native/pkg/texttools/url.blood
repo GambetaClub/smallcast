@@ -102,5 +102,5 @@ pub fn strip_tracking(raw: str) -> Option<str> {
         start = end + 1
     }
     out.push_str(s[hash..s.len()])
-    .Some(into_str(out))
+    .Some(into_str(move out))
 }
