@@ -20,15 +20,15 @@ pub enum OpenWithMsg {
     Outside
 }
 
-priv const RISE: f32 = 2.0
 priv const INPUT_H: f32 = 34.0
 priv const DIVIDER_H: f32 = 9.0
 priv const SPINE: f32 = 14.0
 priv const RECORDER_BODY_H: f32 = 64.0
+priv const HINTS_APART: f32 = 12.0
 
 priv const MOTION: ui.motion.Token = ui.motion.Token {
-    enter: ui.motion.Spring { duration: 0.043, bounce: 0.0 },
-    exit: ui.motion.Spring { duration: 0.035, bounce: 0.0 },
+    enter: look.POPOVER_OPEN_SPRING,
+    exit: look.POPOVER_CLOSE_SPRING,
 }
 
 priv fn clear() -> ui.Color { ui.Color.clear() }
@@ -45,7 +45,6 @@ priv fn rule<Msg>(mut v: ui.View<Msg>, key: str, inset: f32, c: look.Colors) {
 
 /// One cap for each symbol of `⌘⇧C`, and one for a word such as `Space`.
 priv fn caps<Msg>(mut v: ui.View<Msg>, key: str, label: str, on: bool, c: look.Colors) {
-    let back = v.style(ui.Style { bg: .Some(if on { c.fill_3 } else { c.fill_2 }), radius: look.KEY_SMALL_RADIUS })
     v.row(key, ui.Box { w: .Hug, gap: look.KEY_GAP, align: .Center }) { mut v =>
         let at: u64 = 0
         let n: u64 = 0
@@ -60,10 +59,7 @@ priv fn caps<Msg>(mut v: ui.View<Msg>, key: str, label: str, on: bool, c: look.C
             } else {
                 while end < label.len() && (label.byte(end) & 192) == 128 { end += 1 }
             }
-            v.row_ix(n, ui.Box { w: .Hug, h: .Fixed(look.KEY_SMALL_H), min_w: look.KEY_SMALL_H, align: .Center, justify: .Center, style: back, pad: ui.Insets.xy(look.KEY_PAD_X, 0.0) }) { mut v =>
-                let ink = look.text_style(mut v, look.TYPE_KEY_SMALL, look.WEIGHT_KEY, if on { c.ink } else { c.dim })
-                v.text_box("key", label[at..end], .Hug, .Hug, ink)
-            }
+            v.row_ix(n, ui.Box { w: .Hug }) { mut v => look.small_key_cap(mut v, "cap", label[at..end], on, c) }
             at = end
             n += 1
         }
@@ -95,7 +91,7 @@ pub fn draw(m: Menu, mut v: ui.View<Msg>, shade: look.Shade) {
     let c = look.colors(shade)
     let p = std.num.clamp(v.spring("actions popover", if m.open { 1.0 } else { 0.0 }, MOTION), 0.0, 1.0)
     if !m.open && p < 0.004 { return }
-    let lift = ((1.0 - p) * RISE * 2.0).round() / 2.0
+    let lift = ((1.0 - p) * look.POPOVER_RISE * 2.0).round() / 2.0
     v.stack("actions", ui.Box { h: .Fill }) { mut v =>
         if m.open {
             let away = v.style(ui.Style { font: ui.Font.sized(0.0, ui.FACE_REGULAR), bg: .Some(clear()), hover_bg: .Some(clear()), pressed_bg: .Some(clear()), pad: ui.Insets.zero() })
@@ -105,7 +101,7 @@ pub fn draw(m: Menu, mut v: ui.View<Msg>, shade: look.Shade) {
         v.col("corner", ui.Box { h: .Fill, justify: .End, align: .End, pad: corner }) { mut v =>
             let surface = v.style(ui.Style {
                 bg: .Some(c.popover), radius: look.POPOVER_RADIUS, squircle: true, border_w: look.RULE_W, border: .Some(c.popover_rim),
-                shadow_blur: 14.0, shadow_dy: 6.0, shadow_alpha: 0.4, opacity: std.num.min(p * 1.5, 1.0),
+                shadow_blur: 14.0, shadow_dy: 6.0, shadow_alpha: c.shadow, opacity: std.num.min(p * look.POPOVER_SHELL_FADE, 1.0),
             })
             v.col("popover", ui.Box { w: .Fixed(look.POPOVER_W), style: surface }) { mut v =>
                 match m.editor {
@@ -196,7 +192,7 @@ priv fn hint(mut v: ui.View<Msg>, key: str, label: str, keys: str, c: look.Color
 
 priv fn footer<Msg>(mut v: ui.View<Msg>, c: look.Colors, hints: |mut ui.View<Msg>| -> ()) {
     rule(mut v, "over footer", 0.0, c)
-    v.row("footer", ui.Box { h: .Fixed(INPUT_H), gap: 12.0, align: .Center, pad: ui.Insets.xy(SPINE, 0.0) }) { mut v => hints(mut v) }
+    v.row("footer", ui.Box { h: .Fixed(INPUT_H), align: .Center, pad: ui.Insets.xy(SPINE, 0.0) }) { mut v => hints(mut v) }
 }
 
 priv fn draw_alias(a: AliasEditor, mut v: ui.View<Msg>, c: look.Colors) {
@@ -218,6 +214,7 @@ priv fn draw_alias(a: AliasEditor, mut v: ui.View<Msg>, c: look.Colors) {
         if !a.current.is_empty() { hint(mut v, "remove", "Remove", "⌘⌫", c, .AliasRemove) }
         v.spacer("space", .Fill, .Fixed(1.0))
         hint(mut v, "cancel", "Cancel", "Esc", c, .AliasCancel)
+        v.spacer("apart", .Fixed(HINTS_APART), .Fixed(1.0))
         hint(mut v, "save", "Save", "↵", c, .AliasSave)
     }
 }
@@ -237,7 +234,10 @@ priv fn draw_recorder(r: Recorder, mut v: ui.View<Msg>, c: look.Colors) {
         if !r.existing.is_empty() && r.offered.is_none() { hint(mut v, "delete", "Delete", "⌫", c, .ShortcutRemove) }
         v.spacer("space", .Fill, .Fixed(1.0))
         hint(mut v, "cancel", "Cancel", "⎋", c, .ShortcutCancel)
-        if r.offered is .Some(o) { hint(mut v, "confirm", if o.replaces { "Replace" } else { "Bind" }, "↵", c, .ShortcutConfirm) }
+        if r.offered is .Some(o) {
+            v.spacer("apart", .Fixed(HINTS_APART), .Fixed(1.0))
+            hint(mut v, "confirm", if o.replaces { "Replace" } else { "Bind" }, "↵", c, .ShortcutConfirm)
+        }
     }
 }
 
@@ -261,7 +261,7 @@ pub fn draw_open_with(o: OpenWith, mut v: ui.View<OpenWithMsg>, c: look.Colors) 
         v.col("middle", ui.Box { h: .Fill, justify: .Center, align: .Center }) { mut v =>
             let surface = v.style(ui.Style {
                 bg: .Some(c.popover), radius: look.SHEET_RADIUS, squircle: true, border_w: look.RULE_W, border: .Some(c.popover_rim),
-                shadow_blur: 28.0, shadow_dy: 12.0, shadow_alpha: 0.45,
+                shadow_blur: 28.0, shadow_dy: 12.0, shadow_alpha: c.shadow,
             })
             v.col("card", ui.Box { w: .Fixed(CARD_W), style: surface, pad: ui.Insets { left: 10.0, top: 13.0, right: 10.0, bottom: 10.0 } }) { mut v =>
                 centred(mut v, "title", "Open In…", look.TYPE_HEADLINE, look.WEIGHT_HEADLINE, c.title)
