@@ -68,6 +68,23 @@ The goal was ten times faster, lighter and smaller. Only the processor time got 
 
 <sub>Measured on 28 and 29 December 2026 on one Mac: Apple M5 (Mac17,2), 24 GB, macOS 26.6.2. The times on the screen are middle values of 136 letters and 16 openings for each app, taken back to back. [All results, and how they were measured](docs/speed.md).</sub>
 
+### Next to Switchblade
+
+[Switchblade](https://github.com/anomalyco/switchblade) is another launcher written in Blood. It does more than smallcast, which is part of why it is larger.
+
+| | smallcast 0.4.0 | Switchblade | |
+|---|---|---|---|
+| Download | 4.2 MB | 9.7 MB | smallcast, less than half |
+| App on disk | 8.3 MB | 16.0 MB | smallcast, about half |
+| Panel completely drawn | 36 ms | 76 ms | smallcast, twice as fast |
+| Typing a letter: something changes on the screen | 15 ms | 18 ms | smallcast, by 3 ms |
+| Typing a letter: the final list is on the screen | 21 ms | 18 ms | Switchblade, by 3 ms |
+| The slowest 5% of letters start at | 113 ms | 40 ms | Switchblade, almost 3 times as fast |
+| Processor time for the whole test | 2.6 s | 1.1 s | Switchblade, less than half |
+| Memory after use | 73 MB | 84 MB | smallcast, 13% less |
+
+<sub>30 December 2026. Sizes are of Switchblade 0.1.21. Times, processor and memory are of 0.1.12, the version at the time of the test. The two apps searched different sets of files. [How it was measured](docs/speed.md#next-to-switchblade).</sub>
+
 ## How it works
 
 1. Press <kbd>⌘</kbd> <kbd>Space</kbd> in any app. The panel opens on the display with the pointer.

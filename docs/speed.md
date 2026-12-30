@@ -31,6 +31,28 @@ This app shows the final list about twice as soon while typing. Opening is not f
 
 "Slowest 5% start at" means that 95 of 100 keys were quicker.
 
+## Next to Switchblade
+
+[Switchblade](https://github.com/anomalyco/switchblade) is another launcher written in Blood, with more features. Both apps ran on the same Mac on 30 December 2026, with 136 letters, 16 arrow keys and 16 openings each. Middle values, with the value that 95 of 100 letters stayed under in brackets.
+
+| | smallcast 0.4.0 | Switchblade 0.1.12 |
+|---|---|---|
+| A letter, something changes | 15.0 ms (21.2) | 18.0 ms (25.3) |
+| A letter, the final list is there | 21.0 ms (112.9) | 18.1 ms (40.0) |
+| Opening, the panel appears | 35.7 ms | 33.3 ms |
+| Opening, the panel is completely drawn | 35.7 ms | 75.5 ms |
+| Processor time for the whole test | 2.6 s | 1.1 s |
+| Memory after use | 73 MB | 84 MB |
+
+| | smallcast 0.4.0 | Switchblade 0.1.21 |
+|---|---|---|
+| Download, disk image | 4.2 MB | 9.7 MB |
+| App on disk, all files added up | 8.3 MB | 16.0 MB |
+
+- The keys, the clock and the words typed were those of "On the screen" below.
+- The apps searched different sets of files, so the rows about typing and processor time are not an exact comparison.
+- Switchblade released nine versions after the one that was timed. Its newer versions were not timed.
+
 ## How
 
 **On the screen.** [`e2e.swift`](https://github.com/GambetaClub/smallcast-tauri/blob/9d9e8fd6598ec3c9f9b22de23b176118fed288cd/desktop/bench/e2e.swift), in the repository of the Tauri version, presses the keys and reads the time of each picture from macOS's screen capture. It typed "sy", "terminal", "activity monitor" and "settings". The order was this app, Tauri, Tauri, this app, with 8 rounds each: 136 letters, 16 arrow keys and 16 openings for each app. The two runs of each app agreed. The Tauri version ran on a copy of its data and searched the same files. No keys or clicks by a person got in between.
