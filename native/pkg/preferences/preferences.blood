@@ -6,7 +6,7 @@ pub enum Input {
     Reread(store.Config),
     Close,
     Flip(Switch),
-    PickTheme(look.Theme),
+    PickTheme { theme: look.Theme, focus: ui.Id },
     Typed { field: Field, change: ui.FieldChange },
     Left(Field),
     Train,
@@ -107,7 +107,7 @@ pub fn Preferences.update(mut p: Preferences, move input: Input) {
         .Reread(config) => p.reread(move config),
         .Close => p.requests.push(.Close),
         .Flip(switch) => p.change(.Flip { switch, on: !is_on(shown(p), switch) }),
-        .PickTheme(theme) => if theme != look.Theme.from_text(shown(p).config.theme) { p.change(.Theme(theme)) },
+        .PickTheme { theme, .. } => if theme != look.Theme.from_text(shown(p).config.theme) { p.change(.Theme(theme)) },
         .Typed { field, change } => p.type_in(field, change),
         .Left(field) => p.save_text(field),
         .Train => if p.model_work is .Idle {
@@ -179,7 +179,7 @@ pub fn Preferences.update(mut p: Preferences, move input: Input) {
 priv fn Input.leaves(input: Input, field: Field) -> bool {
     match input {
         .Typed { field: now, .. } => now != field,
-        .Close | .Flip(_) | .PickTheme(_) | .Train | .ClearModel | .Backup(_) | .ChooseFiles | .OpenRaycast => true,
+        .Close | .Flip(_) | .PickTheme { .. } | .Train | .ClearModel | .Backup(_) | .ChooseFiles | .OpenRaycast => true,
         _ => false,
     }
 }

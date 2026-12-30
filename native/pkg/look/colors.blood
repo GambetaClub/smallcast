@@ -2,15 +2,22 @@ namespace look
 
 /// What the user chose in Preferences.
 @derive(Copy, Eq)
-pub enum Theme { Simple, Blood }
+pub enum Theme { System, Light, Dark, Blood }
 
-pub const THEMES: [Theme; 2] = [Theme.Simple, Theme.Blood]
-pub const THEME_NAMES: [str; 2] = ["Simple", "Blood"]
+pub const THEMES: [Theme; 4] = [Theme.System, Theme.Light, Theme.Dark, Theme.Blood]
+pub const THEME_NAMES: [str; 4] = ["System", "Light", "Dark", "Blood"]
 
-pub fn Theme.to_text(t: Theme) -> str { match t { .Simple => "simple", .Blood => "blood" } }
+pub fn Theme.to_text(t: Theme) -> str { match t { .System => "simple", .Light => "light", .Dark => "dark", .Blood => "blood" } }
 
-/// Settings without a theme, or with one of a later version, are Simple.
-pub fn Theme.from_text(saved: Option<str>) -> Theme { if saved == .Some("blood") { .Blood } else { .Simple } }
+/// Settings without a theme, or with one of a later version, are System.
+pub fn Theme.from_text(saved: Option<str>) -> Theme {
+    match saved {
+        .Some("light") => .Light
+        .Some("dark") => .Dark
+        .Some("blood") => .Blood
+        _ => .System
+    }
+}
 
 /// What a theme comes to while macOS is light or dark.
 @derive(Copy, Eq)
@@ -18,7 +25,9 @@ pub enum Shade { Light, Dark, Blood }
 
 pub fn Theme.shade(t: Theme, light: bool) -> Shade {
     match t {
-        .Simple => if light { .Light } else { .Dark }
+        .System => if light { .Light } else { .Dark }
+        .Light => .Light
+        .Dark => .Dark
         .Blood => .Blood
     }
 }

@@ -16,7 +16,7 @@ const RENAMED = { "Check for updates on launch": "Update automatically" };
 const REMOVED = ["Show Vite ports inline", "Show Docker containers inline"];
 const REMOVED_SECTION = ["GITHUB", "BACKUP (GIT)"];
 /** Only on the native screen: the old app took its colours from files. It stands ahead of the row for updates. */
-const ADDED = [["text", "Theme", ""], ["text", "Simple follows the light or dark look of macOS. Blood is always dark, with red.", ""], ["button", "Simple", "", true, ""], ["button", "Blood", "", true, ""]];
+const ADDED = [["text", "Theme", ""], ["text", "System follows the light or dark look of macOS. Light and Dark stay that way. Blood is always dark, with red.", ""], ["button", "System", "", true, ""], ["button", "Light", "", true, ""], ["button", "Dark", "", true, ""], ["button", "Blood", "", true, ""]];
 
 /** The old screen as the native one draws it: the same words in capitals, a switch ahead of its title, one row renamed, one added, and without what was removed. */
 export function drawn(screen) {

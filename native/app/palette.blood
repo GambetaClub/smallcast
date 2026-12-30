@@ -168,7 +168,10 @@ pub fn update(mut p: Palette, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds
         }
         .Form { inner } => p.tell_form(move inner, mut cmds)
         .Report { inner } => p.wishes.push(.Report(move inner))
-        .Preferences { inner } => p.prefer(move inner)
+        .Preferences { inner } => {
+            if inner is .PickTheme { focus, .. } { cmds.focus(focus) }
+            p.prefer(move inner)
+        }
         .Scroll { dy } => p.wishes.push(.Scroll(dy))
     }
     cmds

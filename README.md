@@ -39,8 +39,8 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/theme-dark.webp"><img src="docs/assets/theme-light.webp" alt="The results for the word notes in the Simple theme"></picture>
-      <br><b>Simple</b><br>Follows the light or dark look of macOS.
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/theme-dark.webp"><img src="docs/assets/theme-light.webp" alt="The results for the word notes in the System theme"></picture>
+      <br><b>System</b><br>Follows the light or dark look of macOS.
     </td>
     <td width="50%" valign="top">
       <img src="docs/assets/theme-blood.webp" alt="The same results in the Blood theme: black, with a dark red row and a red cursor">
@@ -49,7 +49,7 @@
   </tr>
 </table>
 
-<p align="center">Two themes. Switch in Preferences (<kbd>⌘</kbd> <kbd>,</kbd>) → Theme.</p>
+<p align="center">Four themes: System, Light, Dark and Blood. Switch in Preferences (<kbd>⌘</kbd> <kbd>,</kbd>) → Theme.</p>
 
 ## The numbers
 

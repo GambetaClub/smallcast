@@ -53,7 +53,7 @@ priv fn general(s: Settings) -> Section {
         switch_row(s, .Login, "Launch at login", "Opens smallcast, out of sight, each time you log in to this Mac."),
         Row { title: "Global hotkey", help: "${shortcuts.PALETTE.label} shows and hides the panel in every app. It cannot be changed yet." },
         Row {
-            title: "Theme", help: "Simple follows the light or dark look of macOS. Blood is always dark, with red.",
+            title: "Theme", help: "System follows the light or dark look of macOS. Light and Dark stay that way. Blood is always dark, with red.",
             controls: [.Themes { chosen: look.Theme.from_text(s.config.theme) }],
         },
         switch_row(

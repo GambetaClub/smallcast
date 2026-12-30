@@ -62,7 +62,12 @@ priv fn draw_controls(p: Preferences, r: Row, field_w: ui.Sizing, mut v: ui.View
                 look.button(mut v, "button $i", label, kind, enabled, c, press.clone())
                 if enabled && !hint.is_empty() { v.describe(0, hint) }
             }
-            .Themes { chosen } => look.choice(mut v, "themes", look.THEME_NAMES, look.THEMES.find_index { t => t == chosen } ?? 0, c) { i => .PickTheme(look.THEMES[i]) },
+            .Themes { chosen } => {
+                let row = v.scope_id().child("themes")
+                look.choice(mut v, "themes", look.THEME_NAMES, look.THEMES.find_index { t => t == chosen } ?? 0, c) { i =>
+                    .PickTheme { theme: look.THEMES[i], focus: row.child(look.THEME_NAMES[i]) }
+                }
+            }
             .Switch { .. } => {},
         }
     }

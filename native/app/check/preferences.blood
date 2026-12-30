@@ -171,7 +171,7 @@ priv fn themes(mut r: Rig, desk: smallcast.Desk) needs { App } {
     let home = r.home.clone()
     note(mut r, !on_disk(home, "config.json").contains("\"theme\""), "the settings name no theme")
     Mac.look(1)
-    r.expect(desk, "that is Simple: light while macOS is light") { p => p.palette.shade == .Light }
+    r.expect(desk, "that is System: light while macOS is light") { p => p.palette.shade == .Light }
     preferences_open(mut r, desk)
     settle(mut r, desk, 300)
     let taken = Keys.picture(EMPTY)
@@ -183,8 +183,8 @@ priv fn themes(mut r: Rig, desk: smallcast.Desk) needs { App } {
     settle(mut r, desk, 300)
     taken += Keys.picture(NOW)
     note(mut r, taken == 3 && Keys.difference(EMPTY, TYPED) > 500_000 && Keys.difference(TYPED, NOW) == 0, "it looks different, and the same after macOS turns dark")
-    press(mut r, desk, "Simple")
-    r.expect(desk, "Simple is dark while macOS is dark, and on disk") { p => p.palette.shade == .Dark && has(home, "\"theme\": \"simple\"") }
+    press(mut r, desk, "System")
+    r.expect(desk, "System is dark while macOS is dark, and on disk") { p => p.palette.shade == .Dark && has(home, "\"theme\": \"simple\"") }
     Mac.look(1)
     r.expect(desk, "and follows macOS again") { p => p.palette.shade == .Light }
     escape(mut r, desk)
