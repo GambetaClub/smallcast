@@ -15,6 +15,8 @@ pub enum Id {
     ResetQuery, ResetRanking, MoveUp, MoveDown, ToggleFavorite, Exclude,
     SetAlias, ClearAlias, SetShortcut, ClearShortcut,
     CustomizeWidgets, Import, UndoImport,
+    CopyImage,
+    OpenProcesses, CopySummary, RefreshSystem, OpenAddress, CopyAddress, QuitProcess, KillProcess, CopyPid, RefreshProcesses, SortProcesses,
 }
 
 pub struct Action {
@@ -33,7 +35,7 @@ pub struct Action {
 
 pub fn is_dangerous(id: Id) -> bool {
     match id {
-        .Quit | .ForceQuit | .Uninstall | .ClearShortcut | .ClearAlias | .DeleteClip | .ClearClips | .DeleteSnippet | .DeleteQuicklink | .Trash | .StackClear | .Exclude => true,
+        .Quit | .ForceQuit | .Uninstall | .ClearShortcut | .ClearAlias | .DeleteClip | .ClearClips | .DeleteSnippet | .DeleteQuicklink | .Trash | .StackClear | .Exclude | .QuitProcess | .KillProcess => true,
         _ => false,
     }
 }
@@ -46,6 +48,18 @@ pub struct Mods { pub cmd: bool = false, pub shift: bool = false, pub opt: bool 
 
 @derive(Copy)
 pub struct Press { pub key: Key, pub mods: Mods = Mods {}, pub repeat: bool = false }
+
+/// The press of a key that these menus know.
+pub fn press_of(key: ui.KeyIn, mods: ui.Mods, repeat: bool) -> Option<Press> {
+    let known: Key = match key {
+        .Up => .Up, .Down => .Down, .Left => .Left, .Right => .Right, .Home => .Home, .End => .End, .PageUp => .PageUp, .PageDown => .PageDown
+        .Enter => .Enter, .Escape => .Escape, .Backspace => .Backspace, .Delete => .Delete, .Tab => .Tab
+        .Space => .Char(std.text.Char(' '))
+        .Char { ch } => .Char(std.text.Char(ch))
+        .F { .. } | .Hotkey { .. } => return .None
+    }
+    .Some(Press { key: known, mods: Mods { cmd: mods.cmd, shift: mods.shift, opt: mods.opt, ctrl: mods.ctrl }, repeat })
+}
 
 fn only_cmd(m: Mods) -> bool { m.cmd && !m.shift && !m.opt && !m.ctrl }
 
@@ -97,6 +111,8 @@ pub fn copy_action(actions: [Action], shift: bool) -> Option<Id> {
     if has(actions, .CopySkill) { return if shift { .Some(.CopySkill) } else { .Some(.CopyPath) } }
     if has(actions, .CopyResult) { return .Some(.CopyResult) }
     if shift && has(actions, .CopyUrl) { return .Some(.CopyUrl) }
+    if shift && has(actions, .CopyImage) { return .Some(.CopyImage) }
+    if shift && has(actions, .CopyPath) { return .Some(.CopyPath) }
     .None
 }
 

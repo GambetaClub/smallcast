@@ -139,10 +139,9 @@ class Player {
       open: () => !this.stale && /^(file|skill):/.test(selected) && pair.key("Enter", { meta: true }),
       click: () => some && this.run(r.int(this.rows.length), "click"),
       point: () => some && pair.point(r.int(this.rows.length)),
-      menu: async () => {
-        if (!some) return;
-        await pair.rightClick(r.int(this.rows.length));
-        if (pair.state.menu) await (r.chance(0.6) ? pair.copyPath() : r.chance(0.5) ? pair.closeMenu() : pair.type(`${state.query}a`));
+      menu: () => {
+        const row = some ? r.int(this.rows.length) : 0;
+        return !this.stale && this.rows[row]?.startsWith("file:") && pair.copyPath(row, this.rows[row]);
       },
       chip: () => state.label && pair.closeChip(),
       mode: () => this.command(r.pick(MODES)),

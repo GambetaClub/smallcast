@@ -4,7 +4,7 @@ namespace launcher
 priv enum Outcome { Filter, Executed, Cancelled }
 
 @derive(Copy)
-priv enum Next { Nothing, Paste, PasteSoon, LoadLists, LoadClipboard, CopyLatest, Confirmed { action: live.SystemAction } }
+priv enum Next { Nothing, Paste, PasteSoon, LoadLists, LoadClipboard, CopyLatest, Hide, ClearClips, Confirmed { action: live.SystemAction } }
 
 priv struct Execution {
     session: Session
@@ -26,12 +26,15 @@ priv struct Running {
     next: Next = .Nothing
     trouble: str = ""
     quiet: bool = false
+    /// The message says that it is still at work.
+    waiting: bool = false
+    /// The file that is no longer there once this has worked.
+    gone: str = ""
 }
 
 priv struct Asking { names: Vec<str>, answers: Map<str, str>, url: str, open_in: store.OpenIn, run: Running }
 
 fn Launcher.press(mut l: Launcher, key: Key, mods: Mods, now_ms: u64, mut out: Vec<Request>) needs { rank.Libm } {
-    l.menu = .None
     if l.view is .Placeholder { .. } {
         if key == .Escape { l.cancel_asking(now_ms, mut out) }
         return
@@ -43,11 +46,11 @@ fn Launcher.press(mut l: Launcher, key: Key, mods: Mods, now_ms: u64, mut out: V
         .Up => l.move_up(),
         .Enter => l.press_enter(mods.cmd, now_ms, mut out),
         .Escape => {
-            l.pending_delete = .None
+            l.pending = .None
             out.push(.Hide)
         }
-        // With text in the field, ⌘⌫ edits it.
-        .Backspace => if mods.cmd && l.query.is_empty() { l.press_delete(now_ms, mut out) }
+        // With text in the field, ⌘⌫ edits it, unless a question waits for it.
+        .Backspace => if mods.cmd && (l.query.is_empty() || l.pending.is_some()) { l.press_delete(now_ms, mut out) }
         .Delete => if mods.cmd { l.press_delete(now_ms, mut out) }
         .Char { c } => if ctrl {
             if c == 'n' || c == 'j' { l.move_down() }
@@ -56,16 +59,10 @@ fn Launcher.press(mut l: Launcher, key: Key, mods: Mods, now_ms: u64, mut out: V
         } else if mods.cmd {
             match std.text.lower_char(c) {
                 'c' => l.press_copy(mods.shift, mut out),
-                'r' => if l.target() is .Some(item) && l.path_of(item) is .Some(path) {
-                    out.push(.Hide)
-                    out.push(.RevealFile { number: l.start(Running { number: 0 }), path })
-                }
+                'r' => if l.target() is .Some(item) && l.path_of(item) is .Some(path) { l.reveal(path, mut out) }
                 'n' => l.change_view(.CreateSnippet, now_ms, mut out),
                 ',' => l.change_view(.Preferences, now_ms, mut out),
-                'e' => if l.target() is .Some(item) {
-                    if item is .Snippet(at) { l.change_view(.EditSnippet(l.lists.snippets[at].clone()), now_ms, mut out) }
-                    if item is .Quicklink(at) { l.change_view(.EditQuicklink(l.lists.quicklinks[at].clone()), now_ms, mut out) }
-                }
+                'e' => if l.target() is .Some(item) { l.edit(item, now_ms, mut out) }
                 _ => {}
             }
         }
@@ -96,8 +93,7 @@ fn Launcher.press_enter(mut l: Launcher, cmd: bool, now_ms: u64, mut out: Vec<Re
         return
     }
     if cmd && l.path_of(item) is .Some(path) {
-        out.push(.Hide)
-        out.push(.OpenFile { number: l.start(Running { number: 0 }), path })
+        l.open_file(path, mut out)
         return
     }
     l.run(item, now_ms, mut out)
@@ -107,41 +103,18 @@ fn Launcher.press_copy(mut l: Launcher, shift: bool, mut out: Vec<Request>) {
     let .Some(item) = l.target() else { return }
     let .Some(path) = l.path_of(item) else { return }
     if shift && item is .Skill { .. } {
-        out.push(.CopySkill { number: l.start(Running { number: 0, message: "Skill copied to clipboard", message_ms: 900 }), path })
+        l.copy_skill(path, mut out)
         return
     }
     if shift && item is .File(at) && l.lists.files[at].is_image {
-        out.push(.Hide)
-        out.push(.CopyImage { number: l.start(Running { number: 0, message: "Image copied to clipboard", message_ms: 1100 }), path })
+        l.copy_image(path, mut out)
         return
     }
     l.copy_path(path, mut out)
 }
 
-fn Launcher.copy_path(mut l: Launcher, path: str, mut out: Vec<Request>) {
-    out.push(.Hide)
-    out.push(.CopyText { number: l.start(Running { number: 0, message: "Path copied", message_ms: 700 }), text: path.clone(), private: false })
-}
-
 fn Launcher.press_delete(mut l: Launcher, now_ms: u64, mut out: Vec<Request>) {
-    let .Some(item) = l.target() else { return }
-    let (id, name, snippet) = match item {
-        .Clipboard { at } => {
-            let id = l.lists.clipboard[at].id.clone()
-            out.push(.DeleteClipboard { number: l.start(Running { number: 0, next: .LoadClipboard }), id })
-            return
-        }
-        .Snippet { at } => (l.lists.snippets[at].id.clone(), l.lists.snippets[at].name.clone(), true),
-        .Quicklink { at } => (l.lists.quicklinks[at].id.clone(), l.lists.quicklinks[at].name.clone(), false),
-        _ => return,
-    }
-    if l.pending_delete is .Some(p) && p.id == id && p.snippet == snippet {
-        l.pending_delete = .None
-        let number = l.start(Running { number: 0, next: .LoadLists })
-        out.push(if snippet { .DeleteSnippet { number, id } } else { .DeleteQuicklink { number, id } })
-        return
-    }
-    l.pending_delete = .Some(PendingDelete { id, name, snippet, until: now_ms + DELETE_WAIT_MS })
+    if l.pending is .Some(p) && p.what is .File { .. } | .App { .. } { l.go_ahead(mut out) } else if l.target() is .Some(item) { l.delete(item, now_ms, mut out) }
 }
 
 fn Launcher.start(mut l: Launcher, move run: Running) -> u64 {
@@ -330,7 +303,7 @@ fn Launcher.cancel_asking(mut l: Launcher, now_ms: u64, mut out: Vec<Request>) {
     l.finish(move run, .Cancelled, now_ms, mut out)
 }
 
-fn Launcher.copy_latest(mut l: Launcher, number: u64, files: Vec<live.FileEntry>, now_ms: u64, mut out: Vec<Request>) {
+fn Launcher.copy_latest(mut l: Launcher, number: u64, files: Vec<live.FileEntry>, now_ms: u64, mut out: Vec<Request>) needs { rank.Libm } {
     let .Some(run) = l.take_running(number) else { return }
     if !(run.next is .CopyLatest) { return }
     run.next = .Nothing
@@ -345,10 +318,16 @@ fn Launcher.copy_latest(mut l: Launcher, number: u64, files: Vec<live.FileEntry>
     out.push(.CopyText { number: l.start(move run), text: files[0].path.clone(), private: false })
 }
 
-fn Launcher.succeed(mut l: Launcher, move run: Running, now_ms: u64, mut out: Vec<Request>) {
+fn Launcher.succeed(mut l: Launcher, move run: Running, now_ms: u64, mut out: Vec<Request>) needs { rank.Libm } {
     if !run.message.is_empty() && !run.quiet { l.say(run.message, run.message_ms, now_ms) }
+    if !run.gone.is_empty() {
+        l.lists.files.retain { f => f.path != run.gone }
+        l.rank()
+    }
     match run.next {
         .Nothing | .CopyLatest => {}
+        .Hide => out.push(.Hide),
+        .ClearClips => out.push(.ClearClipboard(l.start(Running { number: 0 }))),
         .Paste => l.paste(mut out),
         .PasteSoon => l.paste_at = .Some(now_ms + run.message_ms),
         .LoadLists => l.load_lists(mut out),
@@ -369,6 +348,10 @@ fn Launcher.paste(mut l: Launcher, mut out: Vec<Request>) {
 fn Launcher.fail(mut l: Launcher, number: u64, why: str, now_ms: u64, mut out: Vec<Request>) needs { rank.Libm } {
     if l.take_running(number) is .Some(run) {
         if run.next is .LoadClipboard { l.load_clipboard(mut out) }
+        if run.waiting {
+            l.message = ""
+            l.message_until = .None
+        }
         if run.execution is .Some(e) { l.record_execution(e, .Executed, .Some(why.clone()), now_ms, mut out) }
         l.show_error("${run.trouble}$why", now_ms)
         return

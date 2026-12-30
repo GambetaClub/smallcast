@@ -1,0 +1,366 @@
+namespace launcher
+
+/// The actions that the app carries out in `act`. An entry with another action is never shown.
+priv fn is_served(id: actions.Id) -> bool {
+    match id {
+        .Open | .OpenWith | .Hide | .Restart | .Quit | .ForceQuit => true,
+        .QuickLook | .Reveal | .CopyName | .CopyPath | .CopyImage | .CopyFile | .PasteFile | .OpenInTerminal | .Trash => true,
+        .PasteSnippet | .CopySnippet | .EditSnippet | .CreateSnippet | .DeleteSnippet => true,
+        .OpenQuicklink | .CopyUrl | .EditQuicklink | .NewQuicklink | .DeleteQuicklink => true,
+        .Paste | .CopyResult | .OpenLink | .CopyMarkdownLink | .DeleteClip | .ClearClips | .SaveAsSnippet => true,
+        .PastePlain | .PasteCleanUrl | .PastePrettyJson | .PasteSingleLine | .PasteTrimmed | .PasteTitleCase | .PasteUpper | .PasteLower => true,
+        .Run | .CopySkill | .OpenInEditor | .OpenSetting => true,
+        _ => false,
+    }
+}
+
+/// The key that does this here. Where the user's own key does something else, an entry shows none.
+priv fn Launcher.key_for(l: Launcher, a: actions.Action, item: Option<Item>) -> str {
+    let file = item is .Some(.File { .. })
+    match a.id {
+        .Open => if item is .Some(.Skill { .. }) || l.mode == .Screenshots { "⌘↵" } else { a.shortcut.clone() },
+        .Reveal => if file || item is .Some(.Skill { .. }) { "⌘R" } else { "" },
+        .CopyPath => if !file { a.shortcut.clone() } else if l.mode == .Screenshots && !l.is_picture(item) { "↵" } else { "⌘C" },
+        .CopyFile | .NewQuicklink => "",
+        .Paste => if item is .Some(.Calc) { "" } else { a.shortcut.clone() },
+        _ => a.shortcut.clone(),
+    }
+}
+
+priv fn title_here(a: actions.Action) -> str {
+    match a.id {
+        // Words in braces stay as they are written, and no clip can be pinned.
+        .CopySnippet => "Copy Snippet",
+        .ClearClips => "Clear Clipboard History",
+        _ => a.title.clone(),
+    }
+}
+
+priv fn Launcher.is_picture(l: Launcher, item: Option<Item>) -> bool { item is .Some(.File { at }) && l.lists.files[at].is_image }
+
+priv fn entry(id: actions.Id, title: str, icon: str, shortcut: str, group: u8) -> actions.Action {
+    actions.Action { id, title: title.clone(), icon: icon.clone(), shortcut: shortcut.clone(), keywords: "", group, dangerous: actions.is_dangerous(id), asks: false }
+}
+
+priv fn insert(mut all: Vec<actions.Action>, at: u64, move a: actions.Action) { let _ = (try all.insert(at, a)).ok() }
+
+priv fn last_group(all: Vec<actions.Action>) -> u8 { if all.is_empty() { 0 } else { all[all.len() - 1].group } }
+
+pub fn Launcher.place(l: Launcher) -> actions.Place {
+    match l.mode { .All => .FirstList, .Clipboard => .ClipboardList, _ => .List }
+}
+
+/// What can be done with the selected row, the first what Return does. Every key and the Actions menu read it here.
+pub fn Launcher.entries(l: Launcher) -> Vec<actions.Action> {
+    let item = l.target()
+    let all: Vec<actions.Action> = match item {
+        .Some(chosen) => l.offered(chosen),
+        .None => match l.mode {
+            .Snippets => actions.snippet_list(actions.Selected {}),
+            .Quicklinks => actions.quicklink_list(actions.Selected {}),
+            _ => [],
+        }
+    }
+    all.retain { a => is_served(a.id) }
+    for a in mut all {
+        a.shortcut = l.key_for(a, item)
+        a.title = title_here(a)
+    }
+    all
+}
+
+priv fn Launcher.offered(l: Launcher, item: Item) -> Vec<actions.Action> {
+    let known = actions.Known {}
+    match item {
+        .Calc => actions.sum(false, ""),
+        .Command { at } => {
+            let id: view str = l.lists.commands[at].id
+            if id.starts_with(PANE) { actions.setting(true, known) } else { actions.command(actions.Command { asks: question_of(id).is_some() }, known) }
+        }
+        .Snippet { .. } => {
+            if l.mode == .Snippets { return actions.snippet_list(actions.Selected { row: true }) }
+            let all = actions.snippet(known)
+            all.push(entry(.DeleteSnippet, "Delete Snippet", "trash", "⌘⌫", last_group(all) + 1))
+            all
+        }
+        .Quicklink { .. } => if l.mode == .Quicklinks { actions.quicklink_list(actions.Selected { row: true }) } else { actions.quicklink(false, known) }
+        .App { at } => {
+            let app = actions.App { own: l.lists.apps[at].path.ends_with("/smallcast.app") }
+            if l.process_of(at).is_some() { actions.running_app(app, known) } else { actions.app(app, known) }
+        }
+        .Clipboard { at } => {
+            let text: view str = l.lists.clipboard[at].text
+            let content: actions.ClipContent = if clips.classify(text) == .Link { .Link { tracked: clips.strip_tracking(text).is_some(), body: false } } else { .Text }
+            actions.clip(actions.Clip { content, json: clips.pretty_json(text).is_some(), many_lines: text.trim().contains("\n") })
+        }
+        .File { at } => l.offered_for_file(at),
+        .Skill { .. } => {
+            let all = actions.skill(known)
+            insert(mut all, 2, entry(.Open, "Open", "arrow.up.right.square", "", all[2].group))
+            all
+        }
+    }
+}
+
+priv fn Launcher.offered_for_file(l: Launcher, at: u64) -> Vec<actions.Action> {
+    let (known, picture, shots) = (actions.Known {}, l.lists.files[at].is_image, l.mode == .Screenshots)
+    let all = if l.lists.files[at].is_dir { actions.folder(.None, known) } else { actions.picture(actions.Picture { screenshot: true }, known) }
+    if !actions.has(all.view_of(), .Trash) { all.push(entry(.Trash, "Move to Trash", "trash", "⌘⌫", last_group(all) + 1)) }
+    if picture {
+        let copies = all.find_index({ a => a.id == .CopyFile }) ?? 0
+        insert(mut all, copies, entry(.CopyImage, "Copy Image", "photo.on.rectangle", if shots { "↵" } else { "⌘⇧C" }, all[copies].group))
+    }
+    if !shots { return all }
+    // Return copies a screenshot, so that comes first here.
+    let first = all.find_index({ a => a.id == (if picture { actions.Id.CopyImage } else { actions.Id.CopyPath }) }) ?? 0
+    if all.try_remove(first) is .Some(copy) { insert(mut all, 0, copy) }
+    all
+}
+
+/// The action that a key does on the selected row while the menu is closed.
+pub fn Launcher.chord(l: Launcher, press: actions.Press) -> Option<actions.Id> {
+    // The answer to an open question belongs to what the question names.
+    if l.pending.is_some() && press.key is .Backspace { return .None }
+    actions.shortcut(l.entries().view_of(), press, l.query.is_empty(), l.place())
+}
+
+/// Names a row for as long as its thing exists, also after the list has changed.
+pub fn Launcher.key(l: Launcher, item: Item) -> str { if item is .Calc { "sum:${l.query}" } else { l.lists.entry(item).key() } }
+
+pub fn Launcher.selected_key(l: Launcher) -> str { if l.target() is .Some(item) { l.key(item) } else { "" } }
+
+fn Launcher.row_of(l: Launcher, key: str) -> Option<u64> {
+    for row in 0..l.len() { if l.item(row) is .Some(item) && l.key(item) == key { return .Some(row) } }
+    .None
+}
+
+/// Does what an entry says to the thing that it was shown for, wherever that stands now.
+fn Launcher.act_on(mut l: Launcher, id: actions.Id, key: str, now_ms: u64, mut out: Vec<Request>) needs { rank.Libm } {
+    if key.is_empty() {
+        l.act(id, .None, now_ms, mut out)
+        return
+    }
+    let .Some(row) = l.row_of(key) else {
+        l.show_error("That row is no longer in the list. Nothing was done.", now_ms)
+        return
+    }
+    if row != l.selected { l.select(row) }
+    l.act(id, l.item(row), now_ms, mut out)
+}
+
+priv fn Launcher.act(mut l: Launcher, id: actions.Id, item: Option<Item>, now_ms: u64, mut out: Vec<Request>) needs { rank.Libm } {
+    match id {
+        .CreateSnippet => l.change_view(.CreateSnippet, now_ms, mut out),
+        .NewQuicklink => l.change_view(.CreateQuicklink, now_ms, mut out),
+        .ClearClips => {
+            out.push(.Hide)
+            out.push(.Confirm {
+                number: l.start(Running { number: 0, next: .ClearClips }), title: "Clear the clipboard history?"
+                message: "This deletes every entry. It cannot be undone.", yes: "Clear History"
+            })
+        }
+        _ => if item is .Some(chosen) { l.act_on_item(id, chosen, now_ms, mut out) }
+    }
+}
+
+priv fn Launcher.act_on_item(mut l: Launcher, id: actions.Id, item: Item, now_ms: u64, mut out: Vec<Request>) needs { rank.Libm } {
+    if item is .Clipboard { at } && l.act_on_clip(id, at, now_ms, mut out) { return }
+    let path = l.place_of(item)
+    let name = l.name_of(item)
+    match id {
+        .Open => if item is .Skill { .. } || l.mode == .Screenshots { l.open_file(path, mut out) } else { l.run(item, now_ms, mut out) }
+        .OpenQuicklink | .PasteSnippet | .OpenSetting | .Run => l.run(item, now_ms, mut out),
+        .CopyResult => l.run(item, now_ms, mut out),
+        .Paste => if l.results.calc is .Some(sum) { l.paste_text(sum.result.clone(), false, mut out) }
+        .Reveal => l.reveal(path, mut out),
+        .CopyPath => l.copy_path(path, mut out),
+        .CopyName => l.copy_text(name, "Name copied", false, mut out),
+        .CopyUrl => l.copy_text(l.address_of(item), "URL copied", false, mut out),
+        .CopySnippet => if item is .Snippet { at } { l.copy_text(l.lists.snippets[at].text.clone(), "Snippet copied", true, mut out) }
+        .CopyImage => l.copy_image(path, mut out),
+        .CopySkill => l.copy_skill(path, mut out),
+        .CopyFile | .PasteFile => {
+            out.push(.Hide)
+            out.push(.CopyFile { number: l.start(Running { number: 0, next: if id == .PasteFile { .Paste } else { .Nothing } }), path })
+        }
+        .QuickLook => out.push(.QuickLook { number: l.start(Running { number: 0 }), path }),
+        .OpenWith => out.push(.LoadOpeners { number: l.start(Running { number: 0 }), path }),
+        .OpenInTerminal => {
+            out.push(.Hide)
+            out.push(.OpenFileIn { number: l.start(Running { number: 0 }), path, app: "Terminal" })
+        }
+        .OpenInEditor => {
+            out.push(.Hide)
+            out.push(.EditFile { number: l.start(Running { number: 0 }), path })
+        }
+        .Trash => if l.pending is .Some(p) && p.what is .File { path: asked, .. } && asked == path {
+            l.go_ahead(mut out)
+        } else {
+            out.push(.LookAtFile { number: l.start(Running { number: 0 }), path })
+        }
+        .Hide | .Restart | .Quit | .ForceQuit => if item is .App { at } { l.act_on_app(id, at, now_ms, mut out) }
+        .EditSnippet | .EditQuicklink => l.edit(item, now_ms, mut out),
+        .DeleteSnippet | .DeleteQuicklink => l.delete(item, now_ms, mut out),
+        _ => {}
+    }
+}
+
+/// False for what a clip does as every other row does it.
+priv fn Launcher.act_on_clip(mut l: Launcher, id: actions.Id, at: u64, now_ms: u64, mut out: Vec<Request>) -> bool needs { rank.Libm } {
+    let text = l.lists.clipboard[at].text.clone()
+    let change: clips.Change = match id {
+        .Paste => {
+            l.run(.Clipboard(at), now_ms, mut out)
+            return true
+        }
+        .CopyResult => {
+            l.copy_text(text, "Copied to clipboard", true, mut out)
+            return true
+        }
+        .OpenLink => {
+            out.push(.Hide)
+            out.push(.OpenQuicklink { number: l.start(Running { number: 0 }), url: text.trim(), answers: Map.new<str, str>(), open_in: .DefaultBrowser })
+            return true
+        }
+        .SaveAsSnippet => {
+            l.change_view(.SaveAsSnippet(text), now_ms, mut out)
+            return true
+        }
+        .DeleteClip => {
+            l.delete(.Clipboard(at), now_ms, mut out)
+            return true
+        }
+        .CopyMarkdownLink => {
+            l.copy_text(clips.markdown_link(text), "Markdown link copied", true, mut out)
+            return true
+        }
+        .PastePlain => .PlainText,
+        .PasteCleanUrl => .CleanUrl,
+        .PastePrettyJson => .PrettyJson,
+        .PasteSingleLine => .SingleLine,
+        .PasteTrimmed => .Trim,
+        .PasteTitleCase => .TitleCase,
+        .PasteUpper => .Upper,
+        .PasteLower => .Lower,
+        _ => return false,
+    }
+    if clips.changed(change, text) is .Some(changed) { l.paste_text(changed, true, mut out) }
+    true
+}
+
+priv fn Launcher.act_on_app(mut l: Launcher, id: actions.Id, at: u64, now_ms: u64, mut out: Vec<Request>) {
+    let name = l.lists.apps[at].name.clone()
+    let path = l.lists.apps[at].path.clone()
+    let .Some(process) = l.process_of(at) else {
+        l.show_error("$name isn’t running", now_ms)
+        return
+    }
+    match id {
+        .Hide => out.push(.HideApp { number: l.start(Running { number: 0, message: "Hid $name", message_ms: DONE_MS }), name, process }),
+        .Restart => {
+            out.push(.Hide)
+            out.push(.RestartApp { number: l.start(Running { number: 0 }), name, path, process })
+        }
+        .ForceQuit => l.ask(.App(process), name, now_ms, mut out),
+        _ => {
+            out.push(.QuitApp { number: l.start(Running { number: 0, message: "Quit $name", message_ms: DONE_MS, waiting: true }), name: name.clone(), process, force: false })
+            l.say("Quitting $name…", QUIT_WAIT_MS, now_ms)
+        }
+    }
+}
+
+/// Longer than the app waits for an app to quit.
+priv const QUIT_WAIT_MS: u64 = 10_000
+priv const DONE_MS: u64 = 1100
+
+fn Launcher.process_of(l: Launcher, at: u64) -> Option<Process> {
+    let found = l.open_apps.find_index({ a => a.path == l.lists.apps[at].path })?
+    .Some(l.open_apps[found].process)
+}
+
+/// The path of what a row stands for, or nothing.
+priv fn Launcher.place_of(l: Launcher, item: Item) -> str { if item is .App { at } { l.lists.apps[at].path.clone() } else { l.path_of(item) ?? "" } }
+
+priv fn Launcher.name_of(l: Launcher, item: Item) -> str {
+    match item {
+        .App { at } => l.lists.apps[at].name.clone(),
+        .File { at } => l.lists.files[at].name.clone(),
+        _ => "",
+    }
+}
+
+priv fn Launcher.address_of(l: Launcher, item: Item) -> str {
+    match item {
+        .Quicklink { at } => l.lists.quicklinks[at].url.clone(),
+        .Command { at } => "x-apple.systempreferences:${l.lists.commands[at].id[PANE.len()..]}",
+        _ => "",
+    }
+}
+
+fn Launcher.open_file(mut l: Launcher, path: str, mut out: Vec<Request>) {
+    out.push(.Hide)
+    out.push(.OpenFile { number: l.start(Running { number: 0 }), path: path.clone() })
+}
+
+fn Launcher.reveal(mut l: Launcher, path: str, mut out: Vec<Request>) {
+    out.push(.Hide)
+    out.push(.RevealFile { number: l.start(Running { number: 0 }), path: path.clone() })
+}
+
+fn Launcher.copy_path(mut l: Launcher, path: str, mut out: Vec<Request>) { l.copy_text(path, "Path copied", false, mut out) }
+
+fn Launcher.copy_image(mut l: Launcher, path: str, mut out: Vec<Request>) {
+    out.push(.Hide)
+    out.push(.CopyImage { number: l.start(Running { number: 0, message: "Image copied to clipboard", message_ms: 1100 }), path: path.clone() })
+}
+
+fn Launcher.copy_skill(mut l: Launcher, path: str, mut out: Vec<Request>) {
+    out.push(.CopySkill { number: l.start(Running { number: 0, message: "Skill copied to clipboard", message_ms: 900 }), path: path.clone() })
+}
+
+priv fn Launcher.copy_text(mut l: Launcher, text: str, said: str, private: bool, mut out: Vec<Request>) {
+    out.push(.Hide)
+    out.push(.CopyText { number: l.start(Running { number: 0, message: said.clone(), message_ms: 700 }), text: text.clone(), private })
+}
+
+priv fn Launcher.paste_text(mut l: Launcher, text: str, private: bool, mut out: Vec<Request>) {
+    out.push(.CopyText { number: l.start(Running { number: 0, next: .Paste }), text: text.clone(), private })
+}
+
+fn Launcher.edit(mut l: Launcher, item: Item, now_ms: u64, mut out: Vec<Request>) needs { rank.Libm } {
+    if item is .Snippet { at } { l.change_view(.EditSnippet(l.lists.snippets[at].clone()), now_ms, mut out) }
+    if item is .Quicklink { at } { l.change_view(.EditQuicklink(l.lists.quicklinks[at].clone()), now_ms, mut out) }
+}
+
+/// A clip goes at once, the others on the second press.
+fn Launcher.delete(mut l: Launcher, item: Item, now_ms: u64, mut out: Vec<Request>) {
+    match item {
+        .Clipboard { at } => {
+            let id = l.lists.clipboard[at].id.clone()
+            out.push(.DeleteClipboard { number: l.start(Running { number: 0, next: .LoadClipboard }), id })
+        }
+        .Snippet { at } => l.ask(.Snippet(l.lists.snippets[at].id.clone()), l.lists.snippets[at].name.clone(), now_ms, mut out),
+        .Quicklink { at } => l.ask(.Quicklink(l.lists.quicklinks[at].id.clone()), l.lists.quicklinks[at].name.clone(), now_ms, mut out),
+        _ => {}
+    }
+}
+
+/// The second time for the same thing is the answer yes.
+priv fn Launcher.ask(mut l: Launcher, move what: Doomed, name: str, now_ms: u64, mut out: Vec<Request>) {
+    if l.pending is .Some(p) && p.what == what { l.go_ahead(mut out) } else { l.wait_for_yes(move what, name, now_ms) }
+}
+
+fn Launcher.wait_for_yes(mut l: Launcher, move what: Doomed, name: str, now_ms: u64) {
+    l.pending = .Some(Pending { what, name: name.clone(), until: now_ms + DELETE_WAIT_MS })
+}
+
+/// Does what the open question asks about, to exactly what it named.
+fn Launcher.go_ahead(mut l: Launcher, mut out: Vec<Request>) {
+    let .Some(p) = std.mem.take(mut l.pending) else { return }
+    match p.what {
+        .Snippet { id } => out.push(.DeleteSnippet { number: l.start(Running { number: 0, next: .LoadLists }), id: id.clone() }),
+        .Quicklink { id } => out.push(.DeleteQuicklink { number: l.start(Running { number: 0, next: .LoadLists }), id: id.clone() }),
+        .File { path, mark } => out.push(.TrashFile { number: l.start(Running { number: 0, message: "Moved to Trash", message_ms: DONE_MS, gone: path.clone() }), path: path.clone(), mark }),
+        .App { process } => out.push(.QuitApp { number: l.start(Running { number: 0, message: "Force quit ${p.name}", message_ms: DONE_MS }), name: p.name.clone(), process, force: true }),
+    }
+}

@@ -18,8 +18,13 @@ pub enum Msg {
     Press { x: f32, y: f32 }
     Move { x: f32, y: f32 }
     Release { y: f32 }
-    Menu { x: f32, y: f32, row_y: f32 }
-    MenuCopy
+    RightPress { y: f32 }
+    /// Opens the Actions menu.
+    Actions
+    Menu { inner: actions.Msg }
+    OpenWith { inner: actions.OpenWithMsg }
+    /// The key of an entry while the menu is closed.
+    Act { id: actions.Id }
     Wheel { dy: f32, y: f32 }
     CloseChip
     CloseError
@@ -42,6 +47,7 @@ pub enum Wish {
     Report { msg: reports.Msg }
     Prefer { request: preferences.Request }
     Monitor { request: monitor.Request }
+    Actions
 }
 
 pub struct Shown { pub item: launcher.Item, pub row: launcher.Row, pub icon: ui.ImageId, pub kind: ui.ImageId }
@@ -49,6 +55,9 @@ pub struct Shown { pub item: launcher.Item, pub row: launcher.Row, pub icon: ui.
 /// `image` is `.None` for a picture that cannot be read.
 @derive(Copy)
 pub struct Picture { pub image: Option<ui.ImageId>, pub w: f32 = 0.0, pub h: f32 = 0.0, side: u32 = 0, modified_at: u64 = 0 }
+
+/// What the Actions menu was opened for. The lists can change while it is open.
+priv enum Subject { Row { key: str }, Screen { screen: monitor.Screen, process: Option<monitor.Target> } }
 
 priv struct Press { on: Option<str>, x: f32, y: f32 }
 
@@ -70,8 +79,8 @@ pub struct Palette {
     pub preview: Option<launcher.Preview> = .None
     /// The row under the pointer, until a key is pressed.
     pub hovered: Option<u64> = .None
-    pub menu_x: f32 = 0.0
-    pub menu_y: f32 = 0.0
+    pub menu: actions.Menu = actions.Menu.new()
+    menu_for: Subject = .Row { key: "" }
     pub icons: Map<str, ui.ImageId> = Map.new<str, ui.ImageId>()
     pub pictures: Map<str, Picture> = Map.new<str, Picture>()
     pub large: Option<(str, Picture)> = .None
@@ -149,17 +158,8 @@ priv fn Palette.row_at(p: Palette, y: f32) -> Option<u64> {
 
 /// Names what stands at `y`, also after the lists have changed.
 priv fn Palette.thing_at(p: Palette, y: f32) -> Option<str> {
-    let lists = p.launcher.lists
-    .Some(match p.launcher.item(p.row_at(y)?)? {
-        .Calc => "sum ${p.launcher.query}"
-        .Command { at } => "command ${lists.commands[at].id}"
-        .Snippet { at } => "snippet ${lists.snippets[at].id}"
-        .Quicklink { at } => "quicklink ${lists.quicklinks[at].id}"
-        .App { at } => "app ${lists.apps[at].path}"
-        .Clipboard { at } => "clip ${lists.clipboard[at].id}"
-        .File { at } => "file ${lists.files[at].path}"
-        .Skill { at } => "skill ${lists.skills[at].path}"
-    })
+    let item = p.launcher.item(p.row_at(y)?)?
+    .Some(p.launcher.key(item))
 }
 
 priv fn Palette.scroll_to(mut p: Palette, offset: f32) {
@@ -177,8 +177,65 @@ priv fn Palette.point(mut p: Palette, x: f32, y: f32) {
         }
         return
     }
+    if p.is_covered() { return }
     p.hovered = p.row_at(y)
-    if p.hovered is .Some(row) && row != p.launcher.selected && p.launcher.menu.is_none() { p.step(.Pointed(row)) }
+    if p.hovered is .Some(row) && row != p.launcher.selected { p.step(.Pointed(row)) }
+}
+
+/// A menu or a card lies over the screen and has the keys.
+pub fn Palette.is_covered(p: Palette) -> bool { p.menu.open || p.launcher.open_in.open }
+
+priv fn Palette.open_menu(mut p: Palette, mut cmds: ui.Cmds<Msg>) {
+    if p.is_covered() { return }
+    let under = if p.wanted_monitor() != .None {
+        p.menu_for = .Screen { screen: p.monitor.screen, process: p.monitor.target() }
+        p.menu.open_for(p.monitor.actions(), .List)
+        ui.key("over")
+    } else {
+        if !(p.launcher.view is .Palette) { return }
+        p.menu_for = .Row(p.launcher.selected_key())
+        p.menu.open_for(p.launcher.entries(), p.launcher.place())
+        // The row stays chosen when the list changes under the menu.
+        if p.menu.open && p.launcher.len() > 0 { p.step(.Pointed(p.launcher.selected)) }
+        ui.key("palette")
+    }
+    p.hovered = .None
+    if p.menu.open { cmds.focus(actions.filter_id(under.child("menu"))) }
+}
+
+priv fn Palette.after_menu(mut p: Palette, move step: actions.Step, mut cmds: ui.Cmds<Msg>) {
+    match step {
+        .Run { id } => {
+            match p.menu_for {
+                .Row { key } => p.step(.Act { id, key: key.clone() })
+                .Screen { process, .. } => p.tell_monitor(.Act { id, on: process })
+            }
+            p.focus(mut cmds)
+        }
+        .Closed => p.focus(mut cmds)
+        _ => {}
+    }
+}
+
+/// Closes the menu once its screen has gone.
+priv fn Palette.follow_menu(mut p: Palette) {
+    let same = match p.menu_for {
+        .Row { .. } => p.launcher.view is .Palette
+        .Screen { screen, .. } => p.wanted_monitor() != .None && screen == p.monitor.screen
+    }
+    if !same || !p.launcher.visible { p.menu.close() }
+}
+
+/// Puts the keys where the screen reads them.
+priv fn Palette.focus(mut p: Palette, mut cmds: ui.Cmds<Msg>) {
+    match p.launcher.view {
+        .Palette if p.launcher.open_in.open => cmds.focus(actions.open_with_id(ui.key("palette").child("open in")))
+        .Palette => cmds.focus(ui.key("palette").child("main").child("search").child("query"))
+        .Placeholder { .. } => cmds.focus(ui.key("over").child("ask").child("rim").child("body").child("answer"))
+        .Preferences => cmds.focus(ui.key("over").child("preferences").child("settings").child("rim").child("header").child("search").child("filter"))
+        .Monitor | .Processes => cmds.focus(monitor.search_field(ui.key("over").child("monitor")))
+        _ => p.tell_form(.Open, mut cmds)
+    }
 }
 
 pub fn update(mut p: Palette, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
@@ -198,17 +255,21 @@ pub fn update(mut p: Palette, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds
             p.step(.Key { key, mods })
         }
         .Press { x, y } => {
-            if p.launcher.menu.is_some() { p.step(.MenuClosed) }
             p.pressed = .Some(Press { on: p.thing_at(y), x, y })
         }
         .Move { x, y } => p.point(x, y)
         .Release { y } => if std.mem.take(mut p.pressed) is .Some(press) && press.on.is_some() && press.on == p.thing_at(y) && p.row_at(y) is .Some(row) { p.step(.Clicked(row)) }
-        .Menu { x, y, row_y } => if p.row_at(row_y) is .Some(row) {
-            p.menu_x = x
-            p.menu_y = y
-            p.step(.RightClicked(row))
+        .RightPress { y } => if p.row_at(y) is .Some(row) {
+            p.step(.Pointed(row))
+            p.wishes.push(.Actions)
         }
-        .MenuCopy => p.step(.MenuCopyPath)
+        .Actions => p.open_menu(mut cmds)
+        .Menu { inner } => {
+            let step = p.menu.update(move inner)
+            p.after_menu(move step, mut cmds)
+        }
+        .OpenWith { inner } => p.step(.OpenInCard(move inner))
+        .Act { id } => p.step(.Act { id, key: p.launcher.selected_key() })
         .Wheel { dy, y } => {
             p.scroll_to(p.offset + dy)
             p.hovered = p.row_at(y)
@@ -218,13 +279,7 @@ pub fn update(mut p: Palette, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds
         .CloseError => p.step(.ErrorClosed)
         .Back => p.step(.Back)
         .Zoom { steps } => p.wishes.push(.Zoom(if steps == 0 { 1.0 } else { std.num.clamp(p.zoom + steps.to_f64() * ZOOM_STEP, SMALLEST, LARGEST) }))
-        .Focus => match p.launcher.view {
-            .Palette => cmds.focus(ui.key("palette").child("main").child("search").child("query"))
-            .Placeholder { .. } => cmds.focus(ui.key("over").child("ask").child("rim").child("body").child("answer"))
-            .Preferences => cmds.focus(ui.key("over").child("preferences").child("settings").child("rim").child("header").child("search").child("filter"))
-            .Monitor | .Processes => cmds.focus(monitor.search_field(ui.key("over").child("monitor")))
-            _ => p.tell_form(.Open, mut cmds)
-        }
+        .Focus => p.focus(mut cmds)
         .Form { inner } => p.tell_form(move inner, mut cmds)
         .Report { inner } => p.wishes.push(.Report(move inner))
         .Preferences { inner } => p.prefer(move inner)
@@ -258,6 +313,7 @@ pub fn Palette.tell_monitor(mut p: Palette, move msg: monitor.Msg) {
 priv fn Palette.follow_form(mut p: Palette) {
     let wanted: Option<forms.Form> = match p.launcher.view {
         .CreateSnippet => .Some(forms.Form.create(.Snippet))
+        .SaveAsSnippet { text } => .Some(forms.Form.snippet_of(text))
         .CreateQuicklink => .Some(forms.Form.create(.Quicklink))
         .EditSnippet { snippet } => .Some(forms.Form.edit_snippet(snippet))
         .EditQuicklink { quicklink } => .Some(forms.Form.edit_quicklink(quicklink))
@@ -312,7 +368,9 @@ pub fn Palette.follow(mut p: Palette, kept: Kept) {
         p.on_sum = sum
         p.footer = p.launcher.mode.footer()
         if sum { p.footer.left[0].label = "Copy" }
+        p.footer.left.push(launcher.Hint { keys: "⌘K", label: "Actions" })
     }
+    p.follow_menu()
     p.follow_form()
     p.monitor.resize(p.size())
     if std.mem.take(mut p.preferences) is .Some(f) {

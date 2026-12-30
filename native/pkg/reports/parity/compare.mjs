@@ -63,6 +63,9 @@ function inOwnWords(old, ours) {
     assert.ok(at > 0, `the old Help has no ${id}`);
     texts = texts.toSpliced(at - 1, 3);
   }
+  const edit = texts.findIndex((t) => t.text === "Edit selected");
+  // Only in the new app, right before Edit selected.
+  if (edit > 0) texts = texts.toSpliced(edit, 0, { text: "Actions" }, { text: "⌘K" }, { text: "", isSentence: true });
   const last = texts.findIndex((t) => t.text === "system.log_out");
   if (last > 0) texts = texts.toSpliced(last + 2, 0, ...ADDED_COMMANDS.flatMap(([name, id]) => [{ text: name }, { text: id }, { text: "", isSentence: true }]));
   const at = texts.findIndex((t) => t.text === "open.preferences");

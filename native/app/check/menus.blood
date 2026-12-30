@@ -1,0 +1,638 @@
+namespace smallcast.check
+
+priv const FILTER: str = "Filter actions…"
+priv const K: (u32, u32) = (40, 'k')
+priv const Y: (u32, u32) = (16, 'y')
+priv const T: (u32, u32) = (17, 't')
+priv const H: (u32, u32) = (4, 'h')
+priv const SHIFT: u32 = 0x20000
+priv const OPTION: u32 = 0x80000
+
+priv fn is_filtering(p: smallcast.Panel) -> bool { p.palette.menu.open && focused(p) == FILTER }
+
+/// The entries that the open menu shows, as they are drawn.
+priv fn offered(p: smallcast.Panel) -> Vec<str> {
+    let out: Vec<str> = []
+    if !p.palette.menu.open { return out }
+    let tree = p.scene.slab.v.decl
+    let menu = p.palette.menu
+    for at in menu.scroll..std.num.min(menu.scroll + actions.PAGE, menu.count()) {
+        let title = menu.actions[menu.index(at)].title.clone()
+        for i in 0..tree.len() {
+            if name_at(p, i) == title {
+                out.push(title.clone())
+                break
+            }
+        }
+    }
+    out
+}
+
+priv fn offers(p: smallcast.Panel, title: str) -> bool { offered(p).contains(title) }
+
+priv fn titles(p: smallcast.Panel) -> str { std.text.join([a.title.clone() for a in p.palette.menu.actions], ", ") }
+
+priv fn chosen(p: smallcast.Panel) -> str {
+    let m = p.palette.menu
+    if m.open && m.selected < m.count() { m.actions[m.index(m.selected)].title.clone() } else { "" }
+}
+
+priv fn click_on(mut r: Rig, desk: smallcast.Desk, title: str) needs { App } {
+    settle(mut r, desk, 400)
+    let tree = r.panel.scene.slab.v.decl
+    for i in 0..tree.len() {
+        if name_at(r.panel, i) != title { continue }
+        let .Some(at) = r.panel.scene.rect_of(tree.id[i]) else { continue }
+        let (x, y) = ((at.x + at.w / 2.0).to_i32(), (at.y + at.h / 2.0).to_i32())
+        Keys.mouse(LEFT_DOWN, x, y, 0)
+        Keys.mouse(LEFT_UP, x, y, 0)
+        return
+    }
+    note(mut r, false, "\"$title\" is on the screen")
+}
+
+/// Selects the row called `title` and opens its menu.
+priv fn menu_of(mut r: Rig, desk: smallcast.Desk, text: str, title: str) needs { App } {
+    typed(text)
+    r.expect(desk, "\"$title\" is listed") { p => p.palette.launcher.query == text && find_row(p, title).is_some() }
+    for _ in 0..find_row(r.panel, title) ?? 0 { tap(DOWN) }
+    r.expect(desk, "\"$title\" is selected") { p => title_of(p, p.palette.launcher.selected) == title }
+    command(K)
+    r.expect(desk, "Command K opens its menu") { p => is_filtering(p) }
+}
+
+priv fn choose(mut r: Rig, desk: smallcast.Desk, title: str) needs { App } {
+    typed(title)
+    r.expect(desk, "typing finds \"$title\"") { p => p.palette.menu.query.value == title && chosen(p) == title && offers(p, title) }
+    tap(ENTER)
+}
+
+priv fn did_do(mut r: Rig, desk: smallcast.Desk, what: str, line: str) needs { App } {
+    let home = r.home.clone()
+    r.expect(desk, what) { _ => done(home).contains("$line\n") }
+}
+
+priv fn nothing_done(home: str, word: str) -> bool needs { std.sys.Fs } { !done(home).contains(word) }
+
+priv fn in_list(mut r: Rig, desk: smallcast.Desk, name: str) needs { App } {
+    enter(mut r, desk, std.text.lower(name), name)
+}
+
+priv fn action_menus(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host } {
+    every_entry_is_served(mut r, desk)
+    menu_keys(mut r, desk)
+    app_menu(mut r, desk)
+    file_menu(mut r, desk)
+    changing_rows(mut r, desk)
+    text_menus(mut r, desk)
+    clip_menu(mut r, desk)
+}
+
+priv fn kind_of(p: smallcast.Panel, item: launcher.Item) -> str {
+    let lists = p.palette.launcher.lists
+    match item {
+        .Calc => "sum"
+        .Command { at } => if lists.commands[at].id.starts_with("settings:") { "settings pane" } else { "command" }
+        .Snippet { .. } => "snippet"
+        .Quicklink { .. } => "quicklink"
+        .App { at } => if p.palette.launcher.open_apps.any({ a => a.path == lists.apps[at].path }) { "running app" } else { "app" }
+        .Clipboard { .. } => "clip"
+        .File { at } => if lists.files[at].is_dir { "folder" } else if lists.files[at].is_image { "picture" } else { "file" }
+        .Skill { .. } => "skill"
+    }
+}
+
+priv const NOW_MS: u64 = 1_800_000_000_000
+
+priv fn told(request: launcher.Request) -> str {
+    match request {
+        .Hide => "hide\n"
+        .RunApp { path, .. } => "run $path\n"
+        .OpenQuicklink { url, .. } => "go to $url\n"
+        .OpenPane { pane, .. } => "pane $pane\n"
+        .OpenFile { path, .. } => "open $path\n"
+        .RevealFile { path, .. } => "reveal $path\n"
+        .OpenFileIn { path, app, .. } => "open $path in $app\n"
+        .EditFile { path, .. } => "edit $path\n"
+        .QuickLook { path, .. } => "preview $path\n"
+        .LoadOpeners { path, .. } => "openers of $path\n"
+        .LookAtFile { path, .. } => "look at $path\n"
+        .HideApp { process, .. } => "hide ${process.pid}\n"
+        .QuitApp { process, force, .. } => "quit ${process.pid} $force\n"
+        .RestartApp { process, .. } => "restart ${process.pid}\n"
+        .CopyText { text, private, .. } => "copy $text $private\n"
+        .CopyImage { path, .. } => "copy the picture $path\n"
+        .CopyFile { path, .. } => "copy the file $path\n"
+        .CopySkill { path, .. } => "copy the skill $path\n"
+        .Confirm { title, .. } => "ask $title\n"
+        .System { .. } => "run the system command\n"
+        .DeleteClipboard { id, .. } => "delete the clip $id\n"
+        .LoadScreenshots { limit, .. } => "load $limit screenshots\n"
+        .CheckUpdates { .. } => "look for updates\n"
+        _ => ""
+    }
+}
+
+priv fn screen_name(view: launcher.View) -> str {
+    match view {
+        .Palette => "the list"
+        .CreateSnippet => "a new snippet"
+        .SaveAsSnippet { text } => "a new snippet of $text"
+        .CreateQuicklink => "a new quicklink"
+        .EditSnippet { snippet } => "the snippet ${snippet.id}"
+        .EditQuicklink { quicklink } => "the quicklink ${quicklink.id}"
+        .Placeholder { name } => "the question for $name"
+        .Preferences => "Preferences"
+        .Help => "Help"
+        .Analytics => "Analytics"
+        .Monitor => "System Monitor"
+        .Processes => "Processes"
+    }
+}
+
+/// What a step asks for and changes, to see that it does something, and whether two steps do the same.
+priv fn effect(l: launcher.Launcher, move input: launcher.Input) -> str needs { rank.Libm } {
+    let after = l.clone()
+    let out: Vec<launcher.Request> = []
+    after.step(move input, NOW_MS, mut out)
+    let said = ""
+    for request in out { said.push(told(request)) }
+    if after.mode != l.mode { said.push("lists ${after.mode}\n") }
+    if !after.message.is_empty() { said.push("says ${after.message}\n") }
+    if !after.error.is_empty() { said.push("error ${after.error}\n") }
+    if after.pending.is_some() { said.push("asks ${after.question()}\n") }
+    if !(after.view is .Palette) { said.push("shows ${screen_name(after.view)}\n") }
+    said
+}
+
+priv fn press_for(shortcut: str) -> actions.Press {
+    let press = actions.Press { key: if shortcut.contains("⌫") { .Backspace } else { .Enter }, mods: actions.Mods { cmd: shortcut.contains("⌘"), shift: shortcut.contains("⇧"), opt: shortcut.contains("⌥"), ctrl: shortcut.contains("⌃") } }
+    for c in shortcut.chars() { if std.text.is_alphanumeric(c) { press.key = .Char(std.text.lower_char(c)) } }
+    press
+}
+
+/// What the key itself does while the menu is closed, by the way that the drawn list hands it on.
+priv fn effect_of_key(l: launcher.Launcher, shortcut: str) -> str needs { rank.Libm } {
+    let press = press_for(shortcut)
+    if (press.mods.cmd || press.mods.opt) && l.chord(press) is .Some(id) { return effect(l, .Act { id, key: l.selected_key() }) }
+    let key: launcher.Key = match press.key { .Backspace => .Backspace, .Char { c } => .Char(c), _ => .Enter }
+    effect(l, .Key { key, mods: launcher.Mods { cmd: press.mods.cmd, shift: press.mods.shift, opt: press.mods.opt, ctrl: press.mods.ctrl } })
+}
+
+/// Goes over the rows that are listed now, and adds the kinds it saw to `seen`.
+priv fn look_over(p: smallcast.Panel, mut seen: Map<str, str>, mut faults: Vec<str>) -> u64 needs { rank.Libm } {
+    let count = 0u64
+    for row in 0..std.num.min(p.palette.launcher.len(), 40) {
+        let l = p.palette.launcher.clone()
+        let .Some(item) = l.item(row) else { continue }
+        let none: Vec<launcher.Request> = []
+        l.step(.Pointed(row), NOW_MS, mut none)
+        let (kind, title) = (kind_of(p, item), title_of(p, row))
+        let entries = l.entries()
+        if entries.is_empty() { faults.push("$kind $title has no entries") }
+        seen.insert(kind.clone(), std.text.join([a.title.clone() for a in entries], ", "))
+        for a in entries {
+            count += 1
+            let does = effect(l, .Act { id: a.id, key: l.selected_key() })
+            if does.is_empty() { faults.push("$kind $title: ${a.title} does nothing") }
+            if a.shortcut.is_empty() { continue }
+            // With text in the field this key edits it, and works only in the open menu.
+            if a.shortcut.contains("⌫") && !l.query.is_empty() { continue }
+            if a.shortcut == "⌘⌫" && l.mode == .All && a.id != .Quit { continue }
+            let pressed = effect_of_key(l, a.shortcut)
+            if pressed != does { faults.push("$kind $title: ${a.shortcut} does \"$pressed\" and ${a.title} does \"$does\"") }
+        }
+    }
+    count
+}
+
+priv fn every_entry_is_served(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host } {
+    let board = own_board().name
+    for text in ["https://example.com/a?utm_source=b", "{\"a\":1}", "one\ntwo"] {
+        let _ = other(["copy", board.clone(), text.clone()])
+        settle(mut r, desk, 900)
+    }
+    let seen: Map<str, str> = Map.new<str, str>()
+    let faults: Vec<str> = []
+    let count = 0u64
+    open(mut r, desk)
+    r.expect(desk, "the panel knows which apps run") { p => p.palette.launcher.open_apps.len() == 2 }
+    count += look_over(r.panel, mut seen, mut faults)
+    for text in ["blue", "green", "/blue", "6*7", "bluetooth", "lock", "safari", "word finder"] {
+        command(A)
+        typed(text)
+        r.expect(desk, "\"$text\" finds something") { p => p.palette.launcher.query == text && p.palette.launcher.len() > 0 }
+        settle(mut r, desk, 300)
+        count += look_over(r.panel, mut seen, mut faults)
+    }
+    close(mut r, desk)
+    for list in ["Find Files", "Find Screenshots", "Show Clipboard History", "Search Skills", "Search Snippets", "Search Quicklinks"] {
+        in_list(mut r, desk, list)
+        if list == "Find Files" { typed("plan") }
+        r.expect(desk, "$list has rows") { p => p.palette.launcher.len() > 0 }
+        settle(mut r, desk, 200)
+        count += look_over(r.panel, mut seen, mut faults)
+        close(mut r, desk)
+    }
+    let kinds = ["sum", "command", "settings pane", "snippet", "quicklink", "app", "running app", "clip", "file", "folder", "picture", "skill"]
+    let missing = std.text.join([k.clone() for k in kinds if !seen.contains(k)], ", ")
+    note(mut r, missing.is_empty(), "every kind of row was looked at $missing")
+    note(mut r, faults.is_empty(), "each of $count entries does something, and its key does the same ${std.text.join(faults, "; ")}")
+    if std.sys.Env.var("CHECK_ENTRIES").is_some() { for kind in kinds { std.sys.Stdio.eprintln("ENTRIES $kind: ${seen.get(kind) ?? ""}") } }
+}
+
+priv fn menu_keys(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host } {
+    let board = own_board().name
+    open(mut r, desk)
+    typed("blue")
+    r.expect(desk, "\"blue\" is typed") { p => p.palette.query.value == "blue" && p.palette.launcher.len() > 2 }
+    command(A)
+    r.expect(desk, "and selected") { p => p.palette.query.selected() == "blue" }
+    let first = title_of(r.panel, 0)
+    note(mut r, hinted(r.panel, "Actions"), "the footer names the menu")
+    command(K)
+    tap((8, 'c'))
+    r.expect(desk, "the key right behind Command K goes to the filter") { p => is_filtering(p) && p.palette.menu.query.value == "c" && p.palette.query.value == "blue" }
+    r.expect(desk, "typing filters the entries") { p => p.palette.menu.count() > 0 && p.palette.menu.count() < p.palette.menu.actions.len() }
+    tap(ESCAPE)
+    r.expect(desk, "Escape first empties the filter") { p => is_filtering(p) && p.palette.menu.query.value == "" }
+    let top = chosen(r.panel)
+    tap(DOWN)
+    r.expect(desk, "an arrow goes to the next entry and leaves the list alone") { p => !chosen(p).is_empty() && chosen(p) != top && title_of(p, p.palette.launcher.selected) == first }
+    tap(UP)
+    r.expect(desk, "and back") { p => chosen(p) == top }
+    tap(ESCAPE)
+    r.expect(desk, "Escape closes only the menu") { p => p.shown && !p.palette.menu.open && p.palette.launcher.query == "blue" }
+    r.expect(desk, "the search field has the keys again, with its text and selection") { p => focused(p) == p.palette.hint && p.palette.query.value == "blue" && p.palette.query.selected() == "blue" }
+    command(K)
+    r.expect(desk, "Command K opens it again") { p => is_filtering(p) }
+    command(K)
+    r.expect(desk, "and a second one closes it") { p => p.shown && !p.palette.menu.open && focused(p) == p.palette.hint }
+    command(K)
+    r.expect(desk, "it opens once more") { p => is_filtering(p) }
+    settle(mut r, desk, 400)
+    Keys.mouse(LEFT_DOWN, 100, 200, 0)
+    Keys.mouse(LEFT_UP, 100, 200, 0)
+    r.expect(desk, "a click beside it closes it and runs nothing") { p => p.shown && !p.palette.menu.open && focused(p) == p.palette.hint }
+    command(K)
+    r.expect(desk, "it opens for a press between its rows") { p => is_filtering(p) }
+    settle(mut r, desk, 400)
+    if place_of_menu(r.panel) is .Some(at) {
+        Keys.mouse(LEFT_DOWN, (at.x + at.w / 2.0).to_i32(), (at.y + 2.0).to_i32(), 0)
+        Keys.mouse(LEFT_UP, (at.x + at.w / 2.0).to_i32(), (at.y + 2.0).to_i32(), 0)
+        settle(mut r, desk, 100)
+        note(mut r, r.panel.palette.menu.open, "which leaves it open")
+    } else { note(mut r, false, "the menu has a place") }
+    tap(ESCAPE)
+    r.expect(desk, "and Escape still closes it") { p => p.shown && !p.palette.menu.open }
+    command(K)
+    r.expect(desk, "it is open while the panel hides") { p => is_filtering(p) }
+    Keys.lose_focus()
+    r.expect(desk, "it closes with the panel") { p => !p.shown && !p.palette.menu.open }
+    open(mut r, desk)
+    r.expect(desk, "and stays closed") { p => p.shown && !p.palette.menu.open && focused(p) == p.palette.hint }
+    command(K)
+    r.expect(desk, "it opens before Preferences") { p => is_filtering(p) }
+    command((43, ','))
+    r.expect(desk, "Command comma still opens Preferences") { p => p.palette.launcher.view is .Preferences && !p.palette.menu.open }
+    tap(ESCAPE)
+    r.expect(desk, "Escape goes back to the list") { p => is_list(p) }
+    typed("blue docs")
+    r.expect(desk, "a quicklink is found") { p => title_of(p, 0) == "Blue docs" }
+    Keys.press(C.0, COMMAND | SHIFT, 'C')
+    r.expect(desk, "Command Shift C copies its address with the menu closed") { p => !p.shown && on_board(board) == "https://example.com/blue" }
+}
+
+priv fn place_of_menu(p: smallcast.Panel) -> Option<ui.Rect> { p.scene.rect_of(ui.key("palette").child("menu").child("actions").child("corner").child("popover")) }
+
+priv fn app_menu(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host } {
+    let home = r.home.clone()
+    let blue = std.path.join(home, "Applications/Blue Thing.app")
+    open(mut r, desk)
+    r.expect(desk, "it is known which apps run") { p => p.palette.launcher.open_apps.len() == 2 }
+    menu_of(mut r, desk, "blue thing", "Blue Thing")
+    note(mut r, titles(r.panel) == "Open, Hide, Restart, Quit, Force Quit, Quick Look, Reveal in Finder, Copy Path, Copy Name", "a running app can be hidden, restarted and quit: ${titles(r.panel)}")
+    r.expect(desk, "the menu comes to rest in full view") { p => !p.scene.wants_frame() }
+    choose(mut r, desk, "Hide")
+    did_do(mut r, desk, "Hide App hides that process", "hide 80001 $BORN")
+    r.expect(desk, "and the panel stays and says so") { p => p.shown && p.palette.launcher.message == "Hid Blue Thing" && focused(p) == p.palette.hint }
+    command(K)
+    r.expect(desk, "the menu opens again") { p => is_filtering(p) }
+    choose(mut r, desk, "Force Quit")
+    r.expect(desk, "Force Quit asks first") { p => p.shown && says(p, "Force quit Blue Thing?") }
+    settle(mut r, desk, 300)
+    note(mut r, nothing_done(home, "force quit"), "and has not done it")
+    tap(ESCAPE)
+    r.expect(desk, "Escape says no") { p => !p.shown }
+    note(mut r, nothing_done(home, "quit") && nothing_done(home, "ask"), "and nothing was quit")
+
+    open(mut r, desk)
+    typed("blue thing")
+    r.expect(desk, "the app is found") { p => title_of(p, 0) == "Blue Thing" }
+    command(H)
+    r.expect(desk, "Command H hides it with the menu closed") { p => p.shown && p.palette.launcher.message == "Hid Blue Thing" }
+    menu_of_selected(mut r, desk)
+    choose(mut r, desk, "Quit")
+    did_do(mut r, desk, "Quit App asks that process to quit", "ask 80001 $BORN")
+    r.expect(desk, "and says when it has") { p => p.shown && p.palette.launcher.message == "Quit Blue Thing" && p.palette.launcher.open_apps.len() == 1 }
+    menu_of_selected(mut r, desk)
+    note(mut r, titles(r.panel) == "Open, Quick Look, Reveal in Finder, Copy Path, Copy Name", "an app that does not run cannot be quit: ${titles(r.panel)}")
+    choose(mut r, desk, "Copy Path")
+    let board = own_board().name
+    r.expect(desk, "Copy Path copies where it is") { p => !p.shown && on_board(board) == blue }
+    let _ = try std.sys.Fs.remove(std.path.join(home, "machine.log"))
+
+    open(mut r, desk)
+    r.expect(desk, "both apps run again") { p => p.palette.launcher.open_apps.len() == 2 }
+    menu_of(mut r, desk, "green thing", "Green Thing")
+    choose(mut r, desk, "Quit")
+    r.expect(desk, "an app that refuses to quit is named") { p => says(p, "Couldn’t quit Green Thing") }
+    menu_of_selected(mut r, desk)
+    choose(mut r, desk, "Force Quit")
+    r.expect(desk, "Force Quit asks") { p => says(p, "Force quit Green Thing?") }
+    command(BACKSPACE)
+    did_do(mut r, desk, "Command Delete says yes, and only that process ends", "force quit 80002 ${BORN + 1}")
+    r.expect(desk, "which is said") { p => p.palette.launcher.message == "Force quit Green Thing" && p.palette.query.value == "green thing" }
+    note(mut r, nothing_done(home, "80001"), "and the other app is left alone")
+    close(mut r, desk)
+
+    open(mut r, desk)
+    menu_of(mut r, desk, "blue thing", "Blue Thing")
+    let before = opened(home, blue)
+    choose(mut r, desk, "Restart")
+    r.expect(desk, "Restart App quits it and opens it again") { p => !p.shown && done(home).contains("ask 80001") && opened(home, blue) == before + 1 }
+    let _ = try std.sys.Fs.remove(std.path.join(home, "machine.log"))
+}
+
+priv fn opened(home: str, what: str) -> u64 needs { std.sys.Fs } {
+    let count = 0u64
+    for line in (std.sys.Fs.read_text(std.path.join(home, "ran.log")) ?? "").lines() { if line == "open $what" { count += 1 } }
+    count
+}
+
+priv fn menu_of_selected(mut r: Rig, desk: smallcast.Desk) needs { App } {
+    command(K)
+    r.expect(desk, "Command K opens the menu") { p => is_filtering(p) }
+}
+
+priv fn files_of(mut r: Rig, desk: smallcast.Desk, text: str, title: str) needs { App } {
+    in_list(mut r, desk, "Find Files")
+    menu_of(mut r, desk, text, title)
+}
+
+priv fn file_menu(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host } {
+    let home = r.home.clone()
+    let board = own_board().name
+    let blue = std.path.join(home, "Documents/blue-plan.txt")
+    files_of(mut r, desk, "blue-plan", "blue-plan.txt")
+    note(mut r, titles(r.panel) == "Open, Open In…, Quick Look, Reveal in Finder, Copy File, Paste File, Copy Path, Copy Name, Move to Trash", "what a file can do: ${titles(r.panel)}")
+    choose(mut r, desk, "Quick Look")
+    did_do(mut r, desk, "Quick Look shows the file", "preview $blue")
+    note(mut r, r.panel.shown, "and the panel stays")
+    let _ = try std.sys.write_text(std.path.join(home, "previewing"), "")
+    Keys.lose_focus()
+    settle(mut r, desk, 200)
+    note(mut r, r.panel.shown, "also while the preview has the keys")
+    let _ = try std.sys.Fs.remove(std.path.join(home, "previewing"))
+    let _ = smallcast.NativeSys.post_event(r.panel.window.host_handle(), smallcast.PREVIEW_ENDED.to_u64(), 0, 0, 0)
+    r.expect(desk, "after it the search field has the keys") { p => p.shown && focused(p) == p.palette.hint }
+    command(Y)
+    r.expect(desk, "Command Y does the same with the menu closed") { _ => done(home).split("preview ").len() == 3 }
+    let _ = smallcast.NativeSys.post_event(r.panel.window.host_handle(), smallcast.PREVIEW_ENDED.to_u64(), 0, 1, 0)
+    r.expect(desk, "leaving the preview for another app hides the panel") { p => !p.shown }
+
+    files_of(mut r, desk, "blue-plan", "blue-plan.txt")
+    choose(mut r, desk, "Open In…")
+    r.expect(desk, "Open In lists the apps, the default one first") { p => p.palette.launcher.open_in.open && focused(p) == "Filter apps…" && says(p, "Blue Writer") && says(p, "Oak Editor") }
+    typed("oak")
+    r.expect(desk, "typing filters them") { p => p.palette.launcher.open_in.found.len() == 1 && p.palette.query.value == "blue-plan" }
+    tap(ESCAPE)
+    r.expect(desk, "Escape closes only the card") { p => p.shown && !p.palette.launcher.open_in.open && focused(p) == p.palette.hint }
+    command(O)
+    r.expect(desk, "Command O opens it too") { p => p.palette.launcher.open_in.open && focused(p) == "Filter apps…" }
+    typed("oak")
+    r.expect(desk, "the other app is found") { p => p.palette.launcher.open_in.found.len() == 1 }
+    tap(ENTER)
+    does(mut r, desk, "and Return opens the file with it", "open -a /made/up/Oak Editor.app $blue\n")
+
+    files_of(mut r, desk, "red-plan", "red-plan.txt")
+    choose(mut r, desk, "Open In…")
+    r.expect(desk, "a file that no app opens says so") { p => says(p, "No apps can open red-plan.txt") && !p.palette.launcher.open_in.open }
+    menu_of_selected(mut r, desk)
+    choose(mut r, desk, "Move to Trash")
+    r.expect(desk, "a protected file stays") { p => says(p, "red-plan.txt is protected") && p.palette.launcher.pending.is_none() }
+    close(mut r, desk)
+    in_list(mut r, desk, "Find Files")
+    menu_of(mut r, desk, "/blue", "Blue folder")
+    note(mut r, titles(r.panel).contains("Open in Terminal"), "a folder opens in Terminal: ${titles(r.panel)}")
+    tap(ESCAPE)
+    r.expect(desk, "Escape closes the menu of the folder") { p => p.shown && !p.palette.menu.open }
+    command(T)
+    does(mut r, desk, "Command T does it with the menu closed", "open -a Terminal ${std.path.join(home, "Documents/Blue folder")}\n")
+
+    files_of(mut r, desk, "blue-plan", "blue-plan.txt")
+    choose(mut r, desk, "Copy File")
+    r.expect(desk, "Copy File copies the file itself") { p => !p.shown && on_board(board).contains("public.file-url=file://") && on_board(board).contains("blue-plan.txt") }
+    let pastes = Mac.pastes()
+    files_of(mut r, desk, "blue-plan", "blue-plan.txt")
+    choose(mut r, desk, "Paste File")
+    r.expect(desk, "Paste File also pastes it") { p => !p.shown && Mac.pastes() == pastes + 1 }
+
+    files_of(mut r, desk, "blue-plan", "blue-plan.txt")
+    let count = r.panel.palette.launcher.len()
+    choose(mut r, desk, "Move to Trash")
+    r.expect(desk, "Move to Trash asks first") { p => p.shown && says(p, "Move blue-plan.txt to the Trash?") }
+    settle(mut r, desk, 200)
+    note(mut r, nothing_done(home, "trash"), "and has moved nothing")
+    tap(DOWN)
+    typed("x")
+    r.expect(desk, "typing something else takes the question back") { p => p.palette.launcher.pending.is_none() }
+    note(mut r, nothing_done(home, "trash"), "and still nothing was moved")
+    close(mut r, desk)
+    files_of(mut r, desk, "blue-plan", "blue-plan.txt")
+    choose(mut r, desk, "Move to Trash")
+    r.expect(desk, "it asks again") { p => says(p, "Move blue-plan.txt to the Trash?") }
+    command(BACKSPACE)
+    did_do(mut r, desk, "Command Delete says yes, and that file goes, as it was when the question came", "trash $blue ${blue.len()}")
+    r.expect(desk, "and leaves the list") { p => p.shown && p.palette.launcher.message == "Moved to Trash" && p.palette.launcher.len() == count - 1 && p.palette.query.value == "blue-plan" }
+    note(mut r, (std.sys.Fs.exists(blue) ?? false) && done(home).split("trash ").len() == 2, "once, by the stand-in")
+    close(mut r, desk)
+
+    in_list(mut r, desk, "Find Screenshots")
+    r.expect(desk, "the screenshots are listed") { p => title_of(p, 0) == "shot one.png" }
+    menu_of_selected(mut r, desk)
+    note(mut r, chosen(r.panel) == "Copy Image" && titles(r.panel).contains("Move to Trash"), "Return copies a screenshot, so its menu begins with that: ${titles(r.panel)}")
+    tap(ESCAPE)
+    r.expect(desk, "Escape closes the menu") { p => p.shown && !p.palette.menu.open }
+    command(BACKSPACE)
+    r.expect(desk, "Command Delete asks for a screenshot with the menu closed") { p => says(p, "Move shot one.png to the Trash?") }
+    close(mut r, desk)
+    note(mut r, nothing_done(home, "shot one"), "and Escape leaves it where it is")
+}
+
+/// The list changes while the menu is open: the row it was opened for is the one acted on, or none.
+priv fn changing_rows(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host } {
+    let board = own_board().name
+    files_of(mut r, desk, "plan", "red-plan.txt")
+    let l = r.panel.palette.launcher
+    let files = l.lists.files.clone()
+    let asked = std.path.join(r.home, "Documents/red-plan.txt")
+    files.reverse()
+    let at = l.selected
+    replace_files(mut r, desk, files.clone())
+    note(mut r, title_of(r.panel, at) != "red-plan.txt" || files.len() == 1, "another row stands where it was")
+    note(mut r, r.panel.palette.menu.open && title_of(r.panel, r.panel.palette.launcher.selected) == "red-plan.txt", "the menu stays open and the row stays selected")
+    choose(mut r, desk, "Copy Path")
+    r.expect(desk, "the row of the menu is the one that is acted on") { p => !p.shown && on_board(board) == asked }
+
+    files_of(mut r, desk, "plan", "blue-plan.txt")
+    let left = [f.clone() for f in r.panel.palette.launcher.lists.files if f.name != "blue-plan.txt"]
+    replace_files(mut r, desk, left)
+    typed("Move to Trash")
+    r.expect(desk, "the entry is found") { p => chosen(p) == "Move to Trash" }
+    tap(ENTER)
+    r.expect(desk, "a row that has gone is not replaced by its neighbour") { p => p.shown && says(p, "That row is no longer in the list. Nothing was done.") && p.palette.launcher.pending.is_none() }
+    close(mut r, desk)
+}
+
+priv fn replace_files(mut r: Rig, desk: smallcast.Desk, files: Vec<live.FileEntry>) needs { App } {
+    // Only the number of the last search is taken, and every other is dropped.
+    for number in 1..3000u64 { r.panel.palette.wishes.push(.Step(.Files { number, files: files.clone() })) }
+    tap(DOWN)
+    tap(UP)
+    settle(mut r, desk, 100)
+}
+
+priv fn text_menus(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host } {
+    let home = r.home.clone()
+    let board = own_board().name
+    open(mut r, desk)
+    menu_of(mut r, desk, "blue reply", "Blue reply")
+    note(mut r, titles(r.panel) == "Paste Snippet, Copy Snippet, Edit Snippet, Delete Snippet", "what a snippet can do: ${titles(r.panel)}")
+    choose(mut r, desk, "Copy Snippet")
+    r.expect(desk, "Copy Snippet copies its text, marked as private") { p => !p.shown && on_board(board) == "the body of the blue reply$CONCEALED" }
+    open(mut r, desk)
+    menu_of(mut r, desk, "blue reply", "Blue reply")
+    choose(mut r, desk, "Delete Snippet")
+    r.expect(desk, "Delete Snippet asks first") { p => says(p, "Delete Blue reply?") }
+    note(mut r, on_disk(home, SNIPPETS).contains("Blue reply"), "and it is still there")
+    close(mut r, desk)
+    open(mut r, desk)
+    menu_of(mut r, desk, "blue reply", "Blue reply")
+    choose(mut r, desk, "Edit Snippet")
+    r.expect(desk, "Edit Snippet opens its form") { p => filled_in(p, "Blue reply") && !p.palette.menu.open }
+    tap(ESCAPE)
+    r.expect(desk, "Escape leaves the form") { p => is_list(p) }
+    menu_of(mut r, desk, "blue docs", "Blue docs")
+    choose(mut r, desk, "Copy URL")
+    r.expect(desk, "a quicklink gives its address") { p => !p.shown && on_board(board) == "https://example.com/blue" }
+    open(mut r, desk)
+    typed("bluetooth")
+    r.expect(desk, "a settings pane is found") { p => title_of(p, 0) == "Bluetooth" }
+    menu_of_selected(mut r, desk)
+    choose(mut r, desk, "Copy Settings URL")
+    r.expect(desk, "a settings pane gives its address") { p => !p.shown && on_board(board) == "x-apple.systempreferences:com.apple.BluetoothSettings" }
+    in_list(mut r, desk, "Search Skills")
+    r.expect(desk, "the skills are listed") { p => title_of(p, 0) == "paint" }
+    menu_of_selected(mut r, desk)
+    choose(mut r, desk, "Open in Editor")
+    does(mut r, desk, "a skill opens in the editor", "/paint/SKILL.md\n")
+}
+
+priv fn clip_menu(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host } {
+    let home = r.home.clone()
+    let board = own_board().name
+    let _ = other(["copy", board.clone(), "a clip to keep"])
+    r.expect(desk, "a clip is saved") { _ => on_disk(home, "clipboard.json").contains("a clip to keep") }
+    in_list(mut r, desk, "Show Clipboard History")
+    menu_of(mut r, desk, "a clip to keep", "a clip to keep")
+    let pastes = Mac.pastes()
+    choose(mut r, desk, "Paste UPPERCASE")
+    r.expect(desk, "a clip is pasted in capitals") { p => !p.shown && Mac.pastes() == pastes + 1 && on_board(board) == "A CLIP TO KEEP$CONCEALED" }
+    in_list(mut r, desk, "Show Clipboard History")
+    menu_of(mut r, desk, "a clip to keep", "a clip to keep")
+    choose(mut r, desk, "Save as Snippet")
+    r.expect(desk, "Save as Snippet opens the form with its text") { p => p.palette.form is .Some(f) && f.text.text() == "a clip to keep" && f.name.value == "" }
+    settle(mut r, desk, 200)
+    note(mut r, r.panel.palette.form is .Some(f) && f.text.text() == "a clip to keep", "which the clipboard does not replace")
+    tap(ESCAPE)
+    r.expect(desk, "Escape leaves the form") { p => is_list(p) }
+    close(mut r, desk)
+    for says_yes in [false, true] {
+        in_list(mut r, desk, "Show Clipboard History")
+        r.expect(desk, "the clips are listed") { p => p.palette.launcher.len() > 0 }
+        menu_of_selected(mut r, desk)
+        choose(mut r, desk, "Clear Clipboard History")
+        r.expect(desk, "clearing the clips hides the panel and asks first") { p => !p.shown && Mac.is_asking() == 1 }
+        note(mut r, on_disk(home, "clipboard.json").contains("a clip to keep"), "and they are still there")
+        if says_yes {
+            note(mut r, Mac.click(std.bytes.of_str("Clear History")) == 1, "the button says Clear History")
+            r.expect(desk, "clicking it clears them") { _ => !on_disk(home, "clipboard.json").contains("a clip to keep") }
+        } else {
+            Mac.type_answer(53, 27)
+            r.expect(desk, "Escape says no") { _ => Mac.is_asking() == 0 }
+        }
+    }
+    open(mut r, desk)
+    close(mut r, desk)
+}
+
+priv fn process_menus(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host } {
+    Mac.forget()
+    let board = own_board().name
+    pick(mut r, desk, "htop", "System Monitor")
+    r.expect(desk, "System Monitor is open, and its footer names the menu") { p => on_monitor(p) && hinted(p, "Actions") }
+    command(K)
+    r.expect(desk, "Command K opens its menu") { p => is_filtering(p) && titles(p) == "Open Processes, Copy Summary, Refresh" }
+    settle(mut r, desk, 1200)
+    note(mut r, is_filtering(r.panel), "which stays open while the readings go on")
+    choose(mut r, desk, "Copy Summary")
+    r.expect(desk, "Copy Summary copies it") { p => !p.palette.menu.open && on_board(board).contains("CPU: 25.0%") }
+    command(K)
+    r.expect(desk, "it opens again") { p => is_filtering(p) }
+    tap(ESCAPE)
+    r.expect(desk, "Escape closes only the menu") { p => on_monitor(p) && !p.palette.menu.open }
+    command(K)
+    r.expect(desk, "and once more") { p => is_filtering(p) }
+    choose(mut r, desk, "Open Processes")
+    r.expect(desk, "Open Processes lists them") { p => listed(p) == "alder birch cedar " && !p.palette.menu.open && focused(p) == "Filter processes or :port…" }
+    // The row chosen on the last visit is chosen again, wherever it stands.
+    for _ in 0..2 { tap(UP) }
+    tap(DOWN)
+    command(K)
+    r.expect(desk, "a process that listens has more to do") { p => is_filtering(p) && titles(p) == "Open http://localhost:4399, Copy curl localhost:4399, Quit Process (SIGTERM), Force Kill (SIGKILL), Copy PID, Refresh Processes, Sort by Memory" }
+    let quit = Mac.killed(0)
+    let _ = r.panel.palette.tell_monitor(.ToggleSort)
+    settle(mut r, desk, 100)
+    note(mut r, listed(r.panel).starts_with("cedar"), "the list turns around under the menu")
+    choose(mut r, desk, "Copy PID")
+    r.expect(desk, "and still the process of the menu is meant") { p => on_board(board) == "70002" && !p.palette.menu.open }
+    command(K)
+    r.expect(desk, "its menu opens again") { p => is_filtering(p) }
+    choose(mut r, desk, "Quit Process (SIGTERM)")
+    r.expect(desk, "Quit Process asks as Return does") { p => says(p, "again to quit birch :4399 (PID 70002)") && focused(p) == "Filter processes or :port…" }
+    note(mut r, Mac.killed(0) == quit, "and has quit nothing")
+    tap(ESCAPE)
+    r.expect(desk, "Escape takes the question back") { p => !says(p, "again to quit") }
+    let row = place_of_process(r.panel, "alder")
+    if row is .Some(at) { Keys.mouse(RIGHT_DOWN, (at.x + at.w / 2.0).to_i32(), (at.y + at.h / 2.0).to_i32(), 0) }
+    r.expect(desk, "a right click on a process selects it and opens its menu") { p => is_filtering(p) && p.palette.monitor.target() is .Some(t) && t.pid == 70_001 }
+    let _ = smallcast.Machine.quit(70_001, BORN + 70_001, false)
+    let _ = r.panel.palette.tell_monitor(.Refresh)
+    r.expect(desk, "the process ends while the menu is open") { p => listed(p) == "cedar birch " }
+    let before = Mac.killed(0)
+    choose(mut r, desk, "Force Kill (SIGKILL)")
+    r.expect(desk, "then its neighbour is left alone") { p => says(p, "PID 70001 has already ended") }
+    note(mut r, Mac.killed(0) == before, "and nothing was killed")
+    Mac.kill(0, 0, 0)
+    tap(ESCAPE)
+    r.expect(desk, "Escape goes back to the monitor") { p => on_monitor(p) }
+    close_monitor(mut r, desk)
+    close(mut r, desk)
+}
+
+priv fn place_of_process(p: smallcast.Panel, name: str) -> Option<ui.Rect> {
+    let tree = p.scene.slab.v.decl
+    for i in 0..tree.len() { if name_at(p, i) == name { return p.scene.rect_of(tree.id[i]) } }
+    .None
+}

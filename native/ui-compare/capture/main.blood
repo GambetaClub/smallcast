@@ -17,6 +17,15 @@ priv layer smallcast.Machine.Still: smallcast.Machine {
     fn system() -> Option<monitor.Reading> { .None }
     fn processes() -> Option<monitor.Listing> { .None }
     fn quit(_pid: u64, _started: u64, _force: bool) -> bool { false }
+    fn open_apps() -> Vec<launcher.OpenApp> { [] }
+    fn is_running(_process: launcher.Process) -> bool { false }
+    fn hide_app(_process: launcher.Process) -> bool { false }
+    fn ask_to_quit(_process: launcher.Process) -> smallcast.Asked { .Refused }
+    fn openers(_path: str) -> Vec<actions.AppChoice> { [] }
+    fn look_at(_path: str, _home: str) -> Result<launcher.FileMark, i32> { .Err(1) }
+    fn trash(_path: str, _home: str, _mark: launcher.FileMark) -> i32 { 1 }
+    fn preview(_host: u64, _path: str) -> bool { false }
+    fn is_previewing() -> bool { false }
 }
 
 priv bundle App = { smallcast.Front, Kit, std.sys.Stdio, std.sys.Fs }

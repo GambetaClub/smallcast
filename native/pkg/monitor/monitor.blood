@@ -25,6 +25,8 @@ pub enum Msg {
     Edit { change: ui.FieldChange }
     Step { step: Step }
     Select { row: u64 }
+    /// A right click on a row.
+    ShowActions { row: u64 }
     Wheel { dy: f32 }
     ScrollDone { serial: u64 }
     Quit { force: bool }
@@ -34,9 +36,15 @@ pub enum Msg {
     CopyAddress
     OpenAddress
     ToggleSort
+    /// An entry of the Actions menu, for the process that was selected when the menu opened.
+    Act { id: actions.Id, on: Option<Target> }
     Expired { serial: u64 }
     Killed { pid: u64, force: bool, ok: bool }
 }
+
+/// A process by its number and when it began, as a number is used again.
+@derive(Copy, Eq)
+pub struct Target { pub pid: u64, pub started: u64 }
 
 /// A read is answered with `sampled` or `listed` and the same `visit`. A later visit makes it stale.
 pub enum Request {
@@ -50,14 +58,13 @@ pub enum Request {
     EndScroll { serial: u64, after_ms: u64 }
     /// Give the search field the keyboard: `cmds.focus(search_field(…))`.
     FocusSearch
+    /// Opens the Actions menu for the selected row.
+    ShowActions
     Close
 }
 
 /// The search field of the process list, once `draw` has drawn it in `within`.
 pub fn search_field(within: ui.Id) -> ui.Id { within.child("monitor").child("rim").child("header").child("query") }
-
-/// An entry of the Actions menu.
-pub struct Action { pub title: str, pub keys: str, pub send: Msg }
 
 @derive(Copy, Eq)
 struct Armed { pid: u64, started: u64, port: u64, force: bool }
@@ -352,6 +359,11 @@ pub fn Monitor.update(mut m: Monitor, move msg: Msg) -> Vec<Request> {
             m.selected = row
             out.push(.FocusSearch)
         }
+        .ShowActions { row } => if on_list && row < m.rows.len() {
+            if row != m.selected { let _ = m.disarm() }
+            m.selected = row
+            out.push(.ShowActions)
+        }
         .Wheel { dy } => if on_list {
             let next = m.clamped(m.scroll + dy)
             if next != m.scroll {
@@ -382,6 +394,13 @@ pub fn Monitor.update(mut m: Monitor, move msg: Msg) -> Vec<Request> {
             m.scroll = 0.0
             m.refill(.None)
         }
+        .Act { id, on } => {
+            if on is .Some(target) && !m.find(target) {
+                m.say("PID ${target.pid} has already ended", TOAST_MS, mut out)
+                return out
+            }
+            if message_of(id) is .Some(chosen) { return m.update(move chosen) }
+        }
         .Expired { serial } => if serial == m.serial {
             m.toast = ""
             m.armed = .None
@@ -403,28 +422,63 @@ fn Monitor.show_scrollbar(mut m: Monitor, mut out: Vec<Request>) {
 
 pub fn Monitor.sort_title(m: Monitor) -> str { if m.by_memory { "Sort by CPU" } else { "Sort by Memory" } }
 
-pub fn Monitor.actions(m: Monitor) -> Vec<Action> {
-    let out: Vec<Action> = []
+/// The process of the selected row.
+pub fn Monitor.target(m: Monitor) -> Option<Target> {
+    if m.screen != .Processes { return .None }
+    let at = m.current()?
+    .Some(Target { pid: m.processes[at].pid, started: m.processes[at].started })
+}
+
+// Selects the row of the process again, wherever it stands now.
+fn Monitor.find(mut m: Monitor, target: Target) -> bool {
+    let .Some(row) = m.rows.find_index({ at => m.processes[at].pid == target.pid && m.processes[at].started == target.started }) else { return false }
+    if row != m.selected { let _ = m.disarm() }
+    m.selected = row
+    true
+}
+
+fn message_of(id: actions.Id) -> Option<Msg> {
+    .Some(match id {
+        .OpenProcesses => .OpenProcesses
+        .CopySummary => .CopySummary
+        .RefreshSystem | .RefreshProcesses => .Refresh
+        .OpenAddress => .OpenAddress
+        .CopyAddress => .CopyAddress
+        .QuitProcess => .Quit(false)
+        .KillProcess => .Quit(true)
+        .CopyPid => .CopyPid
+        .SortProcesses => .ToggleSort
+        _ => return .None
+    })
+}
+
+fn add(mut out: Vec<actions.Action>, id: actions.Id, title: str, icon: str, shortcut: str, group: u8) {
+    out.push(actions.Action { id, title: title.clone(), icon: icon.clone(), shortcut: shortcut.clone(), keywords: "", group, dangerous: actions.is_dangerous(id), asks: false })
+}
+
+/// The entries of the Actions menu.
+pub fn Monitor.actions(m: Monitor) -> Vec<actions.Action> {
+    let out: Vec<actions.Action> = []
     match m.screen {
         .None => {}
         .Monitor => {
-            out.push(Action { title: "Open Processes", keys: "⌘O", send: .OpenProcesses })
-            if m.system.ready { out.push(Action { title: "Copy Summary", keys: "⌘C", send: .CopySummary }) }
-            out.push(Action { title: "Refresh", keys: "⌘R", send: .Refresh })
+            add(mut out, .OpenProcesses, "Open Processes", "list.bullet", "⌘O", 0)
+            if m.system.ready { add(mut out, .CopySummary, "Copy Summary", "doc.on.doc", "⌘C", 0) }
+            add(mut out, .RefreshSystem, "Refresh", "arrow.clockwise", "⌘R", 1)
         }
         .Processes => {
             if m.current() is .Some(at) {
                 let port = m.processes[at].port
                 if port > 0 {
-                    out.push(Action { title: "Open http://localhost:$port", keys: "", send: .OpenAddress })
-                    out.push(Action { title: "Copy curl localhost:$port", keys: "", send: .CopyAddress })
+                    add(mut out, .OpenAddress, "Open http://localhost:$port", "safari", "", 0)
+                    add(mut out, .CopyAddress, "Copy curl localhost:$port", "terminal", "", 0)
                 }
-                out.push(Action { title: "Quit Process (SIGTERM)", keys: "↵", send: .Quit(false) })
-                out.push(Action { title: "Force Kill (SIGKILL)", keys: "⌘↵", send: .Quit(true) })
-                out.push(Action { title: "Copy PID", keys: "⌘⇧C", send: .CopyPid })
+                add(mut out, .QuitProcess, "Quit Process (SIGTERM)", "xmark.circle", "↵", 1)
+                add(mut out, .KillProcess, "Force Kill (SIGKILL)", "bolt.slash.fill", "⌘↵", 1)
+                add(mut out, .CopyPid, "Copy PID", "number", "⌘⇧C", 2)
             }
-            out.push(Action { title: "Refresh Processes", keys: "⌘R", send: .Refresh })
-            if m.query.value.is_empty() && m.rows.len() > 1 { out.push(Action { title: m.sort_title(), keys: "⇥", send: .ToggleSort }) }
+            add(mut out, .RefreshProcesses, "Refresh Processes", "arrow.clockwise", "⌘R", 3)
+            if m.query.value.is_empty() && m.rows.len() > 1 { add(mut out, .SortProcesses, m.sort_title(), "arrow.up.arrow.down", "⇥", 3) }
         }
     }
     out

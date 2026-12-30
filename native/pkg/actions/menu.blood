@@ -238,10 +238,17 @@ pub fn Menu.press(mut m: Menu, p: Press) -> Step {
     .Stay
 }
 
+/// Whether `press` does something with this key, or leaves it to the text field.
+fn Menu.takes(m: Menu, p: Press) -> bool {
+    let tried = m.clone()
+    !(tried.press(p) is .Pass)
+}
+
 /// A click or an edit from what `draw` drew.
 pub fn Menu.update(mut m: Menu, move msg: Msg) -> Step {
     if !m.open { return .Stay }
     match move msg {
+        .Press { press } => return m.press(press)
         .Choose { at } => return m.choose(at)
         .Query { change } => m.edit(move change)
         .Outside => {

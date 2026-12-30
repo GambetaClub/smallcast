@@ -226,7 +226,7 @@ priv fn lists(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host } {
     enter(mut r, desk, "search snippets", "Search Snippets")
     r.expect(desk, "the snippets are listed") { p => p.palette.launcher.mode == .Snippets && p.palette.launcher.len() == 2 }
     command(BACKSPACE)
-    r.expect(desk, "Command Delete asks first") { p => p.palette.launcher.pending_delete.is_some() && p.palette.launcher.len() == 2 }
+    r.expect(desk, "Command Delete asks first") { p => p.palette.launcher.pending.is_some() && p.palette.launcher.len() == 2 }
     let gone = title_of(r.panel, 0)
     command(BACKSPACE)
     r.expect(desk, "and then deletes that one") { p => p.palette.launcher.len() == 1 && title_of(p, 0) != gone }
@@ -258,6 +258,8 @@ priv fn footer_faults(p: smallcast.Panel) -> Vec<str> {
     }
     if !closes { faults.push("Close is missing") }
     let all = p.palette.footer.left.len()
+    // Actions comes last and is the first to stay away.
+    if p.palette.zoom > 1.05 && (p.palette.footer.left.any { h => h.label == "Actions" }) { all -= 1 }
     let roomy = p.palette.zoom < 1.35
     if roomy && left < all || end > 200.0 && left == 0 { faults.push("only $left of $all on the left") }
     faults
@@ -308,10 +310,9 @@ priv fn pointing(mut r: Rig, desk: smallcast.Desk, board: str) needs { App, std.
     typed("red")
     r.expect(desk, "the file is found") { p => title_of(p, 0) == "red-plan.txt" }
     Keys.mouse(RIGHT_DOWN, 200, middle(false), 0)
-    r.expect(desk, "a right click on a file opens its menu") { p => p.palette.launcher.menu == .Some(path.clone()) }
-    settle(mut r, desk, 50)
-    Keys.mouse(LEFT_DOWN, 230, middle(false) + 16, 0)
-    Keys.mouse(LEFT_UP, 230, middle(false) + 16, 0)
+    r.expect(desk, "a right click on a file opens the Actions menu") { p => titles(p).contains("Copy Path") && focused(p) == FILTER }
+    typed("copy path")
+    click_on(mut r, desk, "Copy Path")
     r.expect(desk, "Copy Path copies it") { p => !p.shown && on_board(board) == path }
 
     enter(mut r, desk, "find files", "Find Files")

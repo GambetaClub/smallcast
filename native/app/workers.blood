@@ -18,6 +18,8 @@ priv fn serve_all(desk: Desk, folder: Option<str>) needs { Work, std.tasks.Tasks
     let _ = all {
         serve(desk, desk.scripts)
         serve(desk, desk.screenshots)
+        serve(desk, desk.apps)
+        serve(desk, desk.items)
         serve_newest(desk, desk.files)
         serve_newest(desk, desk.lists)
         run_errands(desk)
@@ -91,6 +93,7 @@ priv fn serve_processes(desk: Desk) needs { Work } {
     while (try desk.processes.recv()) is .Ok(job) {
         match job {
             .List { visit } => desk.reply(.Listed { visit, listing: Machine.processes() })
+            .Apps => desk.reply(.Step(.AppsOpen(Machine.open_apps())))
             .Kill { pid, started, force } => desk.reply(.Killed { pid, force, ok: Machine.quit(pid, started, force) })
         }
     }
@@ -143,12 +146,13 @@ priv fn answer(desk: Desk, request: launcher.Request) -> launcher.Input needs { 
         live.BadTarget { target } => .Failed { number, why: "cannot open $target" }
         NotCopied { path } => .Failed { number, why: "could not read $path" }
         std.sys.IoError { kind, path } => .Failed { number, why: "$path: $kind" }
+        NotDone { why } => .Failed { number, why }
         std.Malformed { .. } => .Failed { number, why: "this file is no text" }
     }
 }
 
 priv fn find(desk: Desk, number: u64, request: launcher.Request) -> launcher.Input
-    needs { Work } fails { live.Failed, live.BadTarget, NotCopied, std.sys.IoError, std.Malformed } {
+    needs { Work } fails { live.Failed, live.BadTarget, NotCopied, NotDone, std.sys.IoError, std.Malformed } {
     match request {
         .SearchFiles { search, .. } => return .Files { number, files: live.search_files(desk.home, search) }
         .LoadScreenshots { limit, .. } => {
@@ -159,6 +163,29 @@ priv fn find(desk: Desk, number: u64, request: launcher.Request) -> launcher.Inp
         .LoadSkills { .. } => return .Skills { number, skills: store.list_skills(desk.home) }
         .RunApp { path, .. } | .OpenFile { path, .. } => live.perform(live.open_file(path)?)?
         .RevealFile { path, .. } => live.perform(live.reveal_file(path)?)?
+        .OpenFileIn { path, app, .. } => live.perform(live.open_file_in(path, app)?)?
+        .EditFile { path, .. } => live.perform(live.edit_file(path)?)?
+        .LoadOpeners { path, .. } => return .Openers { number, path: path.clone(), apps: Machine.openers(path) }
+        .LookAtFile { path, .. } => match Machine.look_at(path, desk.home) {
+            .Ok(mark) => return .LookedAt { number, path: path.clone(), mark }
+            .Err(why) => fail NotDone { why: not_trashed(std.path.file_name(path) ?? path, why) }
+        }
+        .TrashFile { path, mark, .. } => {
+            let why = Machine.trash(path, desk.home, mark)
+            if why != 0 { fail NotDone { why: not_trashed(std.path.file_name(path) ?? path, why) } }
+        }
+        .CopyFile { path, .. } => desk.board.copy_file(path)?
+        .HideApp { name, process, .. } => {
+            let hid = Machine.hide_app(process)
+            read_apps(desk)
+            if !hid { fail NotDone { why: if Machine.is_running(process) { "Couldn’t hide $name" } else { "$name isn’t running" } } }
+        }
+        .QuitApp { name, process, force, .. } => end_app(desk, name, process, force)?
+        .RestartApp { name, path, process, .. } => {
+            end_app(desk, name, process, false)?
+            live.perform(live.open_file(path)?)?
+            read_apps(desk)
+        }
         .OpenPane { pane, .. } => live.perform(live.open_settings(pane)?)?
         .OpenQuicklink { url, answers, open_in, .. } => {
             let browser: live.Browser = match open_in { .DefaultBrowser => .Default, .Chrome => .Chrome, .Safari => .Safari }
@@ -167,7 +194,33 @@ priv fn find(desk: Desk, number: u64, request: launcher.Request) -> launcher.Inp
         .System { action, .. } => live.perform(live.system_action(action))?
         .CopyImage { path, .. } => desk.board.copy_picture(path)?
         .CopySkill { path, .. } => desk.board.copy_text(store.skill_body(path)?, false)
-        _ => ()
+        // The keeper and the main thread carry these out.
+        .LoadLists { .. } | .LoadUsage { .. } | .LoadClipboard { .. } | .DeleteSnippet { .. } | .DeleteQuicklink { .. } | .DeleteClipboard { .. } | .ClearClipboard { .. }
+            | .Hide | .CopyText { .. } | .Paste { .. } | .Confirm { .. } | .QuickLook { .. } | .CheckUpdates { .. } | .Record { .. } | .SaveRecents => ()
     }
     .Done(number)
+}
+
+priv struct NotDone { why: str }
+
+priv const QUIT_MS: u64 = 8000
+priv const QUIT_LOOK_MS: u64 = 50
+
+pub fn read_apps(desk: Desk) { let _ = desk.processes.try_send(.Apps) }
+
+/// Ends once the app has ended, or says that it goes on.
+priv fn end_app(desk: Desk, name: str, process: launcher.Process, force: bool) needs { Work } fails { NotDone } {
+    if !Machine.is_running(process) {
+        read_apps(desk)
+        fail NotDone { why: "$name isn’t running" }
+    }
+    let refused = if force { !Machine.quit(process.pid, process.started, true) } else { Machine.ask_to_quit(process) == .Refused }
+    if refused { fail NotDone { why: "Couldn’t quit $name" } }
+    let waited = 0u64
+    while Machine.is_running(process) {
+        if waited >= QUIT_MS || std.tasks.scope_cancelled() { fail NotDone { why: "Quit timed out — $name is still running" } }
+        std.tasks.sleep(std.time.millis(QUIT_LOOK_MS.to_i64())) ?? ()
+        waited += QUIT_LOOK_MS
+    }
+    read_apps(desk)
 }

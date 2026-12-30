@@ -96,7 +96,7 @@ priv fn state(s: Session, now: u64) -> std.json.Value {
         ("rows", list([if l.row(i, now) is .Some(r) { row(r) } else { .Null } for i in 0..l.len()])),
         ("items", list([if l.item(i) is .Some(item) { string("$item") } else { .Null } for i in 0..l.len()])),
         ("label", string(l.mode.label())), ("placeholder", string(l.mode.placeholder())), ("message", string(l.message)), ("error", string(l.error)),
-        ("question", string(l.delete_question())), ("menu", .Bool { value: l.menu.is_some() }), ("empty", strings([empty.title.clone(), empty.hint.clone()])),
+        ("question", string(l.question())), ("empty", strings([empty.title.clone(), empty.hint.clone()])),
         ("footer", list([hints(footer.left), hints(footer.right)])), ("preview", preview),
         ("tick", if l.next_tick() is .Some(at) { number(at) } else { .Null }),
         ("recents", list([list([string(r.key), number(r.at_ms)]) for r in l.recents.items])),
@@ -110,6 +110,7 @@ priv fn view(v: launcher.View) -> std.json.Value {
     match v {
         .Palette => strings(["palette"]),
         .CreateSnippet => strings(["create", "snippet"]),
+        .SaveAsSnippet { text } => strings(["create", "snippet", text.clone()]),
         .CreateQuicklink => strings(["create", "quicklink"]),
         .EditSnippet { snippet } => strings(["edit", snippet.id.clone(), snippet.name.clone(), snippet.text.clone()]),
         .EditQuicklink { quicklink } => strings(["edit", quicklink.id.clone(), quicklink.name.clone(), quicklink.url.clone()]),
@@ -158,6 +159,8 @@ priv fn request(r: launcher.Request) -> std.json.Value {
             ("is", string("Record")), ("ts", number(event.ts)), ("session", string(event.session_id)), ("kind", string(event.kind)), ("data", event.data.clone()),
         ]),
         .SaveRecents => asked("SaveRecents", 0, []),
+        // Only the Actions menu and its keys ask for the rest, which the old app did not have.
+        _ => asked("New", 0, []),
     }
 }
 
@@ -190,9 +193,7 @@ priv fn input(v: std.json.Value) -> launcher.Input fails { std.NotFound } {
         "Key" => .Key { key: key(text(v, "key")?), mods: launcher.Mods { ctrl: flag(v, "ctrl"), opt: flag(v, "alt"), cmd: flag(v, "meta"), shift: flag(v, "shift") } },
         "Clicked" => .Clicked(whole(v, "row")?),
         "Pointed" => .Pointed(whole(v, "row")?),
-        "RightClicked" => .RightClicked(whole(v, "row")?),
-        "MenuCopyPath" => .MenuCopyPath,
-        "MenuClosed" => .MenuClosed,
+        "CopyPath" => .Act { id: .CopyPath, key: text(v, "key")? },
         "ChipClosed" => .ChipClosed,
         "ErrorClosed" => .ErrorClosed,
         "Answered" => .Answered(text(v, "text")?),

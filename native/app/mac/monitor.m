@@ -214,9 +214,14 @@ uint64_t sc_monitor_processes(uint8_t *out, size_t room) {
     return at;
 }
 
+// When a process of this user began, and 0 for any other.
+uint64_t sc_started(uint64_t pid) {
+    struct proc_taskallinfo info;
+    return pid > 1 && pid <= INT32_MAX && own((pid_t)pid, &info) ? started(&info) : 0;
+}
+
 // The list can be old: the PID must still be the same process, of this user.
 int32_t sc_monitor_kill(uint64_t pid, uint64_t since, int32_t force) {
-    struct proc_taskallinfo info;
-    if (pid <= 1 || pid > INT32_MAX || (pid_t)pid == getpid() || !own((pid_t)pid, &info) || started(&info) != since) return 0;
+    if (!since || (pid_t)pid == getpid() || sc_started(pid) != since) return 0;
     return kill((pid_t)pid, force ? SIGKILL : SIGTERM) == 0;
 }

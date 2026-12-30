@@ -4,6 +4,8 @@
 
 **List.** One kind of thing the panel can show by itself, such as snippets, files or clipboard entries. The first screen searches several kinds at once.
 
+**Actions menu.** The menu that lists what the selected row or the open screen can do. ⌘K and a right click open it. It belongs to the thing it was opened for, not to the place of the row. Each line in it is an entry.
+
 **Snippet.** Saved text with a name and, if wanted, a keyword. Running it pastes the text.
 
 **Quicklink.** A saved address with a name. Words in braces, such as `{name}`, are asked for when it is run.

@@ -85,6 +85,9 @@ priv fn filled(text: str) -> ui.TextField {
 
 pub fn Form.create(kind: Kind) -> Form { Form { kind, text: look.Area.new("") } }
 
+/// A new snippet that has its text already.
+pub fn Form.snippet_of(text: str) -> Form { Form { text: look.Area.new(text.clone()), ..Form.create(.Snippet) } }
+
 pub fn Form.edit_snippet(s: store.Snippet) -> Form {
     Form {
         editing: .Some(Editing { id: s.id.clone(), name: s.name.clone() }), kind: .Snippet, name: filled(s.name),

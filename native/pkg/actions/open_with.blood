@@ -163,9 +163,15 @@ pub fn OpenWith.press(mut o: OpenWith, p: Press) -> Step {
     .Stay
 }
 
+fn OpenWith.takes(o: OpenWith, p: Press) -> bool {
+    let tried = o.clone()
+    !(tried.press(p) is .Pass)
+}
+
 pub fn OpenWith.update(mut o: OpenWith, move msg: OpenWithMsg) -> Step {
     if !o.open { return .Stay }
     match move msg {
+        .Press { press } => return o.press(press)
         .Query { change } => o.edit(move change)
         .Choose { at } => return o.pick(at)
         .Outside => {

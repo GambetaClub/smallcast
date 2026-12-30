@@ -203,7 +203,6 @@ export class Pair {
     const pane = await this.compareSelection(kind, seen, old);
     same("message", old.message, state.message);
     same("question", old.question, state.question);
-    same("menu", old.menu, state.menu);
     const lie = JSON.stringify(old.empty) === JSON.stringify(EMPTY.clipboard) && this.clips > 0;
     if (old.rows.length === 0) same("empty text", lie ? ["No matches", "Try a different search or ⌘N to create a new item."] : old.empty, state.empty);
     same("footer", old.footer.map((side) => side.map((hint) => hint.replace(/^esc/, "Esc"))), state.footer.map((side) => side.map(([keys, label]) => keys + label)));
@@ -279,14 +278,10 @@ export class Pair {
   async tidy() {
     if (this.pasting > this.now) await this.wait(this.pasting - this.now);
     if (document.querySelector(".confirm-banner")) await this.wait(4000);
-    if (document.querySelector(".ctx-menu")) await this.old.mouse("mousedown", document.body);
   }
 
   type(text) {
-    return this.step("type", async () => {
-      if (this.state.menu) await this.old.key("a");
-      await this.old.type(text);
-    }, { is: "Query", text });
+    return this.step("type", () => this.old.type(text), { is: "Query", text });
   }
 
   key(key, mods = {}) {
@@ -301,19 +296,13 @@ export class Pair {
     return this.step("point", () => this.old.point(row), { is: "Pointed", row });
   }
 
-  rightClick(row) {
+  // The Actions menu took the place of the old menu, whose one entry it still has.
+  copyPath(row, key) {
     return this.step("menu", async () => {
-      await this.old.mouse("mousedown", this.old.rowAt(row));
+      await this.old.point(row);
       await this.old.mouse("contextmenu", this.old.rowAt(row));
-    }, { is: "RightClicked", row });
-  }
-
-  copyPath() {
-    return this.step("menu", () => this.old.mouse("click", document.querySelector(".ctx-menu button")), { is: "MenuCopyPath" });
-  }
-
-  closeMenu() {
-    return this.step("menu", () => this.old.mouse("mousedown", document.body), { is: "MenuClosed" });
+      await this.old.mouse("click", document.querySelector(".ctx-menu button"));
+    }, { is: "CopyPath", key });
   }
 
   closeChip() {

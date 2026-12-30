@@ -53,6 +53,8 @@ fn Session.answer(mut s: Session, move request: launcher.Request) needs { rank.L
         }
         .CheckUpdates { number } => s.finish(number, "Looks for an update")
         .Record { .. } | .SaveRecents => {}
+        // Only the Actions menu and its keys ask for the rest, and the website has neither.
+        other => s.finish(smallcast.number_of(other), "")
     }
 }
 
@@ -65,7 +67,7 @@ fn Session.pane_name(s: Session, pane: str) -> str {
 fn Session.leave_screen(mut s: Session) needs { rank.Libm } {
     let outcome = match s.launcher.view {
         .Palette => return
-        .CreateSnippet => "Opens the form for a new snippet"
+        .CreateSnippet | .SaveAsSnippet { .. } => "Opens the form for a new snippet"
         .CreateQuicklink => "Opens the form for a new quicklink"
         .EditSnippet { snippet } => "Opens ${snippet.name} to edit it"
         .EditQuicklink { quicklink } => "Opens ${quicklink.name} to edit it"

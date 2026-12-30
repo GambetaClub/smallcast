@@ -38,6 +38,8 @@ pub enum Errand {
 pub enum ProcessJob {
     List { visit: u64 }
     Kill { pid: u64, started: u64, force: bool }
+    /// Reads which apps run.
+    Apps
 }
 
 /// One queue for each kind of work, so work that hangs holds up only its own kind.
@@ -51,6 +53,10 @@ pub struct Desk {
     pub errands: std.sync.Channel<Errand>
     pub scripts: std.sync.Channel<launcher.Request>
     pub screenshots: std.sync.Channel<launcher.Request>
+    /// Quitting an app waits for it.
+    pub apps: std.sync.Channel<launcher.Request>
+    /// What macOS must look up or change about a file.
+    pub items: std.sync.Channel<launcher.Request>
     // In these a newer request ends the one before it, also while its program runs.
     pub files: std.sync.Channel<launcher.Request>
     pub lists: std.sync.Channel<launcher.Request>
@@ -68,7 +74,7 @@ pub fn Desk.new(home: str, host: u64, board: Pasteboard) -> Desk {
         home: home.clone(), host, board: Pasteboard { name: board.name.clone() }, places: std.sync.Mutex.new(Places {})
         answers: std.sync.Channel.unbounded(), chores: std.sync.Channel.unbounded(), errands: std.sync.Channel.unbounded()
         scripts: std.sync.Channel.unbounded(), screenshots: std.sync.Channel.unbounded(), files: std.sync.Channel.unbounded()
-        lists: std.sync.Channel.unbounded(), looks: std.sync.Channel.unbounded()
+        lists: std.sync.Channel.unbounded(), apps: std.sync.Channel.unbounded(), items: std.sync.Channel.unbounded(), looks: std.sync.Channel.unbounded()
         readings: std.sync.Channel.unbounded(), processes: std.sync.Channel.unbounded()
         backups: std.sync.Channel.unbounded(), closing: std.sync.Channel.unbounded()
     }
@@ -81,6 +87,8 @@ pub fn Desk.close(d: Desk) {
     d.screenshots.close()
     d.files.close()
     d.lists.close()
+    d.apps.close()
+    d.items.close()
     d.looks.close()
     d.backups.close()
     d.readings.close()
@@ -89,7 +97,7 @@ pub fn Desk.close(d: Desk) {
 }
 
 pub fn Desk.release(move d: Desk) {
-    let Desk { places, answers, chores, errands, scripts, screenshots, files, lists, looks, backups, readings, processes, closing, .. } = move d
+    let Desk { places, answers, chores, errands, scripts, screenshots, files, lists, apps, items, looks, backups, readings, processes, closing, .. } = move d
     let _ = std.sync.Mutex.into_inner(move places)
     std.sync.Channel.release(move answers)
     std.sync.Channel.release(move chores)
@@ -98,6 +106,8 @@ pub fn Desk.release(move d: Desk) {
     std.sync.Channel.release(move screenshots)
     std.sync.Channel.release(move files)
     std.sync.Channel.release(move lists)
+    std.sync.Channel.release(move apps)
+    std.sync.Channel.release(move items)
     std.sync.Channel.release(move looks)
     std.sync.Channel.release(move backups)
     std.sync.Channel.release(move readings)
@@ -113,12 +123,14 @@ pub fn Desk.reply(d: Desk, move answer: Answer) needs { NativeSys } {
 /// Everything the launcher asks for that the main thread does not do itself.
 pub fn Desk.send(d: Desk, move request: launcher.Request) {
     match request {
-        .LoadLists { .. } | .LoadUsage { .. } | .LoadClipboard { .. } | .DeleteSnippet { .. } | .DeleteQuicklink { .. } | .DeleteClipboard { .. } => {
+        .LoadLists { .. } | .LoadUsage { .. } | .LoadClipboard { .. } | .DeleteSnippet { .. } | .DeleteQuicklink { .. } | .DeleteClipboard { .. } | .ClearClipboard { .. } => {
             let _ = d.chores.try_send(.Ask(request))
         }
         .SearchFiles { .. } => { let _ = d.files.try_send(request) }
         .LoadScreenshots { .. } => { let _ = d.screenshots.try_send(request) }
         .LoadSkills { .. } => { let _ = d.lists.try_send(request) }
+        .HideApp { .. } | .QuitApp { .. } | .RestartApp { .. } => { let _ = d.apps.try_send(request) }
+        .LoadOpeners { .. } | .LookAtFile { .. } | .TrashFile { .. } | .CopyFile { .. } => { let _ = d.items.try_send(request) }
         .System { .. } => { let _ = d.scripts.try_send(request) }
         _ => { let _ = d.errands.try_send(.Ask(request)) }
     }
@@ -130,7 +142,9 @@ pub fn number_of(request: launcher.Request) -> u64 {
             | .LoadSkills { number } | .RunApp { number, .. } | .OpenQuicklink { number, .. } | .OpenPane { number, .. }
             | .OpenFile { number, .. } | .RevealFile { number, .. } | .CopyText { number, .. } | .CopyImage { number, .. } | .CopySkill { number, .. }
             | .Paste { number } | .Confirm { number, .. } | .System { number, .. } | .DeleteSnippet { number, .. } | .DeleteQuicklink { number, .. }
-            | .DeleteClipboard { number, .. } | .CheckUpdates { number } => number
+            | .DeleteClipboard { number, .. } | .ClearClipboard { number } | .CheckUpdates { number } | .OpenFileIn { number, .. } | .EditFile { number, .. }
+            | .QuickLook { number, .. } | .LoadOpeners { number, .. } | .LookAtFile { number, .. } | .TrashFile { number, .. } | .CopyFile { number, .. }
+            | .HideApp { number, .. } | .QuitApp { number, .. } | .RestartApp { number, .. } => number
         .Hide | .Record { .. } | .SaveRecents => 0
     }
 }

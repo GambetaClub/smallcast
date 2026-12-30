@@ -60,7 +60,7 @@ priv fn title_of(p: smallcast.Panel, row: u64) -> str {
 
 priv fn screen_of(p: smallcast.Panel) -> str {
     if p.palette.form is .Some(f) { return ", form \"${f.name.value}\" \"${f.text.text()}\" \"${f.url.value}\", on the name ${f.stop == .Name}, saving ${f.saving}, asking ${f.confirming}, error \"${f.error}\"" }
-    if p.palette.launcher.view is .Palette { "" } else { ", another screen" }
+    "${if p.palette.launcher.view is .Palette { "" } else { ", another screen" }}${if p.palette.menu.open { ", menu ${titles(p)}" } else { "" }}"
 }
 
 pub fn Rig.expect(mut r: Rig, desk: smallcast.Desk, what: str, holds: |smallcast.Panel| -> bool) needs { smallcast.Front, std.sys.Stdio } {
@@ -117,11 +117,13 @@ pub fn main() -> u8 {
             } else {
                 script(mut rig, desk)
                 lists(mut rig, desk)
+                action_menus(mut rig, desk)
                 snippet_forms(mut rig, desk)
                 quicklink_forms(mut rig, desk)
                 form_troubles(mut rig, desk)
                 report_screens(mut rig, desk)
                 monitor_screens(mut rig, desk)
+                process_menus(mut rig, desk)
                 preferences_screen(mut rig, desk)
                 asking(mut rig, desk)
                 trouble(mut rig, desk)

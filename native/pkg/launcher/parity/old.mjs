@@ -216,7 +216,6 @@ export class Old {
       placeholder: this.field.placeholder,
       message: text(document.querySelector(".toast")).replace("✓ ", ""),
       question: text(document.querySelector(".confirm-banner")),
-      menu: !!document.querySelector(".ctx-menu"),
       empty: all(document, ".empty > *").map(text),
       footer: [hints.slice(0, middle).map(text), hints.slice(middle + 1).map(text)],
       preview: pane && all(pane, ".preview-name, .preview-sub, .skill-description, .preview-empty").map(text),

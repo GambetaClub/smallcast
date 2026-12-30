@@ -5,7 +5,7 @@ struct App { m: monitor.Monitor, got: str = "" }
 
 struct Screen { scene: ui.Scene<monitor.Msg>, shell: ui.FakeShell = ui.FakeShell {}, colors: look.Colors }
 
-fn show_keys(a: App, mut v: ui.View<monitor.Msg>, c: look.Colors) { monitor.draw(a.m, mut v, c) }
+fn show_keys(a: App, mut v: ui.View<monitor.Msg>, c: look.Colors) { monitor.draw(a.m, mut v, c, false) }
 
 fn Screen.show(mut s: Screen, a: App) {
     s.scene.invalidate()
@@ -35,6 +35,7 @@ fn name(m: monitor.Msg) -> str {
         .Select { .. } => "Select", .Wheel { .. } => "Wheel", .ScrollDone { .. } => "ScrollDone", .Quit { force } => if force { "ForceQuit" } else { "Quit" },
         .Erase => "Erase", .CopyPid => "CopyPid", .CopyAddress => "CopyAddress", .OpenAddress => "OpenAddress", .Back => "Back",
         .ToggleSort => "ToggleSort", .Expired { .. } => "Expired", .Killed { .. } => "Killed",
+        .Act { .. } => "Act", .ShowActions { .. } => "ShowActions",
     }
 }
 

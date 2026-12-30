@@ -1,6 +1,7 @@
 namespace actions
 
 pub enum Msg {
+    Press { press: Press }
     Choose { at: u64 }
     Query { change: ui.FieldChange }
     Outside
@@ -15,6 +16,7 @@ pub enum Msg {
 }
 
 pub enum OpenWithMsg {
+    Press { press: Press }
     Query { change: ui.FieldChange }
     Choose { at: u64 }
     Outside
@@ -30,6 +32,8 @@ priv const MOTION: ui.motion.Token = ui.motion.Token {
     enter: look.POPOVER_OPEN_SPRING,
     exit: look.POPOVER_CLOSE_SPRING,
 }
+
+priv const FAINTEST: f32 = 0.004
 
 priv fn clear() -> ui.Color { ui.Color.clear() }
 
@@ -90,7 +94,9 @@ priv fn popover_id(under: ui.Id) -> ui.Id { under.child("actions").child("corner
 pub fn draw(m: Menu, mut v: ui.View<Msg>, shade: look.Shade) {
     let c = look.colors(shade)
     let p = std.num.clamp(v.spring("actions popover", if m.open { 1.0 } else { 0.0 }, MOTION), 0.0, 1.0)
-    if !m.open && p < 0.004 { return }
+    if !m.open && p < FAINTEST { return }
+    // ui gives no focus to what cannot be seen, and the first key must not be lost.
+    if m.open { p = std.num.max(p, FAINTEST) }
     let lift = ((1.0 - p) * look.POPOVER_RISE * 2.0).round() / 2.0
     v.stack("actions", ui.Box { h: .Fill }) { mut v =>
         if m.open {
@@ -148,8 +154,13 @@ priv fn draw_rows(m: Menu, mut v: ui.View<Msg>, ruled: bool, c: look.Colors) {
     v.row("query", ui.Box { h: .Fixed(INPUT_H), align: .Center, pad: ui.Insets.xy(SPINE, 0.0) }) { mut v =>
         let style = field_style(mut v, look.TYPE_BODY, m.query.value.is_empty(), c)
         v.text_field("filter", "Filter actions…", m.query, ui.FieldSpec { h: .Fixed(20.0), style }) { move change => .Query(move change) }
+        v.on_input { move e =>
+            if pressed(e) is .Some(press) && m.takes(press) { .Send(.Press(press)) } else { .Pass }
+        }
     }
 }
+
+priv fn pressed(e: ui.InputEvent) -> Option<Press> { if e.kind is .Key { key, repeat } { press_of(key, e.mods, repeat) } else { .None } }
 
 priv fn draw_row(a: Action, at: u64, selected: bool, mut v: ui.View<Msg>, c: look.Colors) {
     let ink = if a.dangerous { c.danger } else if selected { c.title } else { c.ink }
@@ -273,6 +284,9 @@ pub fn draw_open_with(o: OpenWith, mut v: ui.View<OpenWithMsg>, c: look.Colors) 
                         symbol(mut v, "magnifyingglass", c.faint)
                         let style = field_style(mut v, look.TYPE_UI, o.query.value.is_empty(), c)
                         v.text_field("apps", "Filter apps…", o.query, ui.FieldSpec { h: .Fixed(20.0), style }) { move change => .Query(move change) }
+                        v.on_input { move e =>
+                            if pressed(e) is .Some(press) && o.takes(press) { .Send(.Press(press)) } else { .Pass }
+                        }
                     }
                 }
                 v.rect("under filter", ui.Box { h: .Fixed(10.0) })

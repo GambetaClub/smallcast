@@ -29,7 +29,7 @@ fn report(name: str, mut samples: Vec<u64>, allocations: u64) needs { std.sys.St
 
 struct Frame { m: monitor.Monitor, colors: look.Colors }
 
-fn frame(f: Frame, mut v: ui.View<monitor.Msg>) { monitor.draw(f.m, mut v, f.colors) }
+fn frame(f: Frame, mut v: ui.View<monitor.Msg>) { monitor.draw(f.m, mut v, f.colors, false) }
 
 pub fn bench() needs { std.sys.Stdio } {
     let snapshots = [snapshot(i + 1) for i: u64 in 0..200]

@@ -20,7 +20,7 @@ fn Session.describe(s: Session) -> std.json.Value {
         ("query", string(l.query)), ("selected", number(l.selected)), ("label", string(l.mode.label())), ("placeholder", string(l.mode.placeholder()))
         ("rows", list([if l.row(i, s.now) is .Some(r) { row(r) } else { .Null } for i in 0..l.len()]))
         ("title", string(empty.title)), ("hint", string(empty.hint)), ("left", hints(footer.left)), ("right", hints(footer.right))
-        ("message", string(l.message)), ("question", string(l.delete_question())), ("outcome", string(s.outcome)), ("hidden", .Bool { value: s.hidden })
+        ("message", string(l.message)), ("question", string(l.question())), ("outcome", string(s.outcome)), ("hidden", .Bool { value: s.hidden })
         ("tick", if l.next_tick() is .Some(at) { number(at.saturating_sub(s.world.made_ms)) } else { .Null })
         ("preview", preview(l.preview(s.now)))
     ])

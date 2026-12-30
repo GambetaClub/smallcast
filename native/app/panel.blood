@@ -17,7 +17,7 @@ const FORCE_PUSH: u64 = 0
 const LOOK_AT_BACKUP_MS: u64 = 60_000
 const AWAY_S: u64 = 60
 
-pub bundle Front = { ui.WindowHost, NativeSys, Typist, rank.Libm, std.sys.Clock, std.sys.Random }
+pub bundle Front = { ui.WindowHost, NativeSys, Machine, Typist, rank.Libm, std.sys.Clock, std.sys.Random }
 
 pub struct Panel {
     pub window: ui.Window
@@ -121,6 +121,8 @@ pub fn Panel.render(mut p: Panel) needs { ui.WindowHost, NativeSys } {
 
 priv fn Panel.show(mut p: Panel, desk: Desk, move input: launcher.Input) needs { Front } {
     let refusal = p.palette.refusal.clone()
+    p.palette.menu.close()
+    read_apps(desk)
     let plain = p.palette.launcher.view is .Palette && input is .Opened { clipboard: false, .. } && refusal.is_empty()
     p.step(desk, move input)
     if !p.shown && !refusal.is_empty() { p.step(desk, .Notice(refusal)) }
@@ -157,11 +159,12 @@ priv fn Panel.toggle(mut p: Panel, desk: Desk) needs { Front } { if p.shown { p.
 priv fn Panel.step(mut p: Panel, desk: Desk, move input: launcher.Input) needs { Front } {
     let now = now_ms()
     let kept: Kept = match input {
-        .Pointed { .. } | .Tick | .RightClicked { .. } | .MenuClosed => .Scroll
+        .Pointed { .. } | .Tick | .AppsOpen { .. } | .Openers { .. } | .OpenInCard { .. } => .Scroll
         .Query { .. } | .Key { .. } => .Lists
         _ => .Nothing
     }
     let view = p.palette.launcher.view is .Palette
+    let picking = p.palette.launcher.open_in.open
     p.palette.now = now
     p.palette.launcher.step(move input, now, mut p.requests)
     p.carry(desk)
@@ -175,6 +178,7 @@ priv fn Panel.step(mut p: Panel, desk: Desk, move input: launcher.Input) needs {
         p.scene.eph.scroll.clear()
         p.send(.Focus)
     }
+    if picking != p.palette.launcher.open_in.open { p.send(.Focus) }
     p.scene.invalidate()
 }
 
@@ -197,6 +201,7 @@ priv fn Panel.settle(mut p: Panel, desk: Desk) needs { Front } {
                 .Prefer { request } => p.serve_preferences(desk, request)
                 .Monitor { request } => p.serve_monitor(desk, request)
                 .Scroll { dy } => p.scroll(dy)
+                .Actions => p.send(.Actions)
                 .Drag { path } => drag_file(p.window.host_handle(), path)
             }
         }
@@ -287,6 +292,7 @@ priv fn Panel.serve_monitor(mut p: Panel, desk: Desk, move request: monitor.Requ
         .Expire { serial, .. } => p.palette.tell_monitor(.Expired(serial))
         .EndScroll { serial, .. } => p.palette.tell_monitor(.ScrollDone(serial))
         .FocusSearch => p.send(.Focus)
+        .ShowActions => p.send(.Actions)
         .Close => p.step(desk, .Back)
     }
 }
@@ -388,6 +394,7 @@ priv fn Panel.carry(mut p: Panel, desk: Desk) needs { Front } {
             .Confirm { title, message, yes, .. } => ask(p.window.host_handle(), number, title, message, yes)
             .Record { event } => p.log.push(event)
             .SaveRecents => { let _ = desk.chores.try_send(.Recents(p.palette.launcher.recents.clone())) }
+            .QuickLook { path, .. } => p.palette.wishes.push(.Step(if Machine.preview(p.window.host_handle(), path) { .Done(number) } else { .Failed { number, why: "could not read $path" } }))
             .CheckUpdates { .. } => check_updates(p.window.host_handle(), number)
             other => desk.send(other)
         }
@@ -451,7 +458,7 @@ priv fn Panel.handle(mut p: Panel, desk: Desk, ev: ui.engine.HostEvent) -> bool 
         ui.engine.EV_FOCUS => p.focused = true
         ui.engine.EV_BLUR => {
             p.focused = false
-            if p.shown && !is_dragging() {
+            if p.shown && !is_dragging() && !Machine.is_previewing() {
                 p.blurred_ns = ev.t_ns
                 p.hide()
             }
@@ -460,6 +467,7 @@ priv fn Panel.handle(mut p: Panel, desk: Desk, ev: ui.engine.HostEvent) -> bool 
             let _ = p.route(ui.engine.HostEvent { kind: ui.engine.EV_UP, mods: 0, a: -16, b: -16, t_ns: ev.t_ns })
             if !p.focused { p.hide() }
         }
+        PREVIEW_ENDED => if ev.a == 1 { p.hide() } else { p.send(.Focus) }
         LOOK_CHANGED => p.follow_look(desk)
         ANSWERS => p.take_answers(desk)
         COPIED => if take_copy() is .Some(text) { let _ = desk.chores.try_send(.Copied(text)) }

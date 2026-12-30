@@ -28,9 +28,10 @@ fn plan(size: ui.Size) -> Plan {
     Plan { column_w: (full_w - COLUMNS_GAP * 2.0) / 3.0, half_w: (full_w - COLUMNS_GAP) * 0.5, full_w, plot_h: PLOT_H * share, between_h: (usual - PLOT_H - UNDER_H) * share }
 }
 
-pub fn draw(m: Monitor, mut v: ui.View<Msg>, c: look.Colors) {
+/// `covered`: a menu lies over the screen and has the keys.
+pub fn draw(m: Monitor, mut v: ui.View<Msg>, c: look.Colors, covered: bool) {
     if m.screen == .None { return }
-    bind_keys(m.screen, m.query.value.is_empty(), mut v)
+    if !covered { bind_keys(m.screen, m.query.value.is_empty(), mut v) }
     let outer = look.frame_box(mut v, c)
     let inner = look.rim_box(mut v, c)
     v.col("monitor", outer) { mut v => v.col("rim", inner) { mut v =>
@@ -267,7 +268,10 @@ fn draw_list(m: Monitor, mut v: ui.View<Msg>, c: look.Colors) {
             }
             v.on_input { move e => match e.kind {
                 .Wheel { dy, .. } => .Send(Msg.Wheel(dy))
-                .Down { .. } => .Send(Msg.Select(((e.y + scroll) / look.ROW_H).to_u64()))
+                .Down { button, .. } => {
+                    let row = ((e.y + scroll) / look.ROW_H).to_u64()
+                    .Send(if button == .Right || e.mods.ctrl { Msg.ShowActions(row) } else { Msg.Select(row) })
+                }
                 _ => .Pass
             } }
         }
@@ -322,9 +326,11 @@ fn draw_footer(m: Monitor, mut v: ui.View<Msg>, c: look.Colors) {
     let status = if !m.toast.is_empty() { m.toast.clone() } else if m.screen == .Monitor { "System Monitor" } else { "Processes" }
     if m.screen == .Monitor {
         hints.push(look.Hint { keys: "⌘O", what: "Processes" })
+        hints.push(look.Hint { keys: "⌘K", what: "Actions" })
     } else {
         if m.query.value.is_empty() && m.rows.len() > 1 { hints.push(look.Hint { keys: "⇥", what: m.sort_title() }) }
         if !m.rows.is_empty() { hints.push(look.Hint { keys: "↵", what: "Quit" }) }
+        hints.push(look.Hint { keys: "⌘K", what: "Actions" })
     }
     look.footer(mut v, c, hints.view_of(), SYMBOL, status)
 }

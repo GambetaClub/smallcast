@@ -78,7 +78,7 @@ fn listed_demo(rows: u64) -> monitor.Monitor {
 
 struct Stage { m: monitor.Monitor, colors: look.Colors }
 
-fn draw(s: Stage, mut v: ui.View<monitor.Msg>) { monitor.draw(s.m, mut v, s.colors) }
+fn draw(s: Stage, mut v: ui.View<monitor.Msg>) { monitor.draw(s.m, mut v, s.colors, false) }
 
 fn shoot(move m: monitor.Monitor, shade: look.Shade, path: str) needs { ui.WindowHost, std.sys.Stdio } {
     let stage = Stage { m: move m, colors: look.colors(shade) }

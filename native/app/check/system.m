@@ -278,9 +278,24 @@ void ck_kill(uint64_t pid, uint64_t started, uint64_t force) {
 
 uint64_t ck_killed(uint32_t what) { return killed[what]; }
 
+void ck_forget(void) {
+    for (int i = 0; i < 4; i++) killed[i] = 0;
+}
+
 static uint64_t installs;
 
 // What Sparkle does once an update is ready.
 void ck_stage_update(void) { [updates updater:nil willInstallUpdateOnQuit:nil immediateInstallationBlock:^{ installs++; }]; }
 
 uint64_t ck_installs(void) { return installs; }
+
+uint64_t ck_home(uint8_t *out, size_t room) { return strlcpy((char *)out, getenv("HOME"), room); }
+
+// One write to a file that is only added to, as every lane does this.
+void ck_write_down(const uint8_t *bytes, size_t length) {
+    @autoreleasepool {
+        int log = open([@(getenv("HOME")) stringByAppendingPathComponent:@"machine.log"].fileSystemRepresentation, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+        if (log < 0 || write(log, bytes, length) != (ssize_t)length) abort();
+        close(log);
+    }
+}

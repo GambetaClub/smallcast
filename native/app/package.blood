@@ -4,6 +4,7 @@ Package {
     entry: "smallcast.main"
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "actions", source: .Path { path: "../pkg/actions" }, allow_ffi: true }
         Dep { name: "backup", source: .Path { path: "../pkg/backup" } }
         Dep { name: "forms", source: .Path { path: "../pkg/forms" }, allow_ffi: true }
         Dep { name: "launcher", source: .Path { path: "../pkg/launcher" }, allow_ffi: true }
@@ -15,14 +16,15 @@ Package {
         Dep { name: "rank", source: .Path { path: "../pkg/rank" }, allow_ffi: true }
         Dep { name: "reports", source: .Path { path: "../pkg/reports" }, allow_ffi: true }
         Dep { name: "shortcuts", source: .Path { path: "../pkg/shortcuts" } }
+        Dep { name: "storage", source: .Path { path: "../pkg/storage" }, allow_ffi: true }
         Dep { name: "store", source: .Path { path: "../pkg/store" } }
     ]
     ffi: Ffi {
         symbols: ["blood_ui_post_event", "sc_*"]
         macos: Link {
-            c_sources: ["mac/native.m", "mac/pasteboard.m", "mac/paste.m", "mac/thumbnail.m", "mac/drag.m", "mac/question.m", "mac/chooser.m", "mac/login.m", "mac/updates.m", "mac/monitor.m"]
+            c_sources: ["mac/native.m", "mac/pasteboard.m", "mac/paste.m", "mac/thumbnail.m", "mac/drag.m", "mac/question.m", "mac/chooser.m", "mac/login.m", "mac/updates.m", "mac/monitor.m", "mac/apps.m", "mac/preview.m", "mac/storage.m"]
             c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra"]
-            frameworks: ["Accelerate", "AppKit", "Carbon", "CoreFoundation", "Foundation", "IOKit", "ImageIO", "QuartzCore", "ServiceManagement", "UniformTypeIdentifiers"]
+            frameworks: ["Accelerate", "AppKit", "Carbon", "CoreFoundation", "Foundation", "IOKit", "ImageIO", "Quartz", "QuartzCore", "ServiceManagement", "UniformTypeIdentifiers"]
         }
     }
 }

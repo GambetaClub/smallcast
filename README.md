@@ -115,7 +115,7 @@ The goal was ten times faster, lighter and smaller. It got to about half the siz
   </tr>
 </table>
 
-**Also built in:** sums (`1280 * 0.75`), Claude Code skills, lock, sleep, restart and empty trash, graphs of what the Mac is doing, a list of processes to search and quit, ranking that learns from your use (off by default), import from Raycast, backup to a git repository, start at login, and a dark red theme called Blood.
+**Also built in:** a menu of everything a row can do (<kbd>⌘K</kbd> or a right click): open a file in another app, look at it with Quick Look, move it to the Trash, hide or quit an app, paste a clip in capitals. Then sums (`1280 * 0.75`), Claude Code skills, lock, sleep, restart and empty trash, graphs of what the Mac is doing, a list of processes to search and quit, ranking that learns from your use (off by default), import from Raycast, backup to a git repository, start at login, and a dark red theme called Blood.
 
 ## Install
 
@@ -196,13 +196,17 @@ Until December 2026 smallcast was a [Tauri](https://tauri.app) app: a web page i
 | <kbd>⌘N</kbd> | New snippet, starting with the text on the clipboard |
 | <kbd>⌘E</kbd> | Edit the selected snippet or quicklink |
 | <kbd>⌘⌫</kbd> twice | Delete the selected snippet or quicklink, with the search field empty |
-| <kbd>⌘⌫</kbd> | Remove a clipboard entry, with the search field empty |
+| <kbd>⌘⌫</kbd> | Remove a clipboard entry, or quit a running app, with the search field empty |
+| <kbd>⌘K</kbd> or a right click | Everything the selected row can do |
 | <kbd>⌘,</kbd> | Preferences |
 | <kbd>⌘+</kbd> <kbd>⌘-</kbd> <kbd>⌘0</kbd> | Larger, smaller, normal size |
 | <kbd>⌘C</kbd> | Copy the path of a file or skill |
 | <kbd>⌘⇧C</kbd> | Copy the picture itself, or the text of a skill |
 | <kbd>⌘↵</kbd> | Open the file |
-| <kbd>⌘R</kbd> | Show the file in Finder |
+| <kbd>⌘R</kbd> | Show the file in Finder. On a running app: restart it |
+| <kbd>⌘Y</kbd> | Look at the file with Quick Look |
+| <kbd>⌘O</kbd> | Open the file in an app you choose |
+| <kbd>⌘⇧M</kbd> | Copy the name |
 | <kbd>/</kbd> as the first letter | Search folders only |
 | <kbd>:png</kbd> <kbd>:img</kbd> <kbd>:newest</kbd> | Only that file type, only images, newest first |
 

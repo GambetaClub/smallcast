@@ -40,6 +40,15 @@ pub fn open_quicklink(url: str, answers: Map<str, str>, browser: Browser) -> Act
 /// Opens a file, a folder or an application.
 pub fn open_file(path: str) -> Action fails { BadTarget } { open([absolute(path)?]) }
 
+/// Opens a file or a folder with an app, by its path or its name.
+pub fn open_file_in(path: str, app: str) -> Action fails { BadTarget } {
+    if app.is_empty() || app.starts_with("-") { fail BadTarget { target: app.clone() } }
+    open(["-a", app.clone(), absolute(path)?])
+}
+
+/// Opens the text of a file, also of one that would run.
+pub fn edit_file(path: str) -> Action fails { BadTarget } { open(["-t", absolute(path)?]) }
+
 pub fn reveal_file(path: str) -> Action fails { BadTarget } { open(["-R", absolute(path)?]) }
 
 // Answers are not searched for placeholders, and a name without an answer stays as written.

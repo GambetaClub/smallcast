@@ -87,6 +87,7 @@ pub fn draw(p: Palette, mut v: ui.View<Msg>) {
     v.key(.Char('+'), CMD_SHIFT, .Zoom(1))
     v.key(.Char('-'), CMD, .Zoom(-1))
     v.key(.Char('0'), CMD, .Zoom(0))
+    if !p.is_covered() && (p.launcher.view is .Palette | .Monitor | .Processes) { v.key(.Char('k'), CMD, .Actions) }
     if p.launcher.view is .Palette { draw_palette(p, mut v, c) } else { draw_screen(p, mut v, c) }
 }
 
@@ -108,14 +109,14 @@ priv fn bind_keys(p: Palette, mut v: ui.View<Msg>) {
     bind_letters(mut v, CMD, ['r', 'n', 'e', ','])
     bind(mut v, .Delete, CMD, .Delete)
     // Everywhere else these two edit the text of the field.
-    if p.query.value.is_empty() { bind(mut v, .Backspace, CMD, .Backspace) }
+    if p.query.value.is_empty() || p.launcher.pending.is_some() { bind(mut v, .Backspace, CMD, .Backspace) }
     if p.launcher.item(p.launcher.selected) is .Some(.File { .. } | .Skill { .. }) {
         for mods in [CMD, CMD_SHIFT] { bind_letters(mut v, mods, ['c']) }
     }
 }
 
 priv fn draw_palette(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
-    bind_keys(p, mut v)
+    if p.is_covered() { bind_letters(mut v, CMD, [',']) } else { bind_keys(p, mut v) }
     let outer = look.frame_box(mut v, c)
     let inner = look.rim_box(mut v, c)
     v.stack("palette", outer) { mut v =>
@@ -129,7 +130,9 @@ priv fn draw_palette(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
             }
             draw_footer(p, mut v, c)
         }
-        draw_over(p, mut v, c)
+        if !p.launcher.error.is_empty() { look.banner(mut v, "error", p.launcher.error, c, Msg.CloseError) }
+        v.scope("open in", { move m => Msg.OpenWith(move m) }) { mut v => actions.draw_open_with(p.launcher.open_in, mut v, c) }
+        draw_menu(p, mut v)
     }
 }
 
@@ -151,6 +154,15 @@ priv fn draw_search(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
     v.row("search", place) { mut v =>
         if p.label == "Files" { draw_scope(p, mut v, c) } else if !p.label.is_empty() { look.back(mut v, c, .CloseChip) }
         look.search_field(mut v, "query", p.hint, p.query, c) { move change => Msg.Edit(move change) }
+        v.on_input { move e =>
+            if !(e.kind is .Key { .. }) || !(e.mods.cmd || e.mods.opt) { return .Pass }
+            let .Key { key, repeat } = e.kind else { return .Pass }
+            let .Some(press) = actions.press_of(key, e.mods, repeat) else { return .Pass }
+            // A held key must not answer its own question.
+            if repeat && key is .Backspace && p.launcher.pending.is_some() { return .Take }
+            let .Some(id) = p.launcher.chord(press) else { return .Pass }
+            if repeat { .Take } else { .Send(.Act(id)) }
+        }
         look.no_ring(mut v, "query")
     }
 }
@@ -197,7 +209,7 @@ priv fn draw_list(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
             .Wheel { dy, .. } => .Send(Msg.Wheel { dy, y: e.y })
             .Move => .Send(Msg.Move { x: e.x, y: e.y })
             .Down { button, .. } => if button == .Right || e.mods.ctrl {
-                .Send(Msg.Menu { x: e.rect.x + e.x, y: e.rect.y + e.y, row_y: e.y })
+                .Send(Msg.RightPress(e.y))
             } else {
                 .Send(Msg.Press { x: e.x, y: e.y })
             }
@@ -412,8 +424,8 @@ priv struct Toast { text: str, symbol: str, color: ui.Color }
 
 priv fn toast(p: Palette, c: look.Colors) -> Option<Toast> {
     let l = p.launcher
-    if l.pending_delete.is_some() { return .Some(Toast { text: l.delete_question(), symbol: "exclamationmark.triangle.fill", color: c.danger }) }
-    if !l.message.is_empty() { return .Some(Toast { text: l.message.clone(), symbol: "checkmark.circle.fill", color: c.accent }) }
+    if l.pending.is_some() { return .Some(Toast { text: l.question(), symbol: "exclamationmark.triangle.fill", color: c.danger }) }
+    if !l.message.is_empty() { return .Some(Toast { text: l.message.clone(), symbol: if l.is_waiting() { "hourglass" } else { "checkmark.circle.fill" }, color: c.accent }) }
     .None
 }
 
@@ -545,17 +557,15 @@ priv fn draw_large(p: Palette, mut v: ui.View<Msg>, c: look.Colors, path: str, n
     }
 }
 
-/// What lies over the list: what went wrong, and the menu of a row.
-priv fn draw_over(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
-    let l = p.launcher
-    if !l.error.is_empty() { look.banner(mut v, "error", l.error, c, Msg.CloseError) }
-    if l.menu.is_some() {
-        let back = v.style(ui.Style { bg: .Some(c.popover), radius: look.POPOVER_RADIUS, squircle: true, border_w: look.RULE_W, border: .Some(c.popover_rim), shadow_blur: 22.0, shadow_dy: 9.0, shadow_alpha: 0.3, overlay: true })
-        let item = v.style(ui.Style { font: ui.Font.sized(look.TYPE_LABEL, ui.FACE_REGULAR), color: .Some(c.ink), bg: .Some(ui.Color.clear()), hover_bg: .Some(c.fill_3), radius: look.POPOVER_ROW_RADIUS, pad: ui.Insets.xy(8.0, 7.0) })
-        v.col("menu", ui.Box { pad: ui.Insets { left: p.menu_x, top: p.menu_y, right: 0.0, bottom: 0.0 } }) { mut v =>
-            v.col("items", ui.Box { w: .Hug, pad: ui.Insets.all(look.POPOVER_PAD), style: back }) { mut v => v.button_box("copy", "Copy Path", .Hug, .Hug, item, .MenuCopy) }
+/// The Actions menu, and the card that picks an app for a file. The menu is drawn in every frame, as it moves.
+priv fn draw_menu(p: Palette, mut v: ui.View<Msg>) {
+    if p.menu.open {
+        // For when a press on the menu took the keys from its field.
+        for (key, mods, means) in [(ui.KeyIn.Escape, PLAIN, actions.Key.Escape), (.Enter, PLAIN, .Enter), (.Up, PLAIN, .Up), (.Down, PLAIN, .Down), (.Char('k'), CMD, .Char(std.text.Char('k')))] {
+            v.key(key, mods, .Menu(.Press(actions.Press { key: means, mods: actions.Mods { cmd: mods.cmd } })))
         }
     }
+    v.scope("menu", { move m => Msg.Menu(move m) }) { mut v => actions.draw(p.menu, mut v, p.shade) }
 }
 
 priv fn draw_screen(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
@@ -574,9 +584,10 @@ priv fn draw_screen(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
             bind_scroll(p, mut v)
             v.scope("report", { move m => Msg.Report(move m) }) { mut v => reports.draw(page, mut v, c) }
         }
-        if p.monitor.screen != .None { v.scope("monitor", { move m => Msg.Monitor(move m) }) { mut v => monitor.draw(p.monitor, mut v, c) } }
+        if p.monitor.screen != .None { v.scope("monitor", { move m => Msg.Monitor(move m) }) { mut v => monitor.draw(p.monitor, mut v, c, p.is_covered()) } }
         let is_said = p.launcher.view is .Preferences && p.preferences.is_none() && p.launcher.error == p.refusal
         if !p.launcher.error.is_empty() && !is_said { look.banner(mut v, "trouble", p.launcher.error, c, Msg.CloseError) }
+        draw_menu(p, mut v)
     }
 }
 
