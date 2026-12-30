@@ -1,0 +1,217 @@
+namespace smallcast.shots
+
+priv shareable extern service Kit {
+    fn guard() = "ck_guard"
+    fn board(mut name: [u8]) -> u64 = "ck_board"
+    fn release_board() = "ck_release_board"
+    fn paste() -> i32 = "ck_paste"
+    fn look(light: i32) = "ck_look"
+}
+
+/// Counts the pastes and types nothing.
+priv layer smallcast.Typist.Still: smallcast.Typist needs { Kit } {
+    fn paste() fails { smallcast.PasteError } { if Kit.paste() == 0 { fail .NotAllowed } }
+}
+
+priv bundle App = { smallcast.Front, Kit, std.sys.Stdio, std.sys.Fs }
+
+priv const ENTER: u64 = 13
+priv const ESCAPE: u64 = 27
+priv const DOWN: u64 = 0xF701
+priv const COMMAND: u64 = 1
+
+@derive(std.Json)
+priv struct HintDump { keys: str, label: str }
+
+@derive(std.Json)
+priv struct RowDump { title: str, subtitle: str, badge: str, mark: str, path: str }
+
+@derive(std.Json)
+priv struct Dump {
+    screen: str,
+    query: str,
+    hint: str,
+    label: str,
+    downs: u64,
+    left: Vec<HintDump>,
+    right: Vec<HintDump>,
+    rows: Vec<RowDump>,
+    error: str,
+}
+
+priv struct Rig { panel: smallcast.Panel, folder: str, failed: u64 = 0 }
+
+priv fn turn(mut r: Rig, desk: smallcast.Desk) needs { smallcast.Front } { let _ = r.panel.turn(desk, 10) }
+
+priv fn settle(mut r: Rig, desk: smallcast.Desk, ms: u64) needs { smallcast.Front } {
+    let end = std.sys.Clock.now() + ms * 1_000_000
+    while std.sys.Clock.now() < end { turn(mut r, desk) }
+}
+
+priv fn wait(mut r: Rig, desk: smallcast.Desk, what: str, holds: |smallcast.Panel| -> bool) needs { smallcast.Front, std.sys.Stdio } {
+    let end = std.sys.Clock.now() + 8_000_000_000
+    while !holds(r.panel) {
+        if std.sys.Clock.now() > end {
+            r.failed += 1
+            std.sys.Stdio.eprintln("FAIL  $what")
+            return
+        }
+        turn(mut r, desk)
+    }
+}
+
+priv fn post(mut r: Rig, desk: smallcast.Desk, kind: u32, mods: u64, code: u64) needs { smallcast.Front } {
+    let _ = smallcast.NativeSys.post_event(r.panel.window.host_handle(), kind.to_u64(), mods, code.to_i64(), 0)
+    turn(mut r, desk)
+}
+
+priv fn key(mut r: Rig, desk: smallcast.Desk, code: u64, mods: u64) needs { smallcast.Front } { post(mut r, desk, ui.engine.EV_KEY, mods, code) }
+
+priv fn typed(mut r: Rig, desk: smallcast.Desk, text: str) needs { smallcast.Front } {
+    for c in text.chars() { post(mut r, desk, ui.engine.EV_TEXT, 0, c.to_u64()) }
+}
+
+priv fn row_named(p: smallcast.Panel, title: str) -> Option<u64> {
+    for row in 0..p.palette.launcher.len() {
+        if p.palette.launcher.row(row, p.palette.now) is .Some(r) && r.title == title { return .Some(row) }
+    }
+    .None
+}
+
+priv fn go(mut r: Rig, desk: smallcast.Desk, title: str) needs { App } {
+    typed(mut r, desk, title)
+    wait(mut r, desk, "$title is found") { p => p.palette.launcher.query == title && row_named(p, title).is_some() }
+    for _ in 0..row_named(r.panel, title) ?? 0 { key(mut r, desk, DOWN, 0) }
+    key(mut r, desk, ENTER, 0)
+    wait(mut r, desk, "$title opens") { p => p.palette.launcher.mode != .All || p.palette.reports.page().is_some() || p.palette.form.is_some() }
+}
+
+priv fn open(mut r: Rig, desk: smallcast.Desk) needs { App } {
+    post(mut r, desk, ui.engine.EV_HOTKEY, 0, smallcast.OPEN_SHORTCUT.to_u64())
+    wait(mut r, desk, "the panel opens") { p => p.shown }
+    settle(mut r, desk, 300)
+}
+
+priv fn close(mut r: Rig, desk: smallcast.Desk) needs { App } {
+    for _ in 0..4 {
+        if r.panel.shown {
+            key(mut r, desk, ESCAPE, 0)
+            settle(mut r, desk, 150)
+        }
+    }
+    wait(mut r, desk, "the panel closes") { p => !p.shown }
+}
+
+priv fn hints(from: Vec<launcher.Hint>) -> Vec<HintDump> {
+    let out: Vec<HintDump> = []
+    for h in from { out.push(HintDump { keys: h.keys.clone(), label: h.label.clone() }) }
+    out
+}
+
+priv fn save(mut r: Rig, desk: smallcast.Desk, screen: str, downs: u64) needs { App } {
+    settle(mut r, desk, 900)
+    let path = std.path.join(r.folder, "$screen.png")
+    if !r.panel.window.screenshot(path) {
+        r.failed += 1
+        std.sys.Stdio.eprintln("FAIL  no picture of $screen")
+    }
+    let l = r.panel.palette.launcher
+    let rows: Vec<RowDump> = []
+    for i in 0..l.len() {
+        if l.row(i, r.panel.palette.now) is .Some(row) {
+            let on_disk = match row.icon { .App { path } => path.clone(), .File { path } => path.clone(), .Picture { path } => path.clone(), _ => "" }
+            rows.push(RowDump { title: row.title.clone(), subtitle: row.subtitle.clone(), badge: row.badge.clone(), mark: std.text.show(row.mark), path: on_disk })
+        }
+    }
+    let dump = Dump { screen: screen.clone(), query: l.query.clone(), hint: r.panel.palette.hint.clone(), label: r.panel.palette.label.clone(), downs, left: hints(r.panel.palette.footer.left), right: hints(r.panel.palette.footer.right), rows, error: l.error.clone() }
+    if (try std.sys.write_text(std.path.join(r.folder, "$screen.json"), std.json.encode(dump))).is_err() {
+        r.failed += 1
+        std.sys.Stdio.eprintln("FAIL  no rows of $screen")
+    }
+}
+
+priv fn take(mut r: Rig, desk: smallcast.Desk, screen: str, command: str, text: str, downs: u64) needs { App } {
+    open(mut r, desk)
+    if !command.is_empty() { go(mut r, desk, command) }
+    if !text.is_empty() {
+        typed(mut r, desk, text)
+        let wanted = text.clone()
+        wait(mut r, desk, "$screen takes its text") { p => p.palette.launcher.query == wanted }
+    }
+    settle(mut r, desk, 1200)
+    let steps = std.num.min(downs, r.panel.palette.launcher.len().saturating_sub(1))
+    for _ in 0..steps { key(mut r, desk, DOWN, 0) }
+    save(mut r, desk, screen, steps)
+    close(mut r, desk)
+}
+
+/// A screen that is reached by one chord on the first screen.
+priv fn chord(mut r: Rig, desk: smallcast.Desk, screen: str, letter: u64, holds: |smallcast.Panel| -> bool) needs { App } {
+    open(mut r, desk)
+    key(mut r, desk, letter, COMMAND)
+    wait(mut r, desk, "$screen opens", holds)
+    save(mut r, desk, screen, 0)
+    close(mut r, desk)
+}
+
+priv fn all(mut r: Rig, desk: smallcast.Desk) needs { App } {
+    take(mut r, desk, "first", "", "", 0)
+    take(mut r, desk, "first-next", "", "", 1)
+    take(mut r, desk, "selected-top", "", "notes", 0)
+    take(mut r, desk, "selected-top-next", "", "notes", 1)
+    take(mut r, desk, "selected-middle", "", "notes", 3)
+    take(mut r, desk, "selected-bottom", "", "notes", 7)
+    take(mut r, desk, "sum", "", "12*34+5", 0)
+    take(mut r, desk, "empty", "", "qzqzqz", 0)
+    chord(mut r, desk, "preferences", ',') { p => p.palette.launcher.view is .Preferences && p.palette.preferences.is_some() }
+    chord(mut r, desk, "snippet-form", 'n') { p => p.palette.form.is_some() }
+    open(mut r, desk)
+    go(mut r, desk, "Create Quicklink")
+    save(mut r, desk, "quicklink-form", 0)
+    close(mut r, desk)
+    open(mut r, desk)
+    go(mut r, desk, "Show Help")
+    save(mut r, desk, "help", 0)
+    close(mut r, desk)
+    take(mut r, desk, "clipboard", "Show Clipboard History", "", 0)
+    take(mut r, desk, "clipboard-next", "Show Clipboard History", "", 1)
+    take(mut r, desk, "files", "Find Files", "plan", 0)
+    take(mut r, desk, "files-next", "Find Files", "plan", 1)
+}
+
+pub fn main() -> u8 {
+    let failed = provide { std.sys.Host, std.tasks.PoolTasks, std.sys.ProcSys, ui.WindowHost, smallcast.NativeSys, rank.Libm, Kit, smallcast.Typist.Still } {
+        let args = std.os.args()
+        smallcast.NativeSys.make_app()
+        Kit.guard()
+        Kit.look(if args[0] == "light" { 1 } else { 0 })
+        let home = std.sys.Env.var("HOME") ?? ""
+        let name = std.buf.filled<u8>(128, 0)
+        let length = Kit.board(mut std.buf.slice_mut<u8>(mut name, 0, 128))
+        let board = smallcast.Pasteboard { name: std.text.from_utf8_slice(std.buf.slice<u8>(name, 0, length)) ?? "" }
+        let start = smallcast.bring_over(std.path.join(home, "Library/Application Support/smallcast-blood"), home)
+        let rig = Rig { panel: smallcast.Panel.create(start, board), folder: args[1].clone() }
+        let desk = smallcast.Desk.new(home, rig.panel.window.host_handle(), board)
+        scope {
+            let workers = fork { smallcast.work(desk, start) }
+            rig.panel.begin(desk)
+            if args[2] == "error" {
+                open(mut rig, desk)
+                wait(mut rig, desk, "the trouble shows") { p => !p.palette.launcher.error.is_empty() }
+                save(mut rig, desk, "error", 0)
+                close(mut rig, desk)
+            } else {
+                wait(mut rig, desk, "the lists are loaded") { p => p.palette.launcher.lists.apps.len() > 0 && p.palette.icons.len() > 0 }
+                settle(mut rig, desk, 500)
+                all(mut rig, desk)
+            }
+            desk.close()
+            std.tasks.Task.join_ok(move workers)
+        }
+        smallcast.Desk.release(move desk)
+        rig.panel.window.close()
+        Kit.release_board()
+        rig.failed
+    }
+    if failed == 0 { 0 } else { 1 }
+}
