@@ -1,0 +1,187 @@
+namespace switchblade
+
+priv fn parity_escaped(mut out: str, s: str) {
+    let t = std.text.replace(std.text.replace(std.text.replace(std.text.replace(s, "\\", "\\\\"), "\n", "\\n"), "\r", "\\r"), "\t", "\\t")
+    out.push("\t")
+    out.push(t)
+}
+
+priv fn parity_shortest(v: f64) -> str {
+    let out: str = ""
+    std.text.push_f64_shortest(mut out, v)
+    out
+}
+
+priv fn parity_forecast(found: Option<str>) -> str {
+    let .Some(tsv) = found else { return "none" }
+    let out = ""
+    for line in std.text.split(tsv, "\n") {
+        if line.len() == 0 { continue }
+        if out.len() > 0 { out.push("\\n") }
+        out.push(line)
+    }
+    out
+}
+
+priv fn parity_places(raw: str) -> str {
+    let out = "places"
+    for p in wx_parse_geo_suggestions(raw) {
+        for part in [p.name.clone(), p.admin1.clone(), p.country.clone(), p.country_code.clone(), parity_shortest(p.lat), parity_shortest(p.lon), p.label(), p.detail()] { parity_escaped(mut out, part) }
+    }
+    out
+}
+
+priv fn parity_address(raw: str, wants_success: bool) -> str {
+    let .Some(p) = wx_parse_ip_geo(raw, wants_success) else { return "none" }
+    let out = "some"
+    for part in [parity_shortest(p.lat), parity_shortest(p.lon), p.label.clone()] { parity_escaped(mut out, part) }
+    out
+}
+
+priv fn parity_quote(raw: str, symbol: str, code: u64) -> str {
+    let .Some(tsv) = stock_parse_chart_json(raw, symbol, code % 6) else { return "none" }
+    let .Some(q) = stock_parse_tsv(tsv, 1000) else { return "unreadable" }
+    if q.status is StockStatus.Error { return "ERR\t${q.error_msg}" }
+    let out = "OK"
+    for part in [q.symbol.clone(), q.name.clone(), q.currency.clone(), q.exchange.clone()] { parity_escaped(mut out, part) }
+    out.push("\t${q.price_cents}\t${q.prev_close_cents}\t${q.session_prev_close_cents}\t${q.day_lo_cents}\t${q.day_hi_cents}\t${q.w52_lo_cents}\t${q.w52_hi_cents}\t${q.volume}\t${q.decimals}\t")
+    for p in q.points { out.push("$p,") }
+    out.push("\t")
+    for t in q.timestamps { out.push("$t,") }
+    if q.timestamps.len() >= 2 {
+        for label in stock_axis_labels(q, q.range) { parity_escaped(mut out, label) }
+    }
+    out
+}
+
+priv fn parity_symbol(query: str) -> str {
+    if rates_cashtag(std.text.trim(query)) is .Some(i) { return "${rates_crypto_code(i)}-USD" }
+    stock_parse_query(query) ?? "none"
+}
+
+priv fn parity_record(found: Option<str>, fiat: bool) -> str {
+    let .Some(rec) = found else { return "none" }
+    let cols = std.text.split(std.text.trim(std.text.replace(rec, "\n", "")), "\t")
+    let pairs: Vec<str> = []
+    for i in (if fiat { 2u64 } else { 1u64 })..cols.len() {
+        let pair = std.text.split(cols[i], "=")
+        let v = std.num.parse_f64(pair[1]) ?? 0.0
+        pairs.push("${pair[0]}=${parity_shortest(if fiat { 1.0 / v } else { v })}")
+    }
+    if fiat { pairs.sort_by(|a: str, b: str| -> std.Ordering { std.Ord.cmp(a, b) }) }
+    let out = if fiat { "FIAT\t${cols[1]}" } else { "CRYPTO" }
+    for p in pairs { out.push("\t$p") }
+    out
+}
+
+priv fn parity_table(fiat: str, coins: str, now_s: i64) -> RatesState {
+    let rs = RatesState {}
+    if rates_parse_erapi_json(fiat) is .Some(rec) { let _ = rates_apply_wire_record(mut rs, rec, now_s) }
+    if rates_parse_coinbase_json(coins) is .Some(rec) { let _ = rates_apply_wire_record(mut rs, rec, now_s) }
+    rs
+}
+
+priv fn parity_answer_text(a: ConvertAnswer) -> str {
+    let out = "some"
+    for part in [a.title.clone(), a.subtitle.clone(), a.copy_text.clone(), a.category.clone(), a.note.clone()] { parity_escaped(mut out, part) }
+    out
+}
+
+priv fn parity_convert(query: str, rates: RateTable) -> str {
+    if eval_convert_in(query, rates, "USD", LocaleFormat {}) is .Some(a) { return parity_answer_text(a) }
+    if eval_convert_crypto_status(query, rates, false, "USD") is .Some((a, _)) { return parity_answer_text(a) }
+    "none"
+}
+
+priv fn parity_google(raw: str) -> str {
+    let .Some((text, detected)) = tr_parse_google(raw) else { return "none" }
+    let out = "some"
+    parity_escaped(mut out, text)
+    parity_escaped(mut out, detected)
+    out
+}
+
+priv fn parity_summary(raw: str, units: u64, now_s: i64) -> str {
+    let w = WeatherState {}
+    let imperial = units % 2 == 1
+    w.units = if imperial { WeatherUnits.Imperial } else { WeatherUnits.Metric }
+    let .Some(tsv) = wx_format_openmeteo(raw, "Paris, Île-de-France", imperial, now_s) else { return "none" }
+    WeatherState.apply_tsv(mut w, tsv)
+    if units >= 2 { WeatherState.convert_units(mut w) }
+    let out = WeatherState.summary_text(w)
+    if out.len() == 0 { "none" } else { out }
+}
+
+priv fn parity_labels(code: u64, hour: str) -> str {
+    let (day, _, _) = weather_cond_info(code.to_u16(), true)
+    let (night, _, _) = weather_cond_info(code.to_u16(), false)
+    "$day|$night|${weather_wind_cardinal((code * 7).to_u16())}|${w_parse_hour_label(hour, code % 3)}|${w_parse_day_label(hour, code % 3)}"
+}
+
+priv fn parity_price(v: i64, base: i64, decimals: u64, currency: str) -> str {
+    let d = decimals.to_u8()
+    let (change, up, down) = stock_fmt_delta(v, base, d, currency)
+    let way: i64 = if up { 1 } else if down { -1 } else { 0 }
+    "${stock_fmt_price(v, d, currency)}|$change|$way|${stock_fmt_volume(v)}"
+}
+
+pub fn parity_run(op: str, a: str, b: str, n: i64, m: i64, k: u64, rates: RatesState, now_s: i64) -> str {
+    match op {
+        "forecast" => parity_forecast(wx_format_openmeteo(a, b, k % 2 == 1, now_s))
+        "backup" => parity_forecast(wx_format_metno(a, b, k % 2 == 1, m, 7_200))
+        "places" => parity_places(a)
+        "address" => parity_address(a, k == 1)
+        "quote" => parity_quote(a, b, k)
+        "symbol" => parity_symbol(a)
+        "fiat" => parity_record(rates_parse_erapi_json(a), true)
+        "fiatb" => parity_record(rates_parse_frankfurter_json(a), true)
+        "coins" => parity_record(rates_parse_coinbase_json(a), false)
+        "coinsb" => parity_record(rates_parse_coingecko_json(a), false)
+        "convert" => parity_convert(a, rates.table)
+        "google" => parity_google(a)
+        "sent" => tr_request_text(a)
+        "summary" => parity_summary(a, k, now_s)
+        "labels" => parity_labels(k, a)
+        "price" => parity_price(n, m, a.len(), b)
+        _ => "?"
+    }
+}
+
+pub fn parity_rates(fiat: str, coins: str, now_s: i64) -> RatesState { parity_table(fiat, coins, now_s) }
+
+namespace switchblade.parity
+
+priv fn parity_hex(hex: str) -> str {
+    let bytes = std.enc.hex_decode_vec(hex) ?? return ""
+    std.bytes.to_str(bytes) ?? ""
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    let lines = std.text.split(std.sys.Fs.read_text(args[0])?, "\n")
+    let start = std.num.parse_u64(args[1]) ?? 0
+    let now_s: i64 = 1_795_618_800
+    let rates = switchblade.parity_rates(std.sys.Fs.read_text(args[2])?, std.sys.Fs.read_text(args[3])?, now_s)
+    provide { switchblade.ParityClockUtc } {
+        for i: u64 in start..lines.len() {
+            if lines[i].len() == 0 { continue }
+            let f = std.text.split(lines[i], " ")
+            let n = std.num.parse_i64(f[3]) ?? 0
+            let m = std.num.parse_i64(f[4]) ?? 0
+            let k = std.num.parse_u64(f[3]) ?? 0
+            let result = switchblade.parity_run(f[0], parity_hex(f[1]), parity_hex(f[2]), n, m, k, rates, now_s)
+            let safe = std.text.replace(result, "\n", "\\n")
+            std.sys.Stdio.write_out("$i\t$safe\n")?
+        }
+    }
+}
+
+namespace switchblade
+
+pub layer ParityClockUtc: std.sys.Clock {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 1_795_618_800_000_000_000 } }
+    fn zone_offset(t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(d: std.time.Duration) {}
+}

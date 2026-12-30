@@ -113,7 +113,7 @@ priv fn panes(t: Translator, mut v: ui.View<TranslateMsg>, c: look.Colors) {
                 else { ("Translation", c.faint) }
             let style = v.style(ui.Style { font, color: .Some(ink) })
             let lines = wrap(mut v, shown, font, PANE_W - 4.0)
-            v.scroll("result", ui.Box { h: .Fixed(height), pad: ui.Insets.xy(0.0, 9.0) }) { mut v =>
+            v.scroll("result", ui.Box { h: .Fixed(height) }) { mut v =>
                 for i in 0..lines.len() {
                     v.row_ix(i, ui.Box { h: .Fixed(LINE_H) }) { mut v => v.text_box("line", lines[i], .Fill, .Fill, style) }
                 }

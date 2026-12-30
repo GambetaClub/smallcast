@@ -214,7 +214,7 @@ pub fn parse_quote(raw: str, symbol: str, span: Span, fetched_s: i64) -> QuoteAn
     let day_low = low ?? price_fixed
     let day_high = high ?? price_fixed
     if span != .Day && !points.is_empty() && !has_base { base_fixed = points[0] }
-    if daily && previous == base_fixed { previous = base_fixed }
+    if daily && previous == 0 { previous = base_fixed }
     let name = short(meta, "shortName")
     if name.is_empty() { name = short(meta, "longName") }
     let currency = short(meta, "currency")
@@ -305,7 +305,7 @@ pub fn change_text(price: i64, base: i64, decimals: u64, currency: str) -> (str,
     // Both are within `SAFE` of zero, so their difference may not be: halve the range first.
     let difference = std.num.clamp(price, -4_000_000_000_000_000_000, 4_000_000_000_000_000_000) - std.num.clamp(base, -4_000_000_000_000_000_000, 4_000_000_000_000_000_000)
     let size = magnitude_of(difference)
-    let percent: i64 = if base > 0 { round_i64((size.to_f64() / base.to_f64()) * 10000.0) } else { 0 }
+    let percent: i64 = if base > 0 { round_i64_wide(std.f64.round((size.to_f64() / base.to_f64()) * 10000.0)) } else { 0 }
     let way: i64 = if difference > 0 { 1 } else if difference < 0 { -1 } else { 0 }
     let sign = if way > 0 { "+" } else if way < 0 { "-" } else { "" }
     let arrow = if way > 0 { "▲ " } else if way < 0 { "▼ " } else { "" }

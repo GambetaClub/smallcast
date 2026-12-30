@@ -72,13 +72,13 @@ priv fn clock_hour(iso: str) -> Option<u64> {
     if h > 23 { .None } else { .Some(h) }
 }
 
-priv fn hour_label(iso: str, i: u64) -> str {
+pub fn hour_label(iso: str, i: u64) -> str {
     if i == 0 { return "Now" }
     let h = clock_hour(iso) ?? return "--"
     if h == 0 { "12a" } else if h < 12 { "${h}a" } else if h == 12 { "12p" } else { "${h - 12}p" }
 }
 
-priv fn day_label(iso: str, i: u64) -> str {
+pub fn day_label(iso: str, i: u64) -> str {
     if i == 0 { return "Today" }
     if iso.len() < 10 || iso.byte(4) != '-' || iso.byte(7) != '-' { return iso.clone() }
     let y = digits(iso, 0, 4) ?? return iso.clone()

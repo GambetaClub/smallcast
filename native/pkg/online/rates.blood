@@ -75,13 +75,23 @@ priv fn fiat_rates(table: std.json.Value, day: str) -> Option<FiatRates> {
 pub fn parse_fiat(raw: str) -> Option<FiatRates> {
     let root = parse_json(raw) ?? return .None
     if string(root, "result") != "success" { return .None }
-    let updated = loose_number(root, "time_last_update_unix") ?? return .None
-    if updated <= 0.0 || updated > 250_000_000_000.0 { return .None }
+    let updated = whole_seconds(root, "time_last_update_unix") ?? return .None
+    if updated <= 0 || updated > 250_000_000_000 { return .None }
     let table = field(root, "rates") ?? return .None
-    fiat_rates(table, ymd(trunc_toward_zero(updated)))
+    fiat_rates(table, ymd(updated))
 }
 
-priv fn trunc_toward_zero(v: f64) -> i64 { std.num.clamp(v, 0.0, 250_000_000_000.0).to_i64() }
+priv fn whole_seconds(v: std.json.Value, key: str) -> Option<i64> {
+    let text = match field(v, key) {
+        .Some(found) => match found {
+            .Number { value } => value.text.clone()
+            _ => std.text.trim(text_of(found))
+        }
+        .None => return .None
+    }
+    let n = std.num.parse_i64(text) ?? return .None
+    .Some(n)
+}
 
 /// An answer of api.frankfurter.app.
 pub fn parse_fiat_backup(raw: str) -> Option<FiatRates> {

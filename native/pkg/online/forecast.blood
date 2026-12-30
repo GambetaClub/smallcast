@@ -141,7 +141,7 @@ pub fn parse_forecast(raw: str, place: str, units: Units, now_s: i64) -> Option<
         place: clean(place, LABEL_MAX), units, temp: tenths,
         feels: round_i64((number(now, "apparent_temperature") ?? 0.0) * 10.0),
         code: trunc_i64(number(now, "weather_code") ?? 0.0), day,
-        humidity: trunc_i64(number(now, "relative_humidity_2m") ?? 0.0),
+        humidity: std.num.clamp(trunc_i64(number(now, "relative_humidity_2m") ?? 0.0), 0, 100),
         wind: round_i64((number(now, "wind_speed_10m") ?? 0.0) * 10.0),
         direction: trunc_i64(number(now, "wind_direction_10m") ?? 0.0),
         fetched_s: now_s, hours: [], days: [], source: "Open-Meteo",
@@ -258,7 +258,8 @@ pub fn parse_address(raw: str, wants_success: bool) -> Option<Place> {
     if !valid_place(lat, lon) { return .None }
     let city = std.text.trim(clean(string(root, "city"), LABEL_MAX))
     let state = std.text.trim(clean(string(root, "region"), LABEL_MAX))
-    .Some(Place { name: if city.is_empty() { "Local" } else { city }, admin: state, lat, lon })
+    if city.is_empty() { return .Some(Place { name: "Local", lat, lon }) }
+    .Some(Place { name: city, admin: state, lat, lon })
 }
 
 priv fn symbol_code(symbol: str) -> i64 {
@@ -292,7 +293,7 @@ priv fn symbol_and_rain(data: std.json.Value) -> (str, f64) {
 }
 
 priv struct Sample {
-    at: i64,
+    at: Option<i64>,
     celsius: f64,
     humidity: Option<f64>,
     wind_ms: f64,
@@ -301,8 +302,8 @@ priv struct Sample {
     mm: f64,
 }
 
+/// One entry of the series; `.None` where it has no believable temperature.
 priv fn sample(v: std.json.Value) -> Option<Sample> {
-    let at = parse_utc(string(v, "time")) ?? return .None
     let data = object(v, "data") ?? return .None
     let instant = object(data, "instant") ?? return .None
     let details = object(instant, "details") ?? return .None
@@ -310,7 +311,7 @@ priv fn sample(v: std.json.Value) -> Option<Sample> {
     if celsius < -150.0 || celsius > 90.0 { return .None }
     let (symbol, mm) = symbol_and_rain(data)
     .Some(Sample {
-        at, celsius, humidity: number(details, "relative_humidity"), wind_ms: number(details, "wind_speed") ?? 0.0,
+        at: parse_utc(string(v, "time")), celsius, humidity: number(details, "relative_humidity"), wind_ms: number(details, "wind_speed") ?? 0.0,
         direction: number(details, "wind_from_direction") ?? 0.0, symbol, mm,
     })
 }
@@ -336,28 +337,30 @@ priv fn daylight(symbol: str) -> Option<bool> {
 
 priv struct DayAgg { date: str, high: f64, low: f64, samples: u64, distance: u64, code: i64, rain: i64 }
 
-priv fn Sample.local(s: Sample, offset_s: i64) -> (str, u64) {
-    let local = s.at + offset_s
-    (ymd(local), (floor_mod(local, 86_400) / 3_600).to_u64())
+priv fn local(at: i64, offset_s: i64) -> (str, u64) {
+    let moved = at + offset_s
+    (ymd(moved), (floor_mod(moved, 86_400) / 3_600).to_u64())
 }
 
 /// MET Norway gives UTC only, so the caller says how far the place is from it.
 pub fn parse_backup(raw: str, place: str, units: Units, now_s: i64, offset_s: i64) -> Option<Forecast> {
     let root = parse_json(raw) ?? return .None
     let properties = object(root, "properties") ?? return .None
-    let samples: Vec<Sample> = []
+    let samples: Vec<Option<Sample>> = []
+    let at: u64 = 0
+    let past = false
     for v in list(properties, "timeseries") {
         if samples.len() >= 400 { break }
-        if sample(v) is .Some(s) { samples.push(s) }
+        // The entry that stands for now is chosen by time alone, so a damaged one is never swapped for its neighbour.
+        if parse_utc(string(v, "time")) is .Some(time) {
+            if time > now_s + 1_800 { past = true }
+            if !past { at = samples.len() }
+        }
+        samples.push(sample(v))
     }
-    if samples.is_empty() { return .None }
-    let at: u64 = 0
-    for i in 0..samples.len() {
-        if samples[i].at > now_s + 1_800 { break }
-        at = i
-    }
+    if at >= samples.len() { return .None }
+    let .Some(c) = samples[at] else { return .None }
     let now_hour = (floor_mod(now_s + offset_s, 86_400) / 3_600).to_u64()
-    let c = samples[at]
     let out = Forecast {
         place: clean(place, LABEL_MAX), units,
         temp: tenths_of(c.celsius, units),
@@ -369,9 +372,11 @@ pub fn parse_backup(raw: str, place: str, units: Units, now_s: i64, offset_s: i6
         direction: round_i64(c.direction),
         fetched_s: now_s, hours: [], days: [], source: "MET Norway",
     }
-    for i in at..std.num.min(samples.len(), at + HOURS_MAX) {
-        let s = samples[i]
-        let (date, hour) = s.local(offset_s)
+    for i in at..samples.len() {
+        if out.hours.len() >= HOURS_MAX { break }
+        let .Some(s) = samples[i] else { continue }
+        let .Some(time) = s.at else { continue }
+        let (date, hour) = local(time, offset_s)
         let moisture = s.humidity ?? 0.0
         out.hours.push(Hour {
             time: "${date}T${two(hour)}:00",
@@ -388,11 +393,12 @@ pub fn parse_backup(raw: str, place: str, units: Units, now_s: i64, offset_s: i6
     .Some(out)
 }
 
-priv fn backup_days(samples: Vec<Sample>, from: u64, units: Units, offset_s: i64) -> Vec<Day> {
+priv fn backup_days(samples: Vec<Option<Sample>>, from: u64, units: Units, offset_s: i64) -> Vec<Day> {
     let days: Vec<DayAgg> = []
     for i in from..samples.len() {
-        let s = samples[i]
-        let (date, hour) = s.local(offset_s)
+        let .Some(s) = samples[i] else { continue }
+        let .Some(time) = s.at else { continue }
+        let (date, hour) = local(time, offset_s)
         let code = symbol_code(s.symbol)
         let rain = rain_chance(s.mm)
         let slot: u64 = days.len()
@@ -419,8 +425,9 @@ priv fn backup_days(samples: Vec<Sample>, from: u64, units: Units, offset_s: i64
     // Late in the day too little is left of it, so tonight and tomorrow widen today's range.
     if !days.is_empty() && days[0].samples < 4 {
         for i in from..std.num.min(samples.len(), from + 18) {
-            days[0].high = std.num.max(days[0].high, samples[i].celsius)
-            days[0].low = std.num.min(days[0].low, samples[i].celsius)
+            let .Some(s) = samples[i] else { continue }
+            days[0].high = std.num.max(days[0].high, s.celsius)
+            days[0].low = std.num.min(days[0].low, s.celsius)
         }
     }
     [Day { date: days[i].date.clone(), high: tenths_of(days[i].high, units), low: tenths_of(days[i].low, units), code: days[i].code, rain: days[i].rain }

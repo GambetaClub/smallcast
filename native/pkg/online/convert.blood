@@ -184,7 +184,8 @@ pub fn understand(query: str, r: Rates, standard: str) -> Option<Sum> {
         let at = skip_spaces(lower, a.end)
         let (word, end) = unit_at(text, lower, at) ?? return .None
         value = a.value
-        from = unit_of(word, r)
+        // "2 cup" is a volume; the Cuban peso can only be what is converted to.
+        from = if word == "cup" { Option<Unit>.None } else { unit_of(word, r) }
         after = skip_spaces(lower, end)
         if from is .Some(u) && !u.coin && ambiguous(u.code) { need_target = !(end - at == 3 && all_capitals(text[at..end].clone())) }
     }

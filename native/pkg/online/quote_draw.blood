@@ -99,8 +99,6 @@ priv fn bounds(q: Quote) -> (i64, i64) {
     (from, round_i64_wide(high.to_f64() + margin))
 }
 
-priv fn round_i64_wide(v: f64) -> i64 { std.num.clamp(v, -9000000000000000000.0, 9000000000000000000.0).to_i64() }
-
 priv fn height_of(v: i64, low: i64, high: i64) -> f32 {
     let spread = std.num.max(high.to_f64() - low.to_f64(), 1.0)
     PLOT_H - std.num.clamp(((v.to_f64() - low.to_f64()) / spread).to_f32(), 0.0, 1.0) * PLOT_H

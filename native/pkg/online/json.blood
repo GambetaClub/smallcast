@@ -72,6 +72,8 @@ priv fn round_i64(v: f64) -> i64 {
     std.f64.round(std.num.clamp(v, -1_000_000_000_000.0, 1_000_000_000_000.0)).to_i64()
 }
 
+priv fn round_i64_wide(v: f64) -> i64 { std.num.clamp(v, -9000000000000000000.0, 9000000000000000000.0).to_i64() }
+
 priv fn trunc_i64(v: f64) -> i64 {
     if !v.is_finite() { return 0 }
     std.num.clamp(v, -2_147_483_648.0, 2_147_483_647.0).to_i64()

@@ -1,0 +1,191 @@
+namespace online.parity
+
+priv fn escaped(mut out: str, s: str) {
+    let t = s.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+    out.push("\t")
+    out.push(t)
+}
+
+priv fn hex_text(hex: str) -> str {
+    let bytes = std.enc.hex_decode_vec(hex) ?? return ""
+    std.text.from_utf8_slice(bytes.view_of()) ?? ""
+}
+
+priv fn shortest(v: f64) -> str {
+    let out = ""
+    std.text.push_f64_shortest(mut out, v)
+    out
+}
+
+priv fn optional(v: Option<i64>) -> str {
+    match v {
+        .Some(n) => "$n"
+        .None => ""
+    }
+}
+
+priv fn flag(v: Option<bool>) -> str {
+    match v {
+        .Some(b) => if b { "1" } else { "0" }
+        .None => ""
+    }
+}
+
+priv fn forecast_text(found: Option<online.Forecast>) -> str {
+    let .Some(f) = found else { return "none" }
+    let out = "NOW\t${f.place}\t${f.temp}\t${f.feels}\t${f.code}\t${if f.day { "1" } else { "0" }}\t${f.humidity}\t${f.wind}\t${f.direction}\t${if f.units == .Imperial { "1" } else { "0" }}\t${f.fetched_s}"
+    for h in f.hours {
+        out.push("\\nHR\t${h.time}\t${h.temp}\t${h.code}\t${h.rain}\t${flag(h.day)}\t${optional(h.feels)}\t${optional(h.humidity)}\t${optional(h.wind)}\t${optional(h.direction)}\t${h.sunrise}\t${h.sunset}\t${h.offset_s}")
+    }
+    for d in f.days { out.push("\\nDAY\t${d.date}\t${d.high}\t${d.low}\t${d.code}\t${d.rain}") }
+    out
+}
+
+priv fn places_text(raw: str) -> str {
+    match online.parse_places(raw) {
+        .Places { places } => {
+            let out = "places"
+            for p in places {
+                for part in [p.name.clone(), p.admin.clone(), p.country.clone(), p.code.clone(), shortest(p.lat), shortest(p.lon), p.label(), p.detail()] { escaped(mut out, part) }
+            }
+            out
+        }
+        .Broken => "places"
+    }
+}
+
+priv fn address_text(raw: str, wants_success: bool) -> str {
+    let .Some(p) = online.parse_address(raw, wants_success) else { return "none" }
+    let out = "some"
+    for part in [shortest(p.lat), shortest(p.lon), p.label()] { escaped(mut out, part) }
+    out
+}
+
+priv fn span_of(code: u64) -> online.Span { online.SPANS[code % 6] }
+
+priv fn quote_text(raw: str, symbol: str, code: u64) -> str {
+    match online.parse_quote(raw, symbol, span_of(code), 1000) {
+        .Ready { quote } => {
+            let q = quote
+            let out = "OK"
+            for part in [q.symbol.clone(), q.name.clone(), q.currency.clone(), q.exchange.clone()] { escaped(mut out, part) }
+            out.push("\t${q.price}\t${q.base}\t${q.previous}\t${q.day_low}\t${q.day_high}\t${q.year_low}\t${q.year_high}\t${q.volume}\t${q.decimals}\t")
+            for p in q.points { out.push("$p,") }
+            out.push("\t")
+            for t in q.times { out.push("$t,") }
+            if q.times.len() >= 2 {
+                for label in online.axis_labels(q) { escaped(mut out, label) }
+            }
+            out
+        }
+        .Missing { why } => "ERR\t$why"
+        .Broken => "none"
+    }
+}
+
+priv fn rates_text(found: Option<online.FiatRates>) -> str {
+    let .Some(f) = found else { return "none" }
+    let out = "FIAT\t${f.day}"
+    for r in f.rates { out.push("\t${r.code}=${shortest(r.usd)}") }
+    out
+}
+
+priv fn coins_text(found: Option<Vec<online.Rate>>) -> str {
+    let .Some(coins) = found else { return "none" }
+    let out = "CRYPTO"
+    for r in coins { out.push("\t${r.code}=${shortest(r.usd)}") }
+    out
+}
+
+/// The rates of both programs' conversions: the same made-up answers.
+priv fn table(fiat: str, coins: str, now_s: i64) -> online.Rates {
+    let r = online.Rates.new()
+    if online.parse_fiat(fiat) is .Some(f) { r.put_fiat(move f, now_s) }
+    if online.parse_coins(coins) is .Some(c) { r.put_coins(c, now_s) }
+    r
+}
+
+priv fn convert_text(query: str, r: online.Rates, now_s: i64) -> str {
+    let .Some(sum) = online.understand(query, r, "USD") else { return "none" }
+    let .Some(row) = online.work_out(sum, r, now_s) else { return "none" }
+    let out = "some"
+    for part in [row.title.clone(), row.subtitle.clone(), row.copy.clone(), row.category.clone(), row.note.clone()] { escaped(mut out, part) }
+    out
+}
+
+priv fn translation_text(raw: str) -> str {
+    let .Some(t) = online.parse_translation(raw) else { return "none" }
+    let out = "some"
+    escaped(mut out, t.text)
+    escaped(mut out, t.detected)
+    out
+}
+
+priv fn summary_text(raw: str, units: u64, now_s: i64) -> str {
+    let n = online.Net.new()
+    let w = online.Weather.new()
+    let asked = if units % 2 == 1 { "units\tF\n" } else { "units\tC\n" }
+    let effects = w.update(mut n, .Open { prefs: "Paris\n$asked", land: "FR" }, now_s)
+    for effect in move effects {
+        if effect is .Send { request } {
+            if n.answer(request.id, online.Reply { status: 200, body: std.bytes.of_str(raw) }) is .Some(done) { let _ = w.answered(mut n, done, now_s) }
+        }
+    }
+    if units >= 2 { let _ = w.update(mut n, .ToggleUnits, now_s) }
+    w.summary() ?? "none"
+}
+
+priv fn label_text(code: u64, hour: str) -> str {
+    let c = code.to_i64()
+    "${online.condition(c, true)}|${online.condition(c, false)}|${online.cardinal(c * 7)}|${online.hour_label(hour, code % 3)}|${online.day_label(hour, code % 3)}"
+}
+
+priv fn price_text(v: i64, base: i64, decimals: u64, currency: str) -> str {
+    let (change, way) = online.change_text(v, base, decimals, currency)
+    "${online.price_text(v, decimals, currency)}|$change|$way|${online.volume_text(v)}"
+}
+
+priv fn number(s: str) -> i64 { std.num.parse_i64(s) ?? 0 }
+
+/// One case per line: `op a b n m`, the texts in hex.
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    let lines = std.sys.Fs.read_text(args[0])?.split("\n")
+    let start = std.num.parse_u64(args[1]) ?? 0
+    let now_s: i64 = 1_795_618_800
+    let fiat = std.sys.Fs.read_text(args[2])?
+    let coins = std.sys.Fs.read_text(args[3])?
+    let rates = table(fiat, coins, now_s)
+    for i in start..lines.len() {
+        if lines[i].is_empty() { continue }
+        let f = lines[i].split(" ")
+        let a = hex_text(f[1])
+        let b = hex_text(f[2])
+        let n = number(f[3])
+        let m = number(f[4])
+        let k = std.num.parse_u64(f[3]) ?? 0
+        let result = match f[0] {
+            "forecast" => forecast_text(online.parse_forecast(a, b, if k % 2 == 1 { .Imperial } else { .Metric }, now_s))
+            "backup" => forecast_text(online.parse_backup(a, b, if k % 2 == 1 { .Imperial } else { .Metric }, m, 7_200))
+            "places" => places_text(a)
+            "address" => address_text(a, k == 1)
+            "quote" => quote_text(a, b, k)
+            "symbol" => online.symbol_of(a) ?? "none"
+            "fiat" => rates_text(online.parse_fiat(a))
+            "fiatb" => rates_text(online.parse_fiat_backup(a))
+            "coins" => coins_text(online.parse_coins(a))
+            "coinsb" => coins_text(online.parse_coins_backup(a))
+            "convert" => convert_text(a, rates, now_s)
+            "google" => translation_text(a)
+            "sent" => online.request_text(a)
+            "summary" => summary_text(a, k, now_s)
+            "labels" => label_text(k, a)
+            "price" => price_text(n, m, a.len(), b)
+            "rules" => rules_text()
+            _ => "?"
+        }
+        let safe = result.replace("\n", "\\n")
+        std.sys.Stdio.write_out("$i\t$safe\n")?
+    }
+}
