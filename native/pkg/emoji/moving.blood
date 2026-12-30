@@ -10,8 +10,7 @@ priv fn row_bounds(row: u64, count: u64, favorites: u64, cols: u64) -> (u64, u64
     (std.num.min(start, limit), std.num.min(start + cols, limit))
 }
 
-/// The tile `dx` to the side and `dy` rows down in a grid of `cols` columns. Up and down keep the column, or
-/// stop at the last tile of a shorter row; left and right run on across rows. It never leaves the grid.
+/// The tile `dx` to the side and `dy` rows down; up and down stop at the last tile of a shorter row, left and right run on.
 pub fn move_in_grid(at: u64, count: u64, favorites: u64, cols: u64, dx: i64, dy: i64) -> u64 {
     if count == 0 { return 0 }
     let width = std.num.max(cols, 1)

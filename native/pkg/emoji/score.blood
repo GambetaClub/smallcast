@@ -20,43 +20,49 @@ priv const TYPO_MIN_TERM: u64 = 4
 priv const TYPO_MAX_TOKEN: u64 = 24
 priv const CURATED_BONUS: u64 = 350
 
+// A part of a text to search, which the table and a saved combo both have.
+@derive(Copy)
+priv struct Span { from: u64, to: u64 }
+
+@inline
 @budget(max_heap_allocs: 0)
-priv fn name_score(name: [u8], term: [u8]) -> u64 {
-    if term.len() > name.len() { return 0 }
-    let .Some(first) = find(name, term, 0) else { return 0 }
-    if first == 0 {
-        return if term.len() == name.len() { NAME_EXACT } else { NAME_PREFIX - std.num.min(name.len(), 200) }
+priv fn length(s: Span) -> u64 { s.to - s.from }
+
+@budget(max_heap_allocs: 0)
+priv fn name_score(text: [u8], name: Span, term: [u8]) -> u64 {
+    let .Some(first) = find(text, name.from, name.to, term) else { return 0 }
+    if first == name.from {
+        return if term.len() == length(name) { NAME_EXACT } else { NAME_PREFIX - std.num.min(length(name), 200) }
     }
     let at = first
     loop {
-        if space_or_hyphen(name[at - 1]) { return NAME_WORD - std.num.min(at * 4, 200) }
-        let .Some(next) = find(name, term, at + 1) else { break }
+        if space_or_hyphen(text[at - 1]) { return NAME_WORD - std.num.min((at - name.from) * 4, 200) }
+        let .Some(next) = find(text, at + 1, name.to, term) else { break }
         at = next
     }
-    NAME_SUB - std.num.min(first * 4, 200)
+    NAME_SUB - std.num.min((first - name.from) * 4, 200)
 }
 
 @budget(max_heap_allocs: 0)
-priv fn word_score(words: [u8], term: [u8]) -> u64 {
-    if term.len() > words.len() { return 0 }
-    let .Some(at) = find(words, term, 0) else { return 0 }
+priv fn word_score(text: [u8], words: Span, term: [u8]) -> u64 {
+    let .Some(at) = find(text, words.from, words.to, term) else { return 0 }
     let best = KEY_SUB
     loop {
-        if at == 0 || words[at - 1] == ' ' {
+        if at == words.from || text[at - 1] == ' ' {
             let after = at + term.len()
-            if after == words.len() || words[after] == ' ' { return KEY_EXACT }
+            if after == words.to || text[after] == ' ' { return KEY_EXACT }
             best = KEY_PREFIX
         }
-        let .Some(next) = find(words, term, at + 1) else { break }
+        let .Some(next) = find(text, at + 1, words.to, term) else { break }
         at = next
     }
     best
 }
 
 @budget(max_heap_allocs: 0)
-priv fn vibe_score(vibes: [u8], term: [u8]) -> u64 {
-    if vibes.len() == 0 { return 0 }
-    let s = word_score(vibes, term)
+priv fn vibe_score(text: [u8], vibes: Span, term: [u8]) -> u64 {
+    if length(vibes) == 0 { return 0 }
+    let s = word_score(text, vibes, term)
     if s == KEY_EXACT { VIBE_EXACT }
     else if s == KEY_PREFIX && term.len() >= FUZZY_MIN_TERM { VIBE_PREFIX }
     else { 0 }
@@ -64,10 +70,10 @@ priv fn vibe_score(vibes: [u8], term: [u8]) -> u64 {
 
 // 2 when the name without its spaces, hyphens and underscores is the term, 1 when it starts with it.
 @budget(max_heap_allocs: 0)
-priv fn compact_match(name: [u8], term: [u8]) -> u64 {
+priv fn compact_match(text: [u8], name: Span, term: [u8]) -> u64 {
     let k = 0u64
-    for i in 0..name.len() {
-        let b = name[i]
+    for i in name.from..name.to {
+        let b = text[i]
         if joiner(b) { continue }
         if k == term.len() { return 1 }
         if b != term[k] { return 0 }
@@ -76,25 +82,29 @@ priv fn compact_match(name: [u8], term: [u8]) -> u64 {
     if k == term.len() { 2 } else { 0 }
 }
 
+// Where one emoji's three texts lie in the text that holds them.
+@derive(Copy)
+priv struct Fields { name: Span, words: Span, vibes: Span }
+
 @budget(max_heap_allocs: 0)
-priv fn score_alone(name: [u8], words: [u8], vibes: [u8], term: [u8], glyph_hit: bool, curated: bool) -> u64 {
-    let compact = compact_match(name, term)
+priv fn score_alone(text: [u8], f: Fields, term: [u8], glyph_hit: bool, curated: bool) -> u64 {
+    let compact = compact_match(text, f.name, term)
     let s = if glyph_hit || compact == 2 {
         NAME_EXACT
     } else {
-        let by_name = name_score(name, term)
+        let by_name = name_score(text, f.name, term)
         if by_name > 0 {
             by_name
         } else {
-            let by_word = word_score(words, term)
+            let by_word = word_score(text, f.words, term)
             if by_word > 0 {
                 by_word
             } else {
-                let by_vibe = vibe_score(vibes, term)
+                let by_vibe = vibe_score(text, f.vibes, term)
                 if by_vibe > 0 {
                     by_vibe
                 } else if compact == 1 {
-                    NAME_PREFIX - std.num.min(name.len(), 200)
+                    NAME_PREFIX - std.num.min(length(f.name), 200)
                 } else {
                     0
                 }
@@ -105,12 +115,12 @@ priv fn score_alone(name: [u8], words: [u8], vibes: [u8], term: [u8], glyph_hit:
 }
 
 @budget(max_heap_allocs: 0)
-priv fn score_one_of_several(glyph: [u8], name: [u8], words: [u8], vibes: [u8], term: [u8]) -> u64 {
+priv fn score_one_of_several(glyph: [u8], text: [u8], f: Fields, term: [u8]) -> u64 {
     if equal(glyph, term) { return NAME_EXACT }
-    let by_name = name_score(name, term)
+    let by_name = name_score(text, f.name, term)
     if by_name > 0 { return by_name }
-    let by_word = word_score(words, term)
-    if by_word > 0 { by_word } else { vibe_score(vibes, term) }
+    let by_word = word_score(text, f.words, term)
+    if by_word > 0 { by_word } else { vibe_score(text, f.vibes, term) }
 }
 
 @budget(max_heap_allocs: 0)
@@ -174,7 +184,9 @@ priv fn typo_in_words(low: [u8], term: [u8]) -> u64 {
         let start = i
         while i < low.len() && low[i] != ' ' { i = i + 1 }
         let w = i - start
-        if w >= TYPO_MIN_TERM && w <= TYPO_MAX_TOKEN && w + 1 >= n && n + 1 >= w && one_edit(term, low[start..i]) {
+        if w >= TYPO_MIN_TERM && w <= TYPO_MAX_TOKEN && w + 1 >= n && n + 1 >= w
+            && (low[start] == term[0] || low[start + 1] == term[0] || low[start] == term[1] || low[start + 1] == term[1])
+            && one_edit(term, low[start..i]) {
             return TYPO - std.num.min(start * 2, 100)
         }
     }

@@ -7,7 +7,8 @@ pub const NAME_MAX: u64 = 48
 pub struct Member { key: str, value: std.json.Value }
 
 /// The fields after `name` are made from it for search and are not saved.
-pub struct Combo { emoji: str, name: str, priv lower: str, priv words: str, priv mask: u64, priv extra: Vec<Member> }
+// `text` is the name in lower case, a line end, then the words it is found by.
+pub struct Combo { emoji: str, name: str, priv text: str, priv split: u64, priv mask: u64, priv extra: Vec<Member> }
 
 pub struct ToneFor { emoji: str, tone: Tone }
 
@@ -43,7 +44,8 @@ priv fn combo(emoji: str, name: str, move extra: Vec<Member>) -> Combo {
     let lower = std.text.lower(name)
     let found = std.text.lower(words)
     let mask = mask_of(lower) | mask_of(found)
-    Combo { emoji: emoji.clone(), name: name.clone(), lower, words: found, mask, extra }
+    let split = lower.len()
+    Combo { emoji: emoji.clone(), name: name.clone(), text: "$lower\n$found", split, mask, extra }
 }
 
 pub fn Saved.find_combo(s: Saved, emoji: str) -> Option<u64> {
@@ -228,5 +230,5 @@ pub fn Saved.name(s: Saved, item: u64) -> str {
 }
 
 pub fn Saved.category(s: Saved, item: u64) -> Category {
-    if item >= BUILTIN { .Combos } else { category_of(ROWS[item * 3]) }
+    if item >= BUILTIN { .Combos } else { category_of(ROWS[item * 2]) }
 }

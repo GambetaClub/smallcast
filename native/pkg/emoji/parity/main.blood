@@ -87,6 +87,14 @@ priv fn answer(mut s: emoji.Saved, mut d: emoji.Draft, c: Vec<str>) -> str {
             for i in 0..s.count() { if s.glyph(i) == c[1] { out.push("${s.shown(i)} ") } }
             out
         },
+        "bench" => {
+            let now = signed(c[3])
+            let before = std.perf.heap_allocs()
+            let start = std.perf.now_ns()
+            let found = if c[1] == "grid" { emoji.grid(s, c[2], now).hits.len() } else { emoji.search(s, c[2], now, 200).len() }
+            let took = std.perf.now_ns() - start
+            "$took ${std.perf.heap_allocs() - before} $found"
+        },
         "search" => listed(s, emoji.search(s, c[1], signed(c[2]), number(c[3]))),
         "grid" => {
             let g = emoji.grid(s, c[1], signed(c[2]))

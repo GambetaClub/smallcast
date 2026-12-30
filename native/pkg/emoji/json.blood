@@ -1,7 +1,6 @@
 namespace emoji
 
-/// The saved form, or `.None` when `bytes` are no JSON object, which a caller must not write over. A value
-/// of the wrong kind reads as the default, and a wrong entry of a list is left out.
+/// `.None` when `bytes` are no JSON object, which a caller must not write over; a wrong value inside reads as the default.
 pub fn load(bytes: [u8]) -> Option<Saved> {
     let root = std.json.Value.parse_bytes(bytes) catch { std.json.Bad { .. } => { return .None } }
     let .Object { keys, values } = root else { return .None }

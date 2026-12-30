@@ -25,7 +25,8 @@ pub fn is_shortcode(query: str) -> bool {
 
 /// What the picker's grid holds for `query` at `now`, in Unix seconds.
 pub fn grid(s: Saved, query: str, now: i64) -> Grid {
-    let empty = std.text.trim(query).len() == 0
+    let trimmed: view str = std.text.trim(query)
+    let empty = trimmed.len() == 0
     let hits = search(s, query, now, if empty { s.count() } else { LIMIT })
     if !empty { return Grid { hits, favorites: 0 } }
     favorites_first(s, move hits)
@@ -34,9 +35,10 @@ pub fn grid(s: Saved, query: str, now: i64) -> Grid {
 /// The best `limit` emoji and combos for `query`, the best first.
 pub fn search(s: Saved, query: str, now: i64, limit: u64) -> Vec<Hit> {
     if limit == 0 { return [] }
-    let trimmed = std.text.trim(query)
+    let trimmed: view str = std.text.trim(query)
     if trimmed.len() == 0 { return unasked(s, now, limit) }
-    let typed: str = if has_capital(trimmed) { std.text.lower(trimmed) } else { trimmed.clone() }
+    let lowered = if has_capital(trimmed) { std.text.lower(trimmed) } else { "" }
+    let typed: view str = if lowered.len() > 0 { lowered[0..lowered.len()] } else { trimmed }
     let from = 0u64
     let to = typed.len()
     if typed.byte(0) == ':' {
@@ -44,13 +46,11 @@ pub fn search(s: Saved, query: str, now: i64, limit: u64) -> Vec<Hit> {
         if to > 1 && typed.byte(to - 1) == ':' { to = to - 1 }
     }
     if from == to { return unasked(s, now, limit) }
-    let clean: str = typed[from..to].clone()
+    let clean: view str = typed[from..to]
+    if !has_separator(clean) { return one_term(s, clean, boosts(s, typed, clean, now), limit) }
     let terms = split_terms(clean)
-    let single: str = if !has_separator(clean) { clean.clone() } else if terms.len() == 1 { terms[0].clone() } else { "" }
-    if single.len() > 0 {
-        return one_term(s, single, boosts(s, typed, single, now), limit)
-    }
     if terms.len() == 0 { return [] }
+    if terms.len() == 1 { return one_term(s, terms[0], boosts(s, typed, terms[0], now), limit) }
     several_terms(s, clean, terms, boosts(s, typed, clean, now), limit)
 }
 
@@ -134,7 +134,9 @@ priv fn keep(mut top: Vec<u64>, limit: u64, score: u64, item: u64) {
 }
 
 priv fn hits_of(top: Vec<u64>) -> Vec<Hit> {
-    [Hit { item: ITEM_MASK - (k & ITEM_MASK), score: k >> ITEM_BITS } for k in top]
+    let out: Vec<Hit> = Vec.with_capacity(top.len())
+    for k in top { out.push(Hit { item: ITEM_MASK - (k & ITEM_MASK), score: k >> ITEM_BITS }) }
+    out
 }
 
 // `boosted` is in item order and `next` follows the items as they are scored.
@@ -145,104 +147,230 @@ priv fn boost_of(boosted: Vec<Boost>, mut next: u64, item: u64) -> u64 {
     if next < boosted.len() && boosted[next].item == item { boosted[next].boost } else { 0 }
 }
 
-// The term is the whole glyph, with or without the selector that asks for colour.
+// One bit for each built-in emoji worth scoring, so the others cost nothing.
+priv const TOP: u64 = 200
+
 @budget(max_heap_allocs: 0)
-priv fn names_glyph(glyph: [u8], term: [u8]) -> bool {
-    if equal(glyph, term) { return true }
+priv fn everything(mut set: [u64; 32]) {
+    for w in 0..COLUMN { set[w] = ~0u64 }
+    if BUILTIN & 63 != 0 { set[COLUMN - 1] = (1u64 << (BUILTIN & 63)) - 1 }
+}
+
+@inline
+@budget(max_heap_allocs: 0)
+priv fn add(mut set: [u64; 32], item: u64) { set[item >> 6] = set[item >> 6] | (1u64 << (item & 63)) }
+
+// Leaves those holding every letter, digit and mark of `wanted`.
+@budget(max_heap_allocs: 0)
+priv fn holding(mut set: [u64; 32], wanted: u64) {
+    let left = wanted
+    while left != 0 {
+        let column = left.trailing_zeros() * COLUMN
+        for w in 0..COLUMN { set[w] = set[w] & CHARS[column + w] }
+        left = left & (left - 1)
+    }
+}
+
+// Leaves those where every two neighbouring letters of `term` may stand side by side.
+@budget(max_heap_allocs: 0)
+priv fn paired(mut set: [u64; 32], term: str) {
+    if BUCKETS == 0 { return }
+    for i in 1..term.len() {
+        let column = ((term.byte(i - 1).to_u64() * 31 + term.byte(i).to_u64()) & (BUCKETS - 1)) * COLUMN
+        for w in 0..COLUMN { set[w] = set[w] & BIGRAMS[column + w] }
+    }
+}
+
+// The emoji that is the term itself, with or without the selector that asks for colour.
+priv fn add_glyph(mut set: [u64; 32], term: str) {
+    if index_of(term) is .Some(i) { add(mut set, i) }
+    if term.len() > 3 && term.ends_with("\u{FE0F}") {
+        let bare: str = term[0..term.len() - 3].clone()
+        if index_of(bare) is .Some(i) { add(mut set, i) }
+    }
+}
+
+// The term is the whole glyph, with or without that selector.
+@budget(max_heap_allocs: 0)
+priv fn names_glyph(glyph: str, term: str) -> bool {
+    if glyph == term { return true }
     let n = glyph.len()
-    term.len() == n + 3 && at_start(term, glyph) && term[n] == 0xEF && term[n + 1] == 0xB8 && term[n + 2] == 0x8F
+    term.len() == n + 3 && term.starts_with(glyph) && term.byte(n) == 0xEF && term.byte(n + 1) == 0xB8 && term.byte(n + 2) == 0x8F
+}
+
+@inline
+@budget(max_heap_allocs: 0)
+priv fn fields(r: Row) -> Fields {
+    Fields {
+        name: Span { from: r.name, to: r.name + (r.place >> 30 & 127) },
+        words: Span { from: r.words, to: r.words + (r.place >> 37 & 255) },
+        vibes: Span { from: r.vibes, to: r.end },
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn combo_fields(c: Combo) -> Fields {
+    let end = c.text.len()
+    Fields { name: Span { from: 0, to: c.split }, words: Span { from: c.split + 1, to: end }, vibes: Span { from: end, to: end } }
+}
+
+// Where `TOPS` keeps the list for a letter or digit.
+@budget(max_heap_allocs: 0)
+priv fn top_list(b: u8) -> Option<u64> {
+    if b >= 'a' && b <= 'z' { .Some((b - 'a').to_u64() * TOP) }
+    else if b >= '0' && b <= '9' { .Some((26 + (b - '0').to_u64()) * TOP) }
+    else { .None }
 }
 
 priv fn one_term(s: Saved, term: str, boosted: Vec<Boost>, limit: u64) -> Vec<Hit> {
     let top: Vec<u64> = Vec.with_capacity(std.num.min(limit, s.count()))
     let needle: [u8] = term
-    let wanted = mask_of(needle)
-    let glyphs = needle.len() <= 1 || beyond_ascii(term)
-    let next = 0u64
     let all: [u8] = TEXT
-    for i in 0..BUILTIN {
-        let hit = glyphs && names_glyph(all[row(i).glyph..row(i).name], needle)
-        if !hit && ROWS[i * 3 + 1] & wanted != wanted { continue }
-        let r = row(i)
-        let base = score_alone(all[r.name..r.name + (r.place >> 30 & 127)], all[r.words..r.words + (r.place >> 37 & 255)], all[r.vibes..r.end], needle, hit, r.place >> 57 & 1 == 1)
-        if base > 0 { keep(mut top, limit, base + boost_of(boosted, mut next, i), i) }
+    let wanted = mask_of(needle)
+    let glyphs = term.len() <= 1 || beyond_ascii(term)
+    let set = [0u64; 32]
+    let listed: Option<u64> = if term.len() == 1 && limit <= TOP { top_list(term.byte(0)) } else { .None }
+    if listed is .Some(from) {
+        // The best without any history, and whatever history could lift: nothing else can be among the best.
+        for k in from..from + TOP {
+            let item = TOPS[k].to_u64()
+            if item < BUILTIN { add(mut set, item) }
+        }
+        for b in boosted {
+            if b.item < BUILTIN { add(mut set, b.item) }
+        }
+    } else {
+        everything(mut set)
+        if wanted != 0 {
+            holding(mut set, wanted)
+            paired(mut set, term)
+        }
+        if glyphs { add_glyph(mut set, term) }
+    }
+    let next = 0u64
+    for w in 0..COLUMN {
+        let bits = set[w]
+        while bits != 0 {
+            let i = w * 64 + bits.trailing_zeros()
+            bits = bits & (bits - 1)
+            let r = row(i)
+            let hit = glyphs && names_glyph(TEXT[r.glyph..r.name], term)
+            let base = score_alone(all, fields(r), needle, hit, r.place >> 57 & 1 == 1)
+            if base > 0 { keep(mut top, limit, base + boost_of(boosted, mut next, i), i) }
+        }
     }
     for k in 0..s.combos.len() {
-        let hit = glyphs && names_glyph(s.combos[k].emoji, needle)
+        let hit = glyphs && names_glyph(s.combos[k].emoji, term)
         if !hit && s.combos[k].mask & wanted != wanted { continue }
-        let base = score_alone(s.combos[k].lower, s.combos[k].words, "", needle, hit, true)
+        let base = score_alone(s.combos[k].text, combo_fields(s.combos[k]), needle, hit, true)
         if base > 0 { keep(mut top, limit, base + boost_of(boosted, mut next, BUILTIN + k), BUILTIN + k) }
     }
-    if top.len() == 0 { guess(s, needle, wanted, boosted, limit, mut top) }
+    if top.len() == 0 { guess(s, term, wanted, boosted, limit, mut top) }
     hits_of(top)
 }
 
 // Letters in order within one word, then one typing mistake, only when nothing holds the term itself.
-priv fn guess(s: Saved, needle: [u8], wanted: u64, boosted: Vec<Boost>, limit: u64, mut top: Vec<u64>) {
-    if needle.len() < FUZZY_MIN_TERM || needle.len() > FUZZY_MAX_TERM { return }
-    let typos = needle.len() >= TYPO_MIN_TERM && needle.len() <= TYPO_MAX_TOKEN
+priv fn guess(s: Saved, term: str, wanted: u64, boosted: Vec<Boost>, limit: u64, mut top: Vec<u64>) {
+    if term.len() < FUZZY_MIN_TERM || term.len() > FUZZY_MAX_TERM { return }
+    let typos = term.len() >= TYPO_MIN_TERM && term.len() <= TYPO_MAX_TOKEN
+    // Those missing none of the term's characters, and those missing at most one.
+    let lacking = [0u64; 32]
+    let more = [0u64; 32]
+    let left = wanted
+    while left != 0 {
+        let column = left.trailing_zeros() * COLUMN
+        for w in 0..COLUMN {
+            let absent = ~CHARS[column + w]
+            more[w] = more[w] | (lacking[w] & absent)
+            lacking[w] = lacking[w] | absent
+        }
+        left = left & (left - 1)
+    }
+    let set = [0u64; 32]
+    everything(mut set)
+    for w in 0..COLUMN {
+        let whole = if wanted != 0 { ~lacking[w] } else { 0 }
+        set[w] = set[w] & (whole | (if typos { ~more[w] } else { 0 }))
+    }
+    let needle: [u8] = term
     let next = 0u64
     let all: [u8] = TEXT
-    for i in 0..BUILTIN {
-        let missing = wanted & ~ROWS[i * 3 + 1]
-        let chars = wanted != 0 && missing == 0
-        let typo = typos && (missing == 0 || missing & (missing - 1) == 0)
-        if !chars && !typo { continue }
-        let r = row(i)
-        let raw = fuzzy_score(all[r.name..r.name + (r.place >> 30 & 127)], all[r.words..r.words + (r.place >> 37 & 255)], needle, chars, typo)
-        if raw == 0 { continue }
-        let base = if r.place >> 57 & 1 == 1 { raw + CURATED_BONUS } else { raw }
-        keep(mut top, limit, base + boost_of(boosted, mut next, i), i)
+    for w in 0..COLUMN {
+        let bits = set[w]
+        while bits != 0 {
+            let k = bits.trailing_zeros()
+            let i = w * 64 + k
+            bits = bits & (bits - 1)
+            let chars = wanted != 0 && lacking[w] >> k & 1 == 0
+            let typo = typos && more[w] >> k & 1 == 0
+            let r = row(i)
+            let f = fields(r)
+            let raw = fuzzy_score(all[f.name.from..f.name.to], all[f.words.from..f.words.to], needle, chars, typo)
+            if raw == 0 { continue }
+            let base = if r.place >> 57 & 1 == 1 { raw + CURATED_BONUS } else { raw }
+            keep(mut top, limit, base + boost_of(boosted, mut next, i), i)
+        }
     }
     for k in 0..s.combos.len() {
         let missing = wanted & ~s.combos[k].mask
         let chars = wanted != 0 && missing == 0
         let typo = typos && (missing == 0 || missing & (missing - 1) == 0)
         if !chars && !typo { continue }
-        let raw = fuzzy_score(s.combos[k].lower, s.combos[k].words, needle, chars, typo)
+        let text: [u8] = s.combos[k].text
+        let split = s.combos[k].split
+        let raw = fuzzy_score(text[0..split], text[split + 1..text.len()], needle, chars, typo)
         if raw > 0 { keep(mut top, limit, raw + CURATED_BONUS + boost_of(boosted, mut next, BUILTIN + k), BUILTIN + k) }
     }
 }
 
 // Every term has to be found, and the whole query as a name counts for more.
-priv fn score_several(glyph: [u8], name: [u8], words: [u8], vibes: [u8], clean: [u8], terms: Vec<str>, curated: bool) -> u64 {
+priv fn score_several(glyph: [u8], text: [u8], f: Fields, clean: [u8], terms: Vec<str>, curated: bool) -> u64 {
     let total = 0u64
     for t in terms {
-        let one = score_one_of_several(glyph, name, words, vibes, t)
+        let one = score_one_of_several(glyph, text, f, t)
         if one == 0 { return 0 }
         total = total + one
     }
-    if equal(name, clean) { total = total + FULL_NAME_BONUS }
+    if equal(text[f.name.from..f.name.to], clean) { total = total + FULL_NAME_BONUS }
     if curated { total + CURATED_BONUS } else { total }
 }
 
 priv fn several_terms(s: Saved, clean: str, terms: Vec<str>, boosted: Vec<Boost>, limit: u64) -> Vec<Hit> {
     let top: Vec<u64> = Vec.with_capacity(std.num.min(limit, s.count()))
-    let whole: [u8] = clean
     let wanted = 0u64
     for t in terms { wanted = wanted | mask_of(t) }
-    let glyphs = whole.len() <= 1 || beyond_ascii(clean)
-    let next = 0u64
     let all: [u8] = TEXT
-    for i in 0..BUILTIN {
-        let hit = glyphs && equal(all[row(i).glyph..row(i).name], whole)
-        if !hit && ROWS[i * 3 + 1] & wanted != wanted { continue }
-        let r = row(i)
-        let curated = r.place >> 57 & 1 == 1
-        let base = if hit {
-            NAME_EXACT + (if curated { CURATED_BONUS } else { 0 })
-        } else {
-            score_several(all[r.glyph..r.name], all[r.name..r.name + (r.place >> 30 & 127)], all[r.words..r.words + (r.place >> 37 & 255)], all[r.vibes..r.end], whole, terms, curated)
+    let glyphs = clean.len() <= 1 || beyond_ascii(clean)
+    let set = [0u64; 32]
+    everything(mut set)
+    if wanted != 0 {
+        holding(mut set, wanted)
+        for t in terms { paired(mut set, t) }
+    }
+    if glyphs { add_glyph(mut set, clean) }
+    let next = 0u64
+    for w in 0..COLUMN {
+        let bits = set[w]
+        while bits != 0 {
+            let i = w * 64 + bits.trailing_zeros()
+            bits = bits & (bits - 1)
+            let r = row(i)
+            let curated = r.place >> 57 & 1 == 1
+            let base = if glyphs && TEXT[r.glyph..r.name] == clean {
+                NAME_EXACT + (if curated { CURATED_BONUS } else { 0 })
+            } else {
+                score_several(all[r.glyph..r.name], all, fields(r), clean, terms, curated)
+            }
+            if base > 0 { keep(mut top, limit, base + boost_of(boosted, mut next, i), i) }
         }
-        if base > 0 { keep(mut top, limit, base + boost_of(boosted, mut next, i), i) }
     }
     for k in 0..s.combos.len() {
-        let hit = glyphs && equal(s.combos[k].emoji, whole)
+        let hit = glyphs && s.combos[k].emoji == clean
         if !hit && s.combos[k].mask & wanted != wanted { continue }
         let base = if hit {
             NAME_EXACT + CURATED_BONUS
         } else {
-            score_several(s.combos[k].emoji, s.combos[k].lower, s.combos[k].words, "", whole, terms, true)
+            score_several(s.combos[k].emoji, s.combos[k].text, combo_fields(s.combos[k]), clean, terms, true)
         }
         if base > 0 { keep(mut top, limit, base + boost_of(boosted, mut next, BUILTIN + k), BUILTIN + k) }
     }

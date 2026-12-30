@@ -107,6 +107,27 @@ priv fn answer(mut w: World, fixes: str, c: Vec<str>) -> str {
             "ok"
         },
         "reload" => "ok",
+        "bench" => {
+            let now = signed(c[3])
+            let before = std.perf.heap_allocs()
+            let start = std.perf.now_ns()
+            let found = if c[1] == "grid" {
+                let hits = search_emojis(w.cat, c[2], w.usage, now, w.cat.len())
+                let (ordered, _) = emoji_apply_favorites(w.cat, move hits, w.favs)
+                ordered.len()
+            } else {
+                search_emojis(w.cat, c[2], w.usage, now, 200).len()
+            }
+            let took = std.perf.now_ns() - start
+            "$took ${std.perf.heap_allocs() - before} $found"
+        },
+        "start" => {
+            let before = std.perf.heap_allocs()
+            let start = std.perf.now_ns()
+            let cat = builtin_emojis()
+            let took = std.perf.now_ns() - start
+            "$took ${std.perf.heap_allocs() - before} ${cat.len()}"
+        },
         "search" => listed(w, search_emojis(w.cat, c[1], w.usage, signed(c[2]), number(c[3]))),
         "grid" => {
             let trimmed = std.text.trim(c[1])

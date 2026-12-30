@@ -163,11 +163,12 @@ priv fn query_boost(score: f64) -> u64 {
 priv fn boosts(s: Saved, typed: str, clean: str, now: i64) -> Vec<Boost> {
     let out: Vec<Boost> = []
     if s.used.len() == 0 && s.learned.len() == 0 { return out }
-    let parts: Vec<Part> = []
+    let parts: Vec<Part> = Vec.with_capacity(s.used.len() + 16)
     for i in 0..s.used.len() { add_parts(s, s.used[i].emoji, 0, decayed(s.used[i].rank, now, HALF_LIFE_USE), mut parts) }
     add_learned(s, clean, 1, now, mut parts)
     if typed != clean { add_learned(s, typed, 2, now, mut parts) }
     parts.sort_by { a, b => std.Ord.cmp(a.item, b.item) }
+    out.reserve(parts.len())
     let i = 0u64
     while i < parts.len() {
         let item = parts[i].item
@@ -188,10 +189,10 @@ priv fn boosts(s: Saved, typed: str, clean: str, now: i64) -> Vec<Boost> {
 
 // The emoji used lately, the most used first.
 priv fn recents(s: Saved, now: i64) -> Vec<u64> {
-    let parts: Vec<Part> = []
+    let parts: Vec<Part> = Vec.with_capacity(s.used.len())
     for i in 0..s.used.len() { add_parts(s, s.used[i].emoji, 0, decayed(s.used[i].rank, now, HALF_LIFE_USE), mut parts) }
     parts.sort_by { a, b => std.Ord.cmp(a.item, b.item) }
-    let totals: Vec<Part> = []
+    let totals: Vec<Part> = Vec.with_capacity(parts.len())
     let i = 0u64
     while i < parts.len() {
         let item = parts[i].item
