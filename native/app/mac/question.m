@@ -25,6 +25,7 @@ void sc_ask(uint64_t host, uint64_t event, int64_t number, const uint8_t *title,
         question.number = number;
         NSAlert *alert = question.alert = [NSAlert new];
         alert.alertStyle = NSAlertStyleWarning;
+        alert.window.appearance = ((__bridge NSWindow *)blood_mac_nswindow(host)).appearance;
         alert.messageText = sc_string(title, title_length);
         alert.informativeText = sc_string(detail, detail_length);
         NSButton *go = [alert addButtonWithTitle:sc_string(yes, yes_length)], *cancel = [alert addButtonWithTitle:@"Cancel"];

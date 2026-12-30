@@ -34,7 +34,7 @@ pub struct Panel {
     log: Vec<store.Event> = []
     config: Option<store.Config> = .None
     preferring: bool = false
-    theme: look.Theme = look.Theme.Simple
+    theme: look.Theme = look.Theme.System
     pub next_backup_ms: u64
     /// An update is installed once nobody has touched the Mac for this long.
     pub away_s: u64 = AWAY_S

@@ -86,8 +86,8 @@ header strong { font-weight: 650; letter-spacing: -0.02em; font-size: 1.1875rem;
 .switch input:checked + label { border-color: var(--shine-edge); background: var(--shine); color: var(--ink); }
 .switch p { flex: 1 1 18em; font-size: 0.9375rem; }
 
-.simple, body:has(#simple:checked) .blood { display: none; }
-body:has(#simple:checked) .simple { display: block; }
+.system, body:has(#system:checked) .blood { display: none; }
+body:has(#system:checked) .system { display: block; }
 .frame { position: relative; }
 .below { display: grid; grid-template-columns: 1fr auto; gap: 14px 32px; margin-top: 18px; }
 .below p { font-size: 0.9375rem; line-height: 1.45; }

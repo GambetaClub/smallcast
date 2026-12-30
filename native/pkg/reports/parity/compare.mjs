@@ -49,7 +49,7 @@ const REMOVED = ["show.agents", "show.vite", "show.docker", "show.stats"];
 // Its filter leaves together with the panel, so Escape only closes.
 const RENAMED = { "Clear filter / close": "Close" };
 // Only in the new app, right after Open Preferences.
-const ADDED = ["Theme", "Preferences → General. Simple follows the light or dark look of macOS. Blood is always dark, with red."];
+const ADDED = ["Theme", "Preferences → General. System follows the light or dark look of macOS. Light and Dark stay that way. Blood is always dark, with red."];
 
 // Decided: the sentences of Help are the new app's own, so there only the place of a sentence is compared.
 function inOwnWords(old, ours) {

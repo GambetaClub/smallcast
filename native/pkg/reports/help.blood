@@ -129,7 +129,7 @@ priv fn help_groups() -> Vec<HelpGroup> {
                 }
                 Feature {
                     name: "Theme"
-                    description: "Preferences → General. Simple follows the light or dark look of macOS. Blood is always dark, with red."
+                    description: "Preferences → General. System follows the light or dark look of macOS. Light and Dark stay that way. Blood is always dark, with red."
                 }
                 Feature {
                     name: "Show Help", command: "help.show"
