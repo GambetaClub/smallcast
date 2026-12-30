@@ -32,15 +32,27 @@ priv fn word_starts(raw: str) -> u64 {
     mask
 }
 
+/// The byte as the query has it: titles are matched without a lower-case copy of each.
+priv fn folded(s: str, i: u64) -> u8 {
+    let b = s.byte(i)
+    if b >= 'A' && b <= 'Z' { b + 32 } else { b }
+}
+
 priv fn starts_word(mask: u64, at: u64) -> bool { at < 64 && ((mask >> at) & 1) != 0 }
 
 priv fn ends_word(low: str, at: u64, mask: u64) -> bool { at >= low.len() || is_separator(low.byte(at)) || starts_word(mask, at) }
 
 fn find(low: str, term: str, from: u64) -> Option<u64> {
+    if term.is_empty() { return .Some(from) }
+    let head = term.byte(0)
     let at = from
     while at + term.len() <= low.len() {
-        let k: u64 = 0
-        while k < term.len() && low.byte(at + k) == term.byte(k) { k += 1 }
+        if folded(low, at) != head {
+            at += 1
+            continue
+        }
+        let k: u64 = 1
+        while k < term.len() && folded(low, at + k) == term.byte(k) { k += 1 }
         if k == term.len() { return .Some(at) }
         at += 1
     }
@@ -52,7 +64,7 @@ priv fn contiguous(low: str, mask: u64, term: str) -> i64 {
     let tl = term.len()
     if tl == 0 || tl > low.len() { return 0 }
     let n = tl.to_i64()
-    if low == term { return 220 + n * 270 + 260 + 180 + 60 * n - 90 }
+    if tl == low.len() && find(low, term, 0) is .Some { return 220 + n * 270 + 260 + 180 + 60 * n - 90 }
     let .Some(first) = find(low, term, 0) else { return 0 }
     let base = n * 180 + (if n > 1 { (n - 1) * 90 } else { 0 })
     let best: i64 = -1
@@ -85,7 +97,7 @@ priv fn acronym(low: str, mask: u64, term: str) -> i64 {
     let gaps: u64 = 0
     let si: u64 = 0
     while si < m && ti < tl {
-        if starts_word(mask, si) && low.byte(si) == term.byte(ti) {
+        if starts_word(mask, si) && folded(low, si) == term.byte(ti) {
             if before is .Some(p) { gaps += si - p - 1 }
             before = .Some(si)
             ti += 1
@@ -104,7 +116,7 @@ priv fn fuzzy(low: str, mask: u64, term: str) -> i64 {
     let max_start = m - tl
     let first = m
     for j in 0..max_start + 1 {
-        if (j == 0 || starts_word(mask, j)) && low.byte(j) == term.byte(0) {
+        if (j == 0 || starts_word(mask, j)) && folded(low, j) == term.byte(0) {
             first = j
             break
         }
@@ -113,7 +125,7 @@ priv fn fuzzy(low: str, mask: u64, term: str) -> i64 {
     let ti: u64 = 1
     let si = first + 1
     while si < m && ti < tl {
-        if low.byte(si) == term.byte(ti) { ti += 1 }
+        if folded(low, si) == term.byte(ti) { ti += 1 }
         si += 1
     }
     if ti != tl { return 0 }
@@ -126,7 +138,7 @@ priv fn fuzzy(low: str, mask: u64, term: str) -> i64 {
     let row_min = m
     let row_max: u64 = 0
     for j in first..max_start + 1 {
-        if (j == 0 || starts_word(mask, j)) && low.byte(j) == term.byte(0) {
+        if (j == 0 || starts_word(mask, j)) && folded(low, j) == term.byte(0) {
             let start: i32 = if j == 0 { 260 } else { 220 }
             let late: i32 = if j == 0 { 0 } else { std.num.min(j * 6, 120).to_i32() }
             prev[j] = 180 + start - late
@@ -142,7 +154,7 @@ priv fn fuzzy(low: str, mask: u64, term: str) -> i64 {
         let next_max: u64 = 0
         for j in std.num.max(i, row_min + 1)..std.num.min(m - (tl - 1 - i), row_max + 14) {
             cur[j] = none
-            if low.byte(j) != term.byte(i) { continue }
+            if folded(low, j) != term.byte(i) { continue }
             let start: i32 = if ((mask >> j) & 1) != 0 { 220 } else { 0 }
             let best = none
             let from: u8 = 255
@@ -206,6 +218,15 @@ priv fn fuzzy(low: str, mask: u64, term: str) -> i64 {
     score.to_i64()
 }
 
+/// The letters of the term come in this order; every kind of match needs that.
+priv fn in_order(text: str, term: str) -> bool {
+    let at: u64 = 0
+    for i in 0..text.len() {
+        if at < term.len() && folded(text, i) == term.byte(at) { at += 1 }
+    }
+    at == term.len()
+}
+
 priv fn term_score(low: str, mask: u64, term: str) -> i64 {
     let whole = contiguous(low, mask, term)
     if whole > 0 { return whole }
@@ -215,11 +236,12 @@ priv fn term_score(low: str, mask: u64, term: str) -> i64 {
 }
 
 /// Every term has to match; 0 otherwise.
-priv fn text_score(raw: str, low: str, terms: [str]) -> i64 {
-    let mask = word_starts(raw)
+priv fn text_score(text: str, terms: [str]) -> i64 {
+    for term in terms { if !in_order(text, term) { return 0 } }
+    let mask = word_starts(text)
     let total: i64 = 0
     for term in terms {
-        let s = term_score(low, mask, term)
+        let s = term_score(text, mask, term)
         if s <= 0 { return 0 }
         total += s
     }
@@ -228,8 +250,7 @@ priv fn text_score(raw: str, low: str, terms: [str]) -> i64 {
 
 /// An action found only by its keywords ranks under every action found by its title.
 fn score(a: Action, terms: [str]) -> i64 {
-    let title = std.text.lower(a.title)
-    let by_title = text_score(a.title, title, terms)
+    let by_title = text_score(a.title, terms)
     if by_title > 0 || a.keywords.is_empty() { return by_title }
-    if text_score(a.keywords, a.keywords, terms) > 0 { 1 } else { 0 }
+    if text_score(a.keywords, terms) > 0 { 1 } else { 0 }
 }

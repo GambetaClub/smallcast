@@ -378,6 +378,7 @@ pub fn no_clip(stack: u64, imported: bool) -> Vec<Action> {
 }
 
 /// The selected row of the snippet or quicklink list, or none.
+@derive(Copy)
 pub struct Selected { pub row: bool = false, pub alias: bool = false, pub hotkey: bool = false, pub imported: bool = false }
 
 priv fn Rows.list_bindings(mut r: Rows, s: Selected, can_add_hotkey: bool) {

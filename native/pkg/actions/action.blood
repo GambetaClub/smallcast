@@ -100,9 +100,10 @@ pub fn copy_action(actions: [Action], shift: bool) -> Option<Id> {
     .None
 }
 
-/// A shortcut pressed while the menu is closed. `root` is the first list; plain Return stays with the list.
-pub fn shortcut(actions: [Action], p: Press, query_empty: bool, root: bool) -> Option<Id> {
+/// A shortcut pressed while the menu is closed; plain Return stays with the list. `query_empty` is the list's search field.
+pub fn shortcut(actions: [Action], p: Press, query_empty: bool, place: Place) -> Option<Id> {
     let m = p.mods
+    let root = place == .FirstList
     if m.cmd && !m.opt && !m.ctrl && letter(p, 'c') { return copy_action(actions, m.shift) }
     if p.key is .Enter && !m.cmd && !m.shift && !m.opt && !m.ctrl { return .None }
     // In the lists ⌘⇧⌫ deletes as ⌘⌫ does.

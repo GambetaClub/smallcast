@@ -336,3 +336,65 @@ test "parity dump" {
         }
     }
 }
+
+priv fn p_report(what: str, mut ns: Vec<u64>, allocs: u64, ops: u64) needs { std.sys.Stdio } {
+    ns.sort()
+    std.sys.Stdio.eprintln("theirs\t$what\t${ns[ns.len() / 2]}\t${ns[ns.len() * 95 / 100]}\t${allocs / ops}")
+}
+
+priv const P_SAMPLES: u64 = 400
+priv const P_BATCH: u64 = 50
+
+test "parity bench" {
+    provide { std.sys.Host, std.os.Libc } {
+        provide { AppTest } {
+            let st = p_state("run", "pin,used,alias,hot")
+            let now = now_epoch_s()
+            let sink: u64 = 0
+            let ns: Vec<u64> = Vec.with_capacity(P_SAMPLES)
+            let allocs: u64 = 0
+            let m = ActionsMenuState {}
+            for _ in 0..P_SAMPLES {
+                let before = std.perf.heap_allocs()
+                let t = std.perf.now_ns()
+                for _ in 0..P_BATCH {
+                    let acts = build_actions_for_row(st.rows[st.selected], st.idx, st.catalog.usage, st.overrides, "", now, Platform.MacOS)
+                    ActionsMenuState.open_with(mut m, acts)
+                    sink += m.filtered.len()
+                }
+                ns.push((std.perf.now_ns() - t) / P_BATCH)
+                allocs += std.perf.heap_allocs() - before
+            }
+            p_report("open", mut ns, allocs, P_SAMPLES * P_BATCH)
+
+            let moving: Vec<u64> = Vec.with_capacity(P_SAMPLES)
+            allocs = 0
+            for _ in 0..P_SAMPLES {
+                let before = std.perf.heap_allocs()
+                let t = std.perf.now_ns()
+                for i in 0..P_BATCH {
+                    ActionsMenuState.move_selection(mut m, if i % 26 < 13 { 1 } else { -1 })
+                    sink += m.selected + m.scroll
+                }
+                moving.push((std.perf.now_ns() - t) / P_BATCH)
+                allocs += std.perf.heap_allocs() - before
+            }
+            p_report("move", mut moving, allocs, P_SAMPLES * P_BATCH)
+
+            let filtering: Vec<u64> = Vec.with_capacity(P_SAMPLES)
+            allocs = 0
+            for _ in 0..P_SAMPLES {
+                let before = std.perf.heap_allocs()
+                let t = std.perf.now_ns()
+                for i in 0..P_BATCH {
+                    ActionsMenuState.set_query(mut m, if i % 2 == 0 { "co" } else { "qui" })
+                    sink += m.filtered.len()
+                }
+                filtering.push((std.perf.now_ns() - t) / P_BATCH)
+                allocs += std.perf.heap_allocs() - before
+            }
+            p_report("filter", mut filtering, allocs, P_SAMPLES * P_BATCH)
+            assert sink > 0
+        }
+    }
+}

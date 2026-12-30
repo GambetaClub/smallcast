@@ -13,6 +13,7 @@ pub struct Menu {
     pub query: ui.TextField = ui.TextField {},
     /// Indices into `actions` that the query left, best first. Only used while there is a query.
     priv found: Vec<u32> = [],
+    priv scores: Vec<i64> = [],
     pub selected: u64 = 0,
     pub scroll: u64 = 0,
     priv wheel: f32 = 0.0,
@@ -84,13 +85,13 @@ priv fn Menu.rank(mut m: Menu) {
     if !m.filtering() { return }
     let low = std.text.lower(m.query.value)
     let terms = std.text.split_whitespace(low)
-    let scores: Vec<i64> = Vec.with_capacity(m.actions.len())
+    m.scores.clear()
     for i in 0..m.actions.len() {
         let s = score(m.actions[i], terms.view_of())
         if s <= 0 { continue }
-        let at = scores.len()
-        while at > 0 && scores[at - 1] < s { at -= 1 }
-        let _ = (try scores.insert(at, s)).ok()
+        let at = m.scores.len()
+        while at > 0 && m.scores[at - 1] < s { at -= 1 }
+        let _ = (try m.scores.insert(at, s)).ok()
         let _ = (try m.found.insert(at, i.to_u32())).ok()
     }
 }

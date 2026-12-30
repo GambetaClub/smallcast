@@ -177,7 +177,7 @@ fn answer(line: str) -> str {
         "K" => pressed(f[1], f[2], f[3], number(f[4]), f[5], number(f[6])),
         "C" => {
             let acts = list(f[1], f[2])
-            match actions.shortcut(acts.view_of(), press_of(f[5], number(f[6])), true, place(f[1]) == .FirstList) {
+            match actions.shortcut(acts.view_of(), press_of(f[5], number(f[6])), true, place(f[1])) {
                 .Some(id) => "run:${title_of(acts.view_of(), id)}",
                 .None => "none",
             }
@@ -195,12 +195,87 @@ fn answer(line: str) -> str {
     }
 }
 
+fn report(what: str, mut ns: Vec<u64>, allocs: u64, ops: u64) needs { std.sys.Stdio } {
+    ns.sort()
+    std.sys.Stdio.eprintln("ours\t$what\t${ns[ns.len() / 2]}\t${ns[ns.len() * 95 / 100]}\t${allocs / ops}")
+}
+
+priv const SAMPLES: u64 = 400
+priv const BATCH: u64 = 50
+
+fn bench() needs { std.sys.Stdio } {
+    let sink: u64 = 0
+    let ns: Vec<u64> = Vec.with_capacity(SAMPLES)
+    let allocs: u64 = 0
+    let m = actions.Menu.new()
+    let k = known("pin,used,alias,hot")
+    let who = actions.App {}
+    for _ in 0..SAMPLES {
+        let before = std.perf.heap_allocs()
+        let t = std.perf.now_ns()
+        for _ in 0..BATCH {
+            m.open_for(actions.running_app(who, k), .FirstList)
+            sink += m.count()
+        }
+        ns.push((std.perf.now_ns() - t) / BATCH)
+        allocs += std.perf.heap_allocs() - before
+    }
+    report("open", mut ns, allocs, SAMPLES * BATCH)
+
+    let moving: Vec<u64> = Vec.with_capacity(SAMPLES)
+    allocs = 0
+    for _ in 0..SAMPLES {
+        let before = std.perf.heap_allocs()
+        let t = std.perf.now_ns()
+        for i in 0..BATCH {
+            let step = m.press(actions.Press { key: if i % 26 < 13 { .Down } else { .Up } })
+            if step is .Stay { sink += m.selected + m.scroll }
+        }
+        moving.push((std.perf.now_ns() - t) / BATCH)
+        allocs += std.perf.heap_allocs() - before
+    }
+    report("move", mut moving, allocs, SAMPLES * BATCH)
+
+    let filtering: Vec<u64> = Vec.with_capacity(SAMPLES)
+    allocs = 0
+    for _ in 0..SAMPLES {
+        let before = std.perf.heap_allocs()
+        let t = std.perf.now_ns()
+        for i in 0..BATCH {
+            m.set_query(if i % 2 == 0 { "co" } else { "qui" })
+            sink += m.count()
+        }
+        filtering.push((std.perf.now_ns() - t) / BATCH)
+        allocs += std.perf.heap_allocs() - before
+    }
+    report("filter", mut filtering, allocs, SAMPLES * BATCH)
+
+    let before = std.perf.heap_allocs()
+    m.open_for(actions.running_app(who, k), .FirstList)
+    let first = std.perf.heap_allocs() - before
+    let typed = actions.Known { learned: "sa", used: true, ..known("pin,alias,hot") }
+    let between = std.perf.heap_allocs()
+    m.open_for(actions.running_app(who, typed), .FirstList)
+    let learned = std.perf.heap_allocs() - between
+    std.sys.Stdio.eprintln("allocations to open: $first, with a learned query in a title: $learned (sink $sink)")
+}
+
 fn main() {
     provide { std.sys.Host } {
         let args = std.os.args()
+        if args[0] == "bench" {
+            bench()
+            return
+        }
         let cases = try { std.sys.Fs.read_text(args[0])? } catch {
-            std.sys.IoError { .. } => "",
-            std.Malformed { .. } => "",
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("cannot read the cases")
+                ""
+            }
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("the cases are not UTF-8")
+                ""
+            }
         }
         let out = ""
         for line in std.text.split(cases, "\n") {
