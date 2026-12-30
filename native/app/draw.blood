@@ -1,18 +1,11 @@
 namespace smallcast
 
-pub const APP_ICON: f32 = 30.0
+pub const APP_ICON: f32 = look.ROOT_ICON
 const TILE: f32 = 24.0
-const SPLIT_ICON: f32 = 22.0
-// From the edge of the panel, as Switchblade measures them.
-const ROW_X: f32 = 12.0
-const SPINE: f32 = 19.0
-const HEAD_X: f32 = 14.0
-const PILL_RADIUS: f32 = 12.0
-const TITLE_X: f32 = 42.0
-const SPLIT_TITLE_X: f32 = 39.0
+// Where a name starts inside a row, in the first list and beside a preview.
+const TITLE_X: f32 = look.ROOT_TEXT_X - look.INSET
+const SPLIT_TITLE_X: f32 = look.ROW_TEXT_X - look.INSET
 const TITLE_MIN: f32 = 340.0
-const CONTROL: f32 = 28.0
-const HINT_GAP: f32 = 18.0
 const TIGHT_GAP: f32 = 8.0
 const FADE: f32 = 14.0
 const ARROW_STEP: f32 = 48.0
@@ -21,14 +14,15 @@ const CTRL: ui.Mods = ui.Mods { ctrl: true }
 const CMD: ui.Mods = ui.Mods { cmd: true }
 const CMD_SHIFT: ui.Mods = ui.Mods { cmd: true, shift: true }
 
-const TITLE_FONT: ui.Font = ui.Font.sized(14.0, ui.FACE_REGULAR)
-const SPLIT_FONT: ui.Font = ui.Font.sized(12.5, ui.FACE_REGULAR)
-const NOTE_FONT: ui.Font = ui.Font.sized(12.5, ui.FACE_REGULAR)
-const VALUE_FONT: ui.Font = ui.Font.sized(14.0, ui.FACE_MEDIUM)
-const SIDE_FONT: ui.Font = ui.Font.sized(12.0, ui.FACE_REGULAR)
-const HINT_FONT: ui.Font = ui.Font.sized(12.0, ui.FACE_MEDIUM)
+const TITLE_FONT: ui.Font = ui.Font.sized(look.TYPE_ROW, look.WEIGHT_ROW)
+const SPLIT_FONT: ui.Font = ui.Font.sized(look.TYPE_BODY, look.WEIGHT_ROW)
+const NOTE_FONT: ui.Font = ui.Font.sized(look.TYPE_BODY, ui.FACE_REGULAR)
+const VALUE_FONT: ui.Font = ui.Font.sized(look.TYPE_ROW, ui.FACE_MEDIUM)
+const SIDE_FONT: ui.Font = ui.Font.sized(look.TYPE_UI, ui.FACE_REGULAR)
+const HINT_FONT: ui.Font = ui.Font.sized(look.TYPE_UI, look.WEIGHT_HINT)
+// The size and padding of `look.key_cap`, to measure it.
 const CAP_FONT: ui.Font = ui.Font.sized(11.0, ui.FACE_REGULAR)
-const PILL_FONT: ui.Font = ui.Font.sized(13.0, ui.FACE_MEDIUM)
+const PILL_FONT: ui.Font = ui.Font.sized(look.TYPE_LABEL, look.WEIGHT_PILL)
 
 priv fn ink(mut v: ui.View<Msg>, font: ui.Font, color: ui.Color) -> ui.StyleId { v.style(ui.Style { font, color: .Some(color) }) }
 
@@ -123,8 +117,9 @@ priv fn bind_keys(p: Palette, mut v: ui.View<Msg>) {
 priv fn draw_palette(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
     bind_keys(p, mut v)
     let outer = look.frame_box(mut v, c)
+    let inner = look.rim_box(mut v, c)
     v.stack("palette", outer) { mut v =>
-        v.col("main", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("main", inner) { mut v =>
             draw_search(p, mut v, c)
             v.row("middle", ui.Box { h: .Fill }) { mut v =>
                 v.col("list", ui.Box { w: .Fixed(p.list_w()), h: .Fill }) { mut v =>
@@ -151,19 +146,19 @@ priv fn mode_symbol(label: str) -> str {
 
 priv fn draw_search(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
     let scoped = p.label == "Files"
-    let start = if p.label.is_empty() { SPINE - look.BORDER } else { HEAD_X - look.BORDER }
-    v.row("search", ui.Box { h: .Fixed(SEARCH_H), gap: 9.0, align: .Center, pad: ui.Insets { left: start, top: 0.0, right: SPINE - look.BORDER, bottom: 0.0 } }) { mut v =>
+    let start = if p.label.is_empty() { look.SPINE_X - look.BORDER } else { look.HEADER_INSET - look.BORDER }
+    v.row("search", ui.Box { h: .Fixed(SEARCH_H), gap: 9.0, align: .Center, pad: ui.Insets { left: start, top: 0.0, right: look.SPINE_X - look.BORDER, bottom: 0.0 } }) { mut v =>
         if scoped { draw_scope(p, mut v, c) } else if !p.label.is_empty() {
-            let back = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(c.fill_3), corners: .Circle, pad: ui.Insets.zero() })
-            v.stack("back", ui.Box { w: .Fixed(CONTROL), h: .Fixed(CONTROL), align: .Center, justify: .Center }) { mut v =>
+            let back = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(c.fill_4), corners: .Circle, pad: ui.Insets.zero() })
+            v.stack("back", ui.Box { w: .Fixed(look.PILL_H), h: .Fixed(look.PILL_H), align: .Center, justify: .Center }) { mut v =>
                 v.button_box("chip", "", .Fill, .Fill, back, .CloseChip)
                 v.describe(0, "Back")
-                symbol(mut v, "chevron", "chevron.left", 14.0, c.dim)
+                symbol(mut v, "chevron", "chevron.left", 14.0, c.dim_selected)
             }
         }
         let field = v.style(ui.Style {
             bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear())
-            color: .Some(if p.query.value.is_empty() { c.faint } else { c.ink }), caret_ink: .Some(c.caret), font: ui.Font.sized(18.5, ui.FACE_REGULAR)
+            color: .Some(if p.query.value.is_empty() { c.faint } else { c.ink }), caret_ink: .Some(c.caret), font: ui.Font.sized(look.TYPE_SEARCH, look.WEIGHT_SEARCH)
             pad: ui.Insets.zero()
         })
         // The ring of keyboard focus goes to a text, which draws none: the caret shows enough here.
@@ -174,14 +169,14 @@ priv fn draw_search(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
 }
 
 priv fn draw_scope(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
-    let back = v.style(ui.Style { bg: .Some(c.tint(c.accent, 0.14)), hover_bg: .Some(c.tint(c.accent, 0.24)), border_w: 0.75, border: .Some(c.tint(c.accent, 0.34)), radius: 8.0, pad: ui.Insets.zero() })
-    let name = ink(mut v, PILL_FONT, c.accent)
+    let back = v.style(ui.Style { bg: .Some(c.tint), hover_bg: .Some(c.tint_rim), border_w: look.RULE_W, border: .Some(c.tint_rim), radius: look.PILL_RADIUS, pad: ui.Insets.zero() })
+    let name = ink(mut v, PILL_FONT, c.accent_soft)
     let w = v.measure_text(p.label, PILL_FONT).ceil() + 38.0
-    v.stack("scope", ui.Box { w: .Fixed(w), h: .Fixed(CONTROL) }) { mut v =>
+    v.stack("scope", ui.Box { w: .Fixed(w), h: .Fixed(look.PILL_H) }) { mut v =>
         v.button_box("chip", "", .Fill, .Fill, back, .CloseChip)
         v.describe(0, p.label)
         v.row("words", ui.Box { gap: 5.0, align: .Center, h: .Fill, pad: ui.Insets { left: 9.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-            symbol(mut v, "symbol", mode_symbol(p.label), 14.0, c.accent)
+            symbol(mut v, "symbol", mode_symbol(p.label), 14.0, c.accent_soft)
             v.text("label", p.label, name)
         }
     }
@@ -189,17 +184,16 @@ priv fn draw_scope(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
 
 priv fn draw_empty(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
     let empty = p.launcher.empty()
-    let title = v.style(ui.Style { color: .Some(c.ink), font: ui.Font.aligned(14.0, ui.FACE_MEDIUM, .Center) })
-    let hint = v.style(ui.Style { color: .Some(c.faint), font: ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center) })
-    // A tile of 42, 14 under it, two lines of 20 and 5 between them.
-    let height = p.list_h() + 2.0 * LIST_GAP
-    let top = std.num.max(height * 0.47 - 50.5, 12.0)
+    let title = v.style(ui.Style { color: .Some(c.ink), font: ui.Font.aligned(look.TYPE_ROW, look.WEIGHT_HEADLINE, .Center) })
+    let hint = v.style(ui.Style { color: .Some(c.faint_selected), font: ui.Font.aligned(look.TYPE_LABEL, ui.FACE_REGULAR, .Center) })
+    let stack = look.EMPTY_TILE + look.EMPTY_GAP + 2.0 * look.EMPTY_LINE_H + 5.0
+    let top = std.num.max((p.list_h() + 2.0 * LIST_GAP) * 0.47 - stack / 2.0, 12.0)
     v.col("empty", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: 40.0, top, right: 40.0, bottom: 0.0 } }) { mut v =>
-        let tile = v.style(ui.Style { bg: .Some(c.fill_2), radius: 10.0, squircle: true, border_w: 0.75, border: .Some(c.line) })
-        v.row("tile", ui.Box { w: .Fixed(42.0), h: .Fixed(42.0), align: .Center, justify: .Center, style: tile }) { mut v =>
+        let tile = v.style(ui.Style { bg: .Some(c.fill_2), radius: look.CARD_RADIUS, squircle: true, border_w: look.RULE_W, border: .Some(c.line) })
+        v.row("tile", ui.Box { w: .Fixed(look.EMPTY_TILE), h: .Fixed(look.EMPTY_TILE), align: .Center, justify: .Center, style: tile }) { mut v =>
             symbol(mut v, "symbol", if p.launcher.mode == .Clipboard && p.query.value.is_empty() { "doc.on.clipboard" } else { "magnifyingglass" }, 18.0, c.dim)
         }
-        v.spacer("under tile", .Fixed(1.0), .Fixed(14.0))
+        v.spacer("under tile", .Fixed(1.0), .Fixed(look.EMPTY_GAP))
         v.text_box("title", empty.title, .Fill, .Hug, title)
         v.spacer("under title", .Fixed(1.0), .Fixed(5.0))
         v.text_box("hint", empty.hint, .Fill, .Hug, hint)
@@ -209,7 +203,7 @@ priv fn draw_empty(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
 priv fn draw_list(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
     let height = p.list_h()
     let at = ui.ListAt { first: p.first, end: p.first + p.shown.len(), anchor: p.first, top: p.first.to_f32() * ROW_H - p.offset, sticky: .None, count: p.launcher.len() }
-    v.col("body", ui.Box { h: .Fill, pad: ui.Insets.xy(ROW_X - look.BORDER, LIST_GAP) }) { mut v =>
+    v.col("body", ui.Box { h: .Fill, pad: ui.Insets.xy(look.INSET - look.BORDER, LIST_GAP) }) { mut v =>
         v.stack("results", ui.Box { h: .Fixed(height) }) { mut v =>
             v.list("rows", ui.Box { h: .Fixed(height), style: v.style(ui.Style { clip_children: true }) }, at) { mut v =>
                 for i in 0..p.shown.len() { draw_row(p, mut v, c, p.first + i, p.shown[i]) }
@@ -242,27 +236,27 @@ priv fn draw_fade(mut v: ui.View<Msg>, key: str, c: look.Colors, end: ui.Justify
 priv fn draw_row(p: Palette, mut v: ui.View<Msg>, c: look.Colors, at: u64, s: Shown) {
     let chosen = at == p.launcher.selected
     let split = p.preview.is_some()
-    let plain = ui.Style { radius: PILL_RADIUS, clip_children: true }
+    let plain = ui.Style { radius: look.ROW_RADIUS, clip_children: true }
     let selected = if c.shine is .Some(shine) {
-        ui.Style { radius: PILL_RADIUS, clip_children: true, gradient: .Some(shine.surface), border_w: 1.0, border: .Some(shine.edge) }
+        ui.Style { radius: look.ROW_RADIUS, clip_children: true, gradient: .Some(shine.surface), border_w: 1.0, border: .Some(shine.edge) }
     } else {
-        ui.Style { radius: PILL_RADIUS, clip_children: true, bg: .Some(c.active) }
+        ui.Style { radius: look.ROW_RADIUS, clip_children: true, bg: .Some(c.active), border_w: look.RULE_W, border: .Some(c.active_rim) }
     }
     let back = v.style(if chosen { selected } else { plain })
-    let width = p.list_w() - 2.0 * (ROW_X - look.BORDER)
-    let left = if split { SPINE - ROW_X } else { (ROW_H - APP_ICON) / 2.0 }
+    let width = p.list_w() - 2.0 * (look.INSET - look.BORDER)
+    let left = if split { look.SPINE_X - look.INSET } else { (ROW_H - APP_ICON) / 2.0 }
     let title_x = if split { SPLIT_TITLE_X } else { TITLE_X }
-    let side = if split { SPLIT_ICON } else { APP_ICON }
-    v.row_ix(at, ui.Box { h: .Fixed(ROW_H), align: .Center, pad: ui.Insets { left, top: 0.0, right: SPINE - ROW_X, bottom: 0.0 }, style: back }) { mut v =>
+    let side = if split { look.ROW_ICON } else { APP_ICON }
+    v.row_ix(at, ui.Box { h: .Fixed(ROW_H), align: .Center, pad: ui.Insets { left, top: 0.0, right: look.SPINE_X - look.INSET, bottom: 0.0 }, style: back }) { mut v =>
         v.row("icon", ui.Box { w: .Fixed(title_x - left), h: .Fixed(side), align: .Center }) { mut v =>
             draw_icon(p, mut v, c, s, split)
             v.describe(0, s.row.badge)
         }
-        let room = width - title_x - (SPINE - ROW_X)
+        let room = width - title_x - (look.SPINE_X - look.INSET)
         let right = draw_side(mut v, c, s, chosen)
         room -= right
         if split {
-            let name = ink(mut v, SPLIT_FONT, c.ink)
+            let name = ink(mut v, SPLIT_FONT, if chosen { c.title } else { c.ink })
             let _ = line(mut v, "name", s.row.title, SPLIT_FONT, name, room, is_file(s.row.mark))
         } else {
             draw_words(mut v, c, s, chosen, room)
@@ -291,7 +285,7 @@ priv fn draw_accessories(mut v: ui.View<Msg>, c: look.Colors, s: Shown, chosen: 
             let style = ink(mut v, SIDE_FONT, if chosen { c.dim } else { c.faint })
             v.text("keyword", s.row.keyword, style)
         } else {
-            look.key_cap(mut v, "keyword", s.row.keyword, c.dim, c.fill_2)
+            look.key_cap(mut v, "keyword", s.row.keyword, c.dim_selected, c.fill_2)
         }
     }
     if says_kind(s.row.mark) {
@@ -317,7 +311,7 @@ priv fn draw_words(mut v: ui.View<Msg>, c: look.Colors, s: Shown, chosen: bool, 
         let wanted = std.num.clamp(v.measure_text(note, NOTE_FONT) + 1.0, 41.0, 120.0)
         std.num.max(room - 8.0 - wanted - 10.0, std.num.min(TITLE_MIN, room - 8.0))
     }
-    let name = ink(mut v, TITLE_FONT, c.ink)
+    let name = ink(mut v, TITLE_FONT, if chosen { c.title } else { c.ink })
     let w = line(mut v, "name", s.row.title, TITLE_FONT, name, limit, is_file(s.row.mark))
     let rest = room - w - 18.0
     if note.is_empty() || rest <= 40.0 { return }
@@ -328,7 +322,7 @@ priv fn draw_words(mut v: ui.View<Msg>, c: look.Colors, s: Shown, chosen: bool, 
 /// A sum on one line: what was typed, then what it comes to.
 priv fn draw_answer(mut v: ui.View<Msg>, c: look.Colors, s: Shown, quiet: ui.StyleId, room: f32) {
     let asked = ink(mut v, TITLE_FONT, c.dim)
-    let value = ink(mut v, VALUE_FONT, c.ink)
+    let value = ink(mut v, VALUE_FONT, c.title)
     let title = s.row.title
     let note = s.row.subtitle
     let expr = note.len().saturating_sub(launcher.CALC_HINT.len())
@@ -347,12 +341,12 @@ priv fn draw_answer(mut v: ui.View<Msg>, c: look.Colors, s: Shown, quiet: ui.Sty
 }
 
 priv fn tile_style(mut v: ui.View<Msg>, c: look.Colors) -> ui.StyleId {
-    v.style(ui.Style { radius: 5.5, squircle: true, bg: .Some(c.fill_2), border_w: 0.5, border: .Some(c.line), clip_children: true })
+    v.style(ui.Style { radius: 5.5, squircle: true, bg: .Some(c.fill_2), border_w: look.RIM_W, border: .Some(c.chip_rim), clip_children: true })
 }
 
 priv fn draw_icon(p: Palette, mut v: ui.View<Msg>, c: look.Colors, s: Shown, split: bool) {
-    let full = if split { SPLIT_ICON } else { APP_ICON }
-    let tile = if split { SPLIT_ICON } else { TILE }
+    let full = if split { look.ROW_ICON } else { APP_ICON }
+    let tile = if split { look.ROW_ICON } else { TILE }
     let glyph = if split { 14.0 } else { 16.0 }
     match s.row.icon {
         .App { path } => v.icon("app", path, ui.Size { w: full, h: full }, ui.IconSpec { kind: .File, tint: .Native {} })
@@ -391,7 +385,7 @@ priv struct Toast { text: str, symbol: str, color: ui.Color }
 priv fn toast(p: Palette, c: look.Colors) -> Option<Toast> {
     let l = p.launcher
     if l.pending_delete.is_some() { return .Some(Toast { text: l.delete_question(), symbol: "exclamationmark.triangle.fill", color: c.danger }) }
-    if !l.message.is_empty() { return .Some(Toast { text: l.message.clone(), symbol: "checkmark.circle.fill", color: c.good }) }
+    if !l.message.is_empty() { return .Some(Toast { text: l.message.clone(), symbol: "checkmark.circle.fill", color: c.accent }) }
     .None
 }
 
@@ -415,18 +409,18 @@ priv fn cap_w(mut v: ui.View<Msg>, key: str) -> f32 { v.measure_text(key, CAP_FO
 
 // Text wraps when its row runs out of room, so each hint gets the width of its one line.
 priv fn hint_w(mut v: ui.View<Msg>, hint: launcher.Hint, whole: bool) -> f32 {
-    let w = v.measure_text(hint.label, HINT_FONT).ceil() + (if whole { 4.0 } else { 6.0 })
+    let w = v.measure_text(hint.label, HINT_FONT).ceil() + (if whole { 4.0 } else { look.HINT_GAP })
     let first = true
     for (from, to) in caps(hint.keys, whole) {
         if to == from { continue }
-        w += cap_w(mut v, hint.keys[from..to]) + (if first { 0.0 } else { 3.0 })
+        w += cap_w(mut v, hint.keys[from..to]) + (if first { 0.0 } else { look.KEY_GAP })
         first = false
     }
     w
 }
 
 priv fn hints_w(p: Palette, mut v: ui.View<Msg>, whole: bool) -> f32 {
-    let gap = if whole { TIGHT_GAP } else { HINT_GAP }
+    let gap = if whole { TIGHT_GAP } else { look.FOOTER_GAP }
     let w = -gap
     for hint in p.footer.left { w += gap + hint_w(mut v, hint, whole) }
     for hint in p.footer.right { w += gap + hint_w(mut v, hint, whole) }
@@ -434,12 +428,12 @@ priv fn hints_w(p: Palette, mut v: ui.View<Msg>, whole: bool) -> f32 {
 }
 
 priv fn draw_footer(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
-    let edge = SPINE - look.BORDER
+    let edge = look.SPINE_X - look.BORDER
     let room = p.size().w - 2.0 * look.BORDER - 2.0 * edge
     let said = toast(p, c)
     // In a narrow footer the hints fit only when they stand closer together.
     let whole = hints_w(p, mut v, false) > room
-    let gap = if whole { TIGHT_GAP } else { HINT_GAP }
+    let gap = if whole { TIGHT_GAP } else { look.FOOTER_GAP }
     v.row("footer", ui.Box { h: .Fixed(look.FOOTER_H), align: .Center, pad: ui.Insets.xy(edge, 0.0) }) { mut v =>
         for hint in p.footer.right { room -= gap + hint_w(mut v, hint, whole) }
         // What has no room stays away, the last hint first. A toast comes before them all.
@@ -457,8 +451,8 @@ priv fn draw_footer(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
             }
             // The name of the list stands where there is room after every hint.
             if !p.label.is_empty() && p.label != "Files" && shown == p.footer.left.len() && room > v.measure_text(p.label, HINT_FONT) + 36.0 {
-                let name = ink(mut v, HINT_FONT, c.faint)
-                symbol(mut v, "mode symbol", mode_symbol(p.label), 14.0, c.faint)
+                let name = ink(mut v, HINT_FONT, c.faint_selected)
+                symbol(mut v, "mode symbol", mode_symbol(p.label), 14.0, c.faint_selected)
                 v.spacer("mode gap", .Fixed(6.0), .Fixed(1.0))
                 v.text("mode", p.label, name)
             }
@@ -482,31 +476,31 @@ priv const APART: [str; 8] = ["apart 1", "apart 2", "apart 3", "apart 4", "apart
 priv const BETWEEN: [str; 4] = ["between 1", "between 2", "between 3", "between 4"]
 
 priv fn draw_hint(mut v: ui.View<Msg>, c: look.Colors, hint: launcher.Hint, whole: bool, primary: bool) {
-    let text = ink(mut v, HINT_FONT, if primary { c.ink } else { c.faint })
+    let text = ink(mut v, HINT_FONT, if primary { c.ink } else { c.faint_selected })
     v.row(hint.label, ui.Box { w: .Fixed(hint_w(mut v, hint, whole)), align: .Center }) { mut v =>
         v.text_box("what", hint.label, .Hug, .Hug, text)
-        v.spacer("to keys", .Fixed(if whole { 4.0 } else { 6.0 }), .Fixed(1.0))
+        v.spacer("to keys", .Fixed(if whole { 4.0 } else { look.HINT_GAP }), .Fixed(1.0))
         let parts = caps(hint.keys, whole)
         for i in 0..4u64 {
             let (from, to) = parts[i]
             if to == from { continue }
-            if i > 0 { v.spacer(APART[i], .Fixed(3.0), .Fixed(1.0)) }
-            look.key_cap(mut v, CAP_KEYS[i], hint.keys[from..to], c.dim, c.fill_3)
+            if i > 0 { v.spacer(APART[i], .Fixed(look.KEY_GAP), .Fixed(1.0)) }
+            look.key_cap(mut v, CAP_KEYS[i], hint.keys[from..to], c.dim_selected, c.fill_3)
         }
     }
 }
 
 priv fn draw_preview(p: Palette, mut v: ui.View<Msg>, c: look.Colors, preview: launcher.Preview) {
-    let name = ink(mut v, ui.Font.sized(13.0, ui.FACE_MEDIUM), c.ink)
-    let value = ink(mut v, ui.Font.sized(11.0, ui.FACE_REGULAR), c.dim)
-    let faint = v.style(ui.Style { color: .Some(c.faint), font: ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center) })
-    let gone = ui.Color { a: 0.0, ..c.line }
-    v.col("edge", ui.Box { w: .Fixed(0.75), h: .Fill }) { mut v =>
-        v.rect("head", ui.Box { h: .Fixed(36.0), style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: gone, to: c.line, vertical: true }) }) })
-        v.rect("stem", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(c.line) }) })
-        v.rect("foot", ui.Box { h: .Fixed(36.0), style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: c.line, to: gone, vertical: true }) }) })
+    let name = ink(mut v, ui.Font.sized(look.TYPE_LABEL, ui.FACE_MEDIUM), c.title)
+    let value = ink(mut v, ui.Font.sized(look.TYPE_MICRO, ui.FACE_REGULAR), c.dim)
+    let faint = v.style(ui.Style { color: .Some(c.faint_selected), font: ui.Font.aligned(look.TYPE_LABEL, ui.FACE_REGULAR, .Center) })
+    let gone = ui.Color { a: 0.0, ..c.hairline }
+    v.col("edge", ui.Box { w: .Fixed(look.RULE_W), h: .Fill }) { mut v =>
+        v.rect("head", ui.Box { h: .Fixed(look.ROW_H), style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: gone, to: c.hairline, vertical: true }) }) })
+        v.rect("stem", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(c.hairline) }) })
+        v.rect("foot", ui.Box { h: .Fixed(look.ROW_H), style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: c.hairline, to: gone, vertical: true }) }) })
     }
-    let pad = ui.Insets { left: 16.0, top: LIST_GAP, right: SPINE - look.BORDER, bottom: LIST_GAP }
+    let pad = ui.Insets { left: 16.0, top: LIST_GAP, right: look.SPINE_X - look.BORDER, bottom: LIST_GAP }
     v.col("preview", ui.Box { h: .Fill, gap: 12.0, pad }) { mut v =>
         match preview {
             .Nothing => v.text_box("nothing", "No selection", .Fill, .Hug, faint)
@@ -524,7 +518,7 @@ priv fn draw_preview(p: Palette, mut v: ui.View<Msg>, c: look.Colors, preview: l
                     v.text("source", source, value)
                     if !description.is_empty() { v.text("description", description, ink(mut v, SIDE_FONT, c.ink)) }
                 }
-                let page = v.style(ui.Style { bg: .Some(c.fill_1), radius: 10.0, squircle: true, border_w: 0.75, border: .Some(c.line), clip_children: true })
+                let page = v.style(ui.Style { bg: .Some(c.fill_1), radius: look.CARD_RADIUS, squircle: true, border_w: look.RULE_W, border: .Some(c.chip_rim), clip_children: true })
                 v.scroll("page", ui.Box { h: .Fill, style: page, pad: ui.Insets.xy(12.0, 12.0) }) { mut v =>
                     match p.body {
                         .Some(b) if b.0 == path && !b.1.is_empty() => v.text("body", b.1, ink(mut v, ui.Font.sized(11.5, ui.FACE_MONO), c.ink))
@@ -538,10 +532,10 @@ priv fn draw_preview(p: Palette, mut v: ui.View<Msg>, c: look.Colors, preview: l
 }
 
 priv fn draw_large(p: Palette, mut v: ui.View<Msg>, c: look.Colors, path: str, name: str) {
-    let back = v.style(ui.Style { bg: .Some(c.fill_1), radius: 10.0, squircle: true, clip_children: true })
+    let back = v.style(ui.Style { bg: .Some(c.fill_1), radius: look.CARD_RADIUS, squircle: true, clip_children: true })
     v.row("picture", ui.Box { h: .Fixed(192.0), align: .Center, justify: .Center, style: back }) { mut v =>
         if p.large is .Some(large) && large.0 == path && large.1.image is .Some(image) {
-            let room = ui.Size { w: PREVIEW_W - 0.75 - 16.0 - SPINE, h: 192.0 }
+            let room = ui.Size { w: PREVIEW_W - 0.75 - 16.0 - look.SPINE_X, h: 192.0 }
             let scale = std.num.min(std.num.min(room.w / large.1.w, room.h / large.1.h), 1.0)
             v.image("large", ui.Size { w: large.1.w * scale, h: large.1.h * scale }, image)
         } else {
@@ -556,10 +550,10 @@ priv fn draw_over(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
     let l = p.launcher
     if !l.error.is_empty() { look.banner(mut v, "error", l.error, c, Msg.CloseError) }
     if l.menu.is_some() {
-        let back = v.style(ui.Style { bg: .Some(c.back), radius: 12.0, squircle: true, border_w: 0.75, border: .Some(c.line_strong), shadow_blur: 22.0, shadow_dy: 9.0, shadow_alpha: 0.3, overlay: true })
-        let item = v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(c.ink), bg: .Some(ui.Color.clear()), hover_bg: .Some(c.active), radius: 7.0, pad: ui.Insets.xy(8.0, 7.0) })
+        let back = v.style(ui.Style { bg: .Some(c.popover), radius: look.POPOVER_RADIUS, squircle: true, border_w: look.RULE_W, border: .Some(c.popover_rim), shadow_blur: 22.0, shadow_dy: 9.0, shadow_alpha: 0.3, overlay: true })
+        let item = v.style(ui.Style { font: ui.Font.sized(look.TYPE_LABEL, ui.FACE_REGULAR), color: .Some(c.ink), bg: .Some(ui.Color.clear()), hover_bg: .Some(c.fill_3), radius: look.POPOVER_ROW_RADIUS, pad: ui.Insets.xy(8.0, 7.0) })
         v.col("menu", ui.Box { pad: ui.Insets { left: p.menu_x, top: p.menu_y, right: 0.0, bottom: 0.0 } }) { mut v =>
-            v.col("items", ui.Box { w: .Hug, pad: ui.Insets.all(6.0), style: back }) { mut v => v.button_box("copy", "Copy Path", .Hug, .Hug, item, .MenuCopy) }
+            v.col("items", ui.Box { w: .Hug, pad: ui.Insets.all(look.POPOVER_PAD), style: back }) { mut v => v.button_box("copy", "Copy Path", .Hug, .Hug, item, .MenuCopy) }
         }
     }
 }

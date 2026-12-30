@@ -82,15 +82,7 @@ priv fn Panel.follow_look(mut p: Panel, desk: Desk) needs { Front } {
     p.palette.shade = p.theme.shade(NativeSys.is_light() != 0)
     let light = p.palette.shade == .Light
     let _ = p.window.set_theme(if light { .Light } else { .Dark })
-    // Switchblade's everyday glass: how much it frosts, and the grey it lays over the desktop.
-    let _ = p.window.set_glass(ui.GlassKnobs {
-        frost_opacity: 0.86
-        tint_alpha: if light { 0.40 } else { 0.52 }
-        tint_rgb: if light { 0xeaeaea } else { 0x0e0e0e }
-        corner_radius: look.RADIUS
-        appearance: if light { .Light } else { .Dark }
-        ..ui.GlassKnobs.off()
-    })
+    let _ = p.window.set_glass(look.glass(p.palette.shade))
     p.want_icons(desk)
     p.palette.follow(.Lists)
     p.scene.invalidate()
