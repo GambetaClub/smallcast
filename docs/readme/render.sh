@@ -1,5 +1,5 @@
 #!/bin/sh
-# Draws every picture of the README and of site/ again: the real app, hidden, on invented data, then its frames.
+# Draws every picture of the README again: the real app, hidden, on invented data, then its frames.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 native=$here/../../native
