@@ -112,6 +112,7 @@ priv fn clipboard(mut r: Rig, files: str, board: smallcast.Pasteboard) needs { u
     let gif = std.path.join(files, "one.gif")
     let copied = (try board.copy_picture(gif)).is_ok()
     note(mut r, copied && other(["read", board.name.clone()]) == "public.utf8-plain-text=$gif", "a GIF is copied as its path")
+    note(mut r, next_copy(mut r, 2000) == gif, "and that path is seen as a copy")
     let missing = (try board.copy_picture("/nowhere/a.png")).is_err()
     note(mut r, missing && other(["read", board.name.clone()]) == "public.utf8-plain-text=$gif", "a missing picture is refused and the old copy stays")
 }
