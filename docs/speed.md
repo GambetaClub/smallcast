@@ -46,7 +46,7 @@ This app shows the final list about twice as soon while typing. Opening is not f
 
 | | smallcast 0.5.0 | Switchblade 0.1.21 |
 |---|---|---|
-| Download, disk image | 4.5 MB | 9.7 MB |
+| Download, disk image | 4.4 MB | 9.7 MB |
 | App on disk, all files added up | 8.8 MB | 16.0 MB |
 
 - The keys, the clock and the words typed were those of "On the screen" below.

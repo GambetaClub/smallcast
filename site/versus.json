@@ -39,7 +39,7 @@
     {
       "tab": "Size", "label": "Download", "says": "has the smaller download", "group": "sizes", "reads": "amount",
       "unit": "MB", "digits": 1, "better": "lower", "date": "2026-12-31",
-      "smallcast": { "value": 4.5, "version": "0.5.0" }, "Switchblade": { "value": 9.7, "version": "0.1.21" }
+      "smallcast": { "value": 4.4, "version": "0.5.0" }, "Switchblade": { "value": 9.7, "version": "0.1.21" }
     },
     {
       "tab": "Size", "label": "App on disk", "says": "takes less disk space", "group": "sizes", "reads": "amount",

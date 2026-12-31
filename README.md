@@ -73,7 +73,7 @@ The goal was ten times faster, lighter and smaller. It got to a bit over half th
 
 | | smallcast | Switchblade | |
 |---|---|---|---|
-| Download | 4.5 MB | 9.7 MB | smallcast, less than half |
+| Download | 4.4 MB | 9.7 MB | smallcast, less than half |
 | App on disk | 8.8 MB | 16.0 MB | smallcast, 45% less |
 | Panel completely drawn | 36 ms | 76 ms | smallcast, twice as fast |
 | Typing a letter: something changes on the screen | 15 ms | 18 ms | smallcast, by 3 ms |
