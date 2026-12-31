@@ -26,7 +26,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-15%2B-3b3b3b?style=flat" alt="macOS 15 or later">
   <img src="https://img.shields.io/badge/written%20in-Blood-3b3b3b?style=flat" alt="Written in Blood">
-  <img src="https://img.shields.io/badge/app%20size-8.3%20MB-3b3b3b?style=flat" alt="App size 8.3 MB">
+  <img src="https://img.shields.io/badge/app%20size-8.8%20MB-3b3b3b?style=flat" alt="App size 8.8 MB">
 </p>
 
 <p align="center">
@@ -58,12 +58,12 @@ smallcast used to be a [Tauri](https://tauri.app) app. This is what changed when
 | | Before (Tauri) | After (Blood) | |
 |---|---|---|---|
 | Memory while hidden, after use | about 423 MB, 4 processes | 71 to 82 MB, 1 process | 5 to 6 times less |
-| App on disk | 16.4 MB | 8.3 MB, updater included | about half |
+| App on disk | 16.4 MB | 8.8 MB, updater included | a bit over half |
 | Typing a letter: the final list is on the screen | 59 ms | 27 ms | about twice as fast |
 | Typing a letter: something changes on the screen | 27 ms | 14 ms | about twice as fast |
 | Opening the panel | 25 ms | 28 ms | not faster |
 
-The goal was ten times faster, lighter and smaller. It got to about half the size, twice the speed while typing and a fifth of the memory.
+The goal was ten times faster, lighter and smaller. It got to a bit over half the size, twice the speed while typing and a fifth of the memory.
 
 <sub>Measured on 28 and 29 December 2026 on one Mac: Apple M5 (Mac17,2), 24 GB, macOS 26.6.2. The times on the screen are middle values of 136 letters and 16 openings for each app, taken back to back. [All results, and how they were measured](docs/speed.md).</sub>
 
@@ -71,10 +71,10 @@ The goal was ten times faster, lighter and smaller. It got to about half the siz
 
 [Switchblade](https://github.com/anomalyco/switchblade) is another launcher written in Blood. It does more than smallcast, which is part of why it is larger.
 
-| | smallcast 0.4.0 | Switchblade | |
+| | smallcast | Switchblade | |
 |---|---|---|---|
-| Download | 4.2 MB | 9.7 MB | smallcast, less than half |
-| App on disk | 8.3 MB | 16.0 MB | smallcast, about half |
+| Download | 4.5 MB | 9.7 MB | smallcast, less than half |
+| App on disk | 8.8 MB | 16.0 MB | smallcast, 45% less |
 | Panel completely drawn | 36 ms | 76 ms | smallcast, twice as fast |
 | Typing a letter: something changes on the screen | 15 ms | 18 ms | smallcast, by 3 ms |
 | Typing a letter: the final list is on the screen | 21 ms | 18 ms | Switchblade, by 3 ms |
@@ -82,7 +82,7 @@ The goal was ten times faster, lighter and smaller. It got to about half the siz
 | Processor time for the whole test | 2.6 s | 1.1 s | Switchblade, less than half |
 | Memory after use | 73 MB | 84 MB | smallcast, 13% less |
 
-<sub>30 December 2026. Sizes are of Switchblade 0.1.21. Times, processor and memory are of 0.1.12, the version at the time of the test. The two apps searched different sets of files. [How it was measured](docs/speed.md#next-to-switchblade).</sub>
+<sub>30 and 31 December 2026. Sizes are of smallcast 0.5.0 and Switchblade 0.1.21. Times, processor and memory are of smallcast 0.4.0 and Switchblade 0.1.12, the versions at the time of the test. The two apps searched different sets of files. [How it was measured](docs/speed.md#next-to-switchblade).</sub>
 
 ## How it works
 
@@ -99,7 +99,7 @@ The goal was ten times faster, lighter and smaller. It got to about half the siz
       <br><b>Files</b><br>Search your home folder, narrow it with <code>:png</code> or <code>:newest</code>, and drag a row into any app.
     </td>
     <td width="50%" valign="top">
-      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/snippets-dark.webp"><img src="docs/assets/snippets-light.webp" alt="A list of snippets with their keywords"></picture>
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/snippets-dark.webp"><img src="docs/assets/snippets-light.webp" alt="A list of snippets"></picture>
       <br><b>Snippets and quicklinks</b><br>Paste saved text at the cursor, or open a saved address that asks for its <code>{words}</code> first.
     </td>
   </tr>
