@@ -1,0 +1,197 @@
+namespace switchblade
+
+priv fn pz_number(s: str) -> i64 { std.num.parse_i64(s) ?? 0 }
+
+priv fn pz_emit(mut out: std.bytes.Bytes, line: str) {
+    out.push_str(line.replace("\n", "\\n").replace("\t", "\\t"))
+    out.push_str("\n")
+}
+
+priv fn pz_argument(parts: Vec<str>, i: u64) -> str {
+    if i >= parts.len() { return "" }
+    parts[i].replace("\\t", "\t")
+}
+
+priv fn pz_wall(spec: str) -> i64 { pz_number(std.text.split(spec, "/")[0]) }
+
+priv fn pz_offset(spec: str, now: i64) -> i64 {
+    let parts = std.text.split(spec, ";")
+    let offset = pz_number(parts[0])
+    for i in 1..parts.len() {
+        let change = std.text.split(parts[i], "=")
+        if pz_number(change[0]) <= now { offset = pz_number(change[1]) }
+    }
+    offset
+}
+
+priv fn pz_kind(k: TimerKind) -> str {
+    match k { TimerKind.Countdown => "countdown", TimerKind.Alarm => "alarm", TimerKind.Reminder => "reminder", TimerKind.Stopwatch => "stopwatch" }
+}
+
+priv fn pz_state(s: TimerRun) -> str {
+    match s { TimerRun.Running => "running", TimerRun.Paused => "paused", TimerRun.Done => "done" }
+}
+
+priv fn pz_entry(mut out: std.bytes.Bytes, found: Option<TimerEntrySpec>, now: i64, tz: i64) {
+    let .Some(e) = found else {
+        pz_emit(mut out, "entry none")
+        return
+    }
+    let ends = if e.kind.is_scheduled() { e.ends_s } else { 0 }
+    let secs = if e.kind == TimerKind.Stopwatch { 0 } else { e.secs }
+    pz_emit(mut out, "entry ${pz_kind(e.kind)}|$secs|$ends|${e.label}")
+    let (title, meta, clock) = timer_entry_preview_parts(e, now, tz)
+    pz_emit(mut out, "preview $title|$meta|$clock")
+    let r = timer_entry_display_row(e, now, tz)
+    pz_emit(mut out, "row ${r.title}|${r.subtitle}|${r.copy_text}|${r.answer_from}")
+    pz_emit(mut out, "toast ${timer_entry_start_toast(e, now, tz)}")
+}
+
+priv fn pz_run(mut t: TimersState, mut out: std.bytes.Bytes, parts: Vec<str>, now: i64, tz: i64) needs { Notify } {
+    let op = parts[0].clone()
+    if op == "read" {
+        pz_entry(mut out, timer_parse_entry_query(pz_argument(parts, 3), now, tz), now, tz)
+        return ()
+    }
+    if op == "view" {
+        pz_entry(mut out, timer_parse_view_entry(pz_argument(parts, 3), now, tz), now, tz)
+        return ()
+    }
+    if op == "tick" {
+        for it in t.items {
+            if it.run == TimerRun.Running && it.kind != TimerKind.Stopwatch && now >= it.ends_s {
+                pz_emit(mut out, "due ${pz_kind(it.kind)}|${timer_item_name(it)}")
+            }
+        }
+        let said = timers_tick_and_notify(mut t, HostHandle { raw: 0 }, RunMode.Synthetic, now)
+        pz_emit(mut out, "said $said")
+        return ()
+    }
+    if op == "reload" {
+        let then = now + pz_number(pz_argument(parts, 3))
+        let loaded = TimersState.decode_tsv(TimersState.encode_tsv(t), then)
+        let (title, body, toast) = timers_format_missed(loaded.missed, then, tz)
+        if title.len() > 0 { pz_emit(mut out, "missed $title|$body|$toast") }
+        t = loaded
+        return ()
+    }
+    if op == "root" {
+        if timer_parse_entry_query(pz_argument(parts, 3), now, tz) is .Some(e) { let _ = TimersState.start_entry(mut t, e, now) }
+        return ()
+    }
+    if op == "clear" {
+        TimersState.clear_done(mut t)
+        return ()
+    }
+    let i = pz_number(pz_argument(parts, 3)).to_u64()
+    let id: u32 = if i < t.items.len() { t.items[i].id } else { 0 }
+    if op == "enter" {
+        let q = pz_argument(parts, 4)
+        if timer_parse_view_entry(q, now, tz) is .None && i >= t.items.len() { return () }
+        t.selected = i
+        let (acted, said) = timers_handle_enter(mut t, q, now, tz)
+        if acted { pz_emit(mut out, "said $said") }
+        return ()
+    }
+    let amount = pz_number(pz_argument(parts, 4))
+    if op == "toggle" { TimersState.pause_toggle(mut t, id, now) }
+    if op == "add" { pz_emit(mut out, "ok ${TimersState.add_seconds(mut t, id, amount, now)}") }
+    if op == "restart" { TimersState.reset(mut t, id, now) }
+    if op == "snooze" { pz_emit(mut out, "ok ${TimersState.snooze(mut t, id, amount, now)}") }
+    if op == "remove" { TimersState.remove(mut t, id) }
+    if op == "lap" && TimersState.lap(mut t, id, now) is .Some((n, split)) { pz_emit(mut out, "lap $n|$split") }
+}
+
+priv fn pz_dump(t: TimersState, mut out: std.bytes.Bytes, now: i64, tz: i64) {
+    for it in t.items {
+        let ends = if it.kind == TimerKind.Stopwatch { 0 } else { it.ends_s }
+        let left = if it.run == TimerRun.Paused { it.left_s } else { 0 }
+        let laps: str = ""
+        for at in it.laps { laps.push("$at,") }
+        pz_emit(mut out, "item ${pz_kind(it.kind)}|${pz_state(it.run)}|${it.label}|${it.total_s}|$ends|$left|$laps")
+        pz_emit(mut out, "shows ${timer_item_left(it, now)}|${timer_item_progress(it, now).to_f64()}|${timer_item_row_clock(it, now)}|${timer_item_row_meta(it, now, tz)}|${timer_item_hero_sub(it, now, tz)}")
+        if it.kind == TimerKind.Stopwatch { pz_emit(mut out, "laps ${stopwatch_format_laps(it, now)}") }
+        if it.kind.is_scheduled() { pz_emit(mut out, "badge ${timer_format_due_short(it.ends_s, now, tz)}") }
+    }
+    let primary: str = if TimersState.primary_index(t) is .Some(i) { "$i" } else { "none" }
+    let ms = TimersState.soonest_due_ms(t, now)
+    let due: str = if ms == 0xFFFF_FFFF_FFFF_FFFF { "none" } else { "${ms / 1000}" }
+    pz_emit(mut out, "menu ${TimersState.menu_bar_title(t, now)}|$primary|$due")
+}
+
+test "parity sessions" {
+    provide { std.sys.Host, AppTest } {
+        let script = std.sys.Fs.read_text("@SCRIPT@")?
+        let t = TimersState.new()
+        let out = std.bytes.Bytes.new()
+        for line in std.text.split(script, "\n") {
+            if line.len() == 0 { continue }
+            let parts = std.text.split(line, "\t")
+            if parts[0] == "session" {
+                t = TimersState.new()
+                pz_emit(mut out, "session ${parts[1]}")
+                continue
+            }
+            let now = pz_wall(parts[1])
+            let tz = pz_offset(parts[2], now)
+            pz_emit(mut out, "@ ${parts[0]}")
+            pz_run(mut t, mut out, parts, now, tz)
+            pz_dump(t, mut out, now, tz)
+        }
+        std.sys.write_text("@OUTPUT@", bytes_into_str(out))?
+    }
+}
+
+priv fn pz_screen(timers: TimersState, now: i64) -> u64 {
+    let bytes: u64 = TimersState.menu_bar_title(timers, now).len()
+    for it in timers.items { bytes += timer_item_row_clock(it, now).len() + timer_item_row_meta(it, now, 0).len() + timer_item_hero_sub(it, now, 0).len() }
+    bytes
+}
+
+test "parity measure" {
+    provide { std.sys.Host, AppTest } {
+        let host = HostHandle { raw: 0 }
+        for shown in [false, true] {
+            let rounds: u64 = @ROUNDS@
+            let wakes: u64 = 0
+            let bytes: u64 = 0
+            let screens: u64 = 0
+            let spent: u64 = 0
+            let logic: u64 = 0
+            for _ in 0..rounds {
+                let start: i64 = 1_800_000_000
+                let st = test_launcher(if shown { ViewMode.Timers } else { ViewMode.Root }, true)
+                st.headless = false
+                st.visible = shown
+                st.live.timers = TimersState.new()
+                for minutes in [10i64, 25, 90] { let _ = TimersState.start(mut st.live.timers, minutes * 60, "", start) }
+                let at_ms: u64 = 0
+                wakes = 0
+                let before = std.sys.Clock.now()
+                loop () {
+                    at_ms += app_wait_ms_for(st, WaitActivity {}, start + (at_ms / 1000).to_i64(), at_ms * 1000000)
+                    if at_ms >= 3600000 { break () }
+                    wakes += 1
+                    let now = start + (at_ms / 1000).to_i64()
+                    app_tick_clocks(mut st, host, now, at_ms * 1000000)
+                    if shown { bytes += pz_screen(st.live.timers, now) }
+                    continue()
+                }
+                spent += std.sys.Clock.now() - before
+                let alone = TimersState.new()
+                for minutes in [10i64, 25, 90] { let _ = TimersState.start(mut alone, minutes * 60, "", start) }
+                let began = std.sys.Clock.now()
+                for i in 1u64..wakes + 1 {
+                    let now = start + i.to_i64()
+                    let _ = TimersState.tick(mut alone, now)
+                    bytes += TimersState.menu_bar_title(alone, now).len()
+                    if TimersState.needs_tick_hz(alone, shown) { screens += 1 }
+                    let _ = TimersState.soonest_due_ms(alone, now)
+                    if shown { bytes += pz_screen(alone, now) }
+                }
+                logic += std.sys.Clock.now() - began
+            }
+            std.sys.Stdio.eprintln("MEASURE shown=$shown wakes=$wakes app_ns_per_hour=${spent / rounds} logic_ns_per_hour=${logic / rounds} bytes=$bytes screens=$screens")
+        }
+    }
+}

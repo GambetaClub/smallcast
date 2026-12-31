@@ -70,13 +70,14 @@ export async function play({ create, item, clipboard: held, ops }) {
   waiting = [];
   clipboard = held;
   let error = "";
+  let raised = "";
   let errorTimer;
   let closed = "";
   const root = createRoot(document.body.appendChild(document.createElement("main")));
   const close = (why) => () => (closed ||= why);
   // App.tsx shows an error for six seconds.
   const onError = (why) => {
-    error = why;
+    error = raised = why;
     window.clearTimeout(errorTimer);
     errorTimer = window.setTimeout(() => (error = ""), 6000);
   };
@@ -123,7 +124,7 @@ export async function play({ create, item, clipboard: held, ops }) {
   const look = () => {
     const text = byId("form-text");
     const seen = {
-      closed, calls, focus: focus(), error,
+      closed, calls, focus: focus(), error, raised,
       kind: text ? "snippet" : "quicklink",
       name: value("form-name"), keyword: value("form-keyword"), text: value("form-text"), url: value("form-url"), open_in: value("form-open-in"),
       sensitive: byId("form-sensitive")?.checked ?? null,
@@ -131,6 +132,7 @@ export async function play({ create, item, clipboard: held, ops }) {
       area: text && (masked(text) || text.placeholder),
     };
     calls = [];
+    raised = "";
     return seen;
   };
 

@@ -1,0 +1,196 @@
+namespace smallcast.check
+
+priv const O: (u32, u32) = (31, 'o')
+priv const R: (u32, u32) = (15, 'r')
+priv const SYSTEM: u32 = 0
+priv const PROCESSES: u32 = 1
+priv const MB: u64 = 1_048_576
+/// When the made-up process with this number began.
+priv const BORN: u64 = 1_700_000_000_000_000
+
+/// A Mac that is always a quarter busy, with three processes and two apps of which one never quits. What is done to them is only written down.
+layer smallcast.Machine.MadeUp: smallcast.Machine needs { Mac, std.sys.Clock, std.sys.Fs } {
+    fn system() -> Option<monitor.Reading> { .Some(made_up_reading()) }
+    fn processes() -> Option<monitor.Listing> { .Some(made_up_listing()) }
+    fn quit(pid: u64, started: u64, force: bool) -> bool {
+        if pid >= FIRST_APP { did("force quit $pid $started") } else { Mac.kill(pid, started, if force { 1 } else { 0 }) }
+        true
+    }
+    fn open_apps() -> Vec<launcher.OpenApp> {
+        let home = own_home()
+        let apps: Vec<launcher.OpenApp> = []
+        for (at, name) in [(0u64, "Blue Thing"), (1, "Green Thing")] {
+            let process = launcher.Process { pid: FIRST_APP + at, started: BORN + at }
+            if goes_on(process) { apps.push(launcher.OpenApp { path: std.path.join(home, "Applications/$name.app"), process }) }
+        }
+        apps
+    }
+    fn is_running(process: launcher.Process) -> bool { goes_on(process) }
+    fn hide_app(process: launcher.Process) -> bool {
+        did("hide ${process.pid} ${process.started}")
+        true
+    }
+    fn ask_to_quit(process: launcher.Process) -> smallcast.Asked {
+        did("ask ${process.pid} ${process.started}")
+        if process.pid == FIRST_APP { .Waiting } else { .Refused }
+    }
+    fn openers(path: str) -> Vec<actions.AppChoice> {
+        if path.contains("red") { return [] }
+        [actions.AppChoice { name: "Blue Writer", path: "/made/up/Blue Writer.app", is_default: true }, actions.AppChoice { name: "Oak Editor", path: "/made/up/Oak Editor.app" }]
+    }
+    fn look_at(path: str, _home: str) -> Result<launcher.FileMark, i32> {
+        if path.contains("red") { return .Err(5) }
+        .Ok(launcher.FileMark { folder: path.ends_with("folder"), device: 1, inode: path.len(), born: BORN })
+    }
+    fn trash(path: str, _home: str, mark: launcher.FileMark) -> i32 {
+        did("trash $path ${mark.inode}")
+        0
+    }
+    fn preview(_host: u64, path: str) -> bool {
+        did("preview $path")
+        true
+    }
+    fn is_previewing() -> bool { std.sys.Fs.exists(std.path.join(own_home(), "previewing")) ?? false }
+}
+
+priv const FIRST_APP: u64 = 80_001
+
+priv fn did(what: str) needs { Mac } { Mac.write_down(std.bytes.of_str("$what\n")) }
+
+priv fn own_home() -> str needs { Mac } {
+    let out = std.buf.filled<u8>(1024, 0)
+    let n = Mac.home(mut std.buf.slice_mut<u8>(mut out, 0, 1024))
+    std.text.from_utf8_slice(std.buf.slice<u8>(out, 0, n)) ?? ""
+}
+
+/// What was done to the made-up apps and files.
+priv fn done(home: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(std.path.join(home, "machine.log")) ?? "" }
+
+priv fn goes_on(process: launcher.Process) -> bool needs { Mac, std.sys.Fs } {
+    let log = done(own_home())
+    let ended = log.contains("force quit ${process.pid}") || process.pid == FIRST_APP && log.contains("ask $FIRST_APP")
+    process.started == BORN + process.pid - FIRST_APP && !ended
+}
+
+priv fn made_up_reading() -> monitor.Reading needs { Mac, std.sys.Clock } {
+    let n = Mac.read(SYSTEM).to_u32()
+    let r = monitor.Reading.empty()
+    r.mono_ns = std.sys.Clock.now()
+    r.page_size = MB
+    r.internal_pages = 4096
+    r.wired_pages = 2048
+    r.compressed_pages = 1024
+    r.mem_total = 16384 * MB
+    r.pressure_level = 1
+    r.disk_free = 412_400_000_000
+    r.disk_total = 994_662_584_320
+    r.battery = true
+    r.capacity = 84
+    r.capacity_max = 100
+    r.core_count = 1
+    r.cores[0] = monitor.Core { user: n * 25, idle: n * 75 }
+    r
+}
+
+priv fn made_up_listing() -> monitor.Listing needs { Mac, std.sys.Clock } {
+    let n = Mac.read(PROCESSES)
+    let out: Vec<monitor.Process> = []
+    for (pid, name, port, mb, busy) in [(70_001u64, "alder", 0u64, 100u64, 400u64), (70_002, "birch", 4399, 300, 200), (70_003, "cedar", 0, 900, 1)] {
+        if Mac.killed(0) > 0 && Mac.killed(1) == pid { continue }
+        let p = monitor.Process.new(pid, name.clone(), "/made/up/$name")
+        p.port = port
+        p.mem_mb = mb
+        p.cpu_ns = n * busy * 1_000_000
+        p.started = BORN + pid
+        out.push(move p)
+    }
+    monitor.Listing { mono_ns: std.sys.Clock.now(), processes: out }
+}
+
+priv fn on_monitor(p: smallcast.Panel) -> bool { p.shown && says(p, "Disk Available") }
+
+/// The names on the list as they are drawn, from the top.
+priv fn listed(p: smallcast.Panel) -> str {
+    let out = ""
+    for i in 0..p.scene.slab.v.decl.len() {
+        let text = name_at(p, i)
+        for name in ["alder", "birch", "cedar"] { if text == name || text.starts_with("$name  :") { out.push("$name ") } }
+    }
+    out
+}
+
+/// Counts what is read in a while, once an answer that was still under way has come in.
+priv fn reads_in(mut r: Rig, desk: smallcast.Desk, ms: u64) -> u64 needs { App } {
+    settle(mut r, desk, 100)
+    let before = Mac.reads(SYSTEM) + Mac.reads(PROCESSES)
+    settle(mut r, desk, ms)
+    Mac.reads(SYSTEM) + Mac.reads(PROCESSES) - before
+}
+
+priv fn monitor_screens(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host } {
+    note(mut r, Mac.reads(SYSTEM) + Mac.reads(PROCESSES) == 0, "nothing is read before a screen of the monitor opens")
+    Mac.hang_disk(1)
+    pick(mut r, desk, "htop", "System Monitor")
+    r.expect(desk, "a reading that hangs leaves the screen waiting") { p => says(p, "Reading system activity…") }
+    command(O)
+    r.expect(desk, "and Command O lists the processes all the same") { p => listed(p) == "alder birch cedar " }
+    tap(ESCAPE)
+    r.expect(desk, "Escape goes back to the monitor, which still waits") { p => says(p, "Reading system activity…") }
+    Mac.hang_disk(2)
+    r.expect(desk, "the next reading starts once the first is done") { _ => Mac.reads(SYSTEM) == 2 }
+    settle(mut r, desk, 200)
+    note(mut r, says(r.panel, "Reading system activity…"), "and the first, from the visit before, is dropped")
+    Mac.hang_disk(0)
+    r.expect(desk, "the reading of this visit is shown") { p => on_monitor(p) }
+    close_monitor(mut r, desk)
+
+    pick(mut r, desk, "htop", "System Monitor")
+    r.expect(desk, "System Monitor shows the readings") { p => on_monitor(p) && says(p, "25.0%") && says(p, "7.0 GB") && says(p, "412 GB") && says(p, "84%") }
+    note(mut r, reads_in(mut r, desk, 2200) >= 2, "and reads again every second")
+    command(C)
+    let board = r.panel.board.name.clone()
+    r.expect(desk, "Command C copies the summary") { p => says(p, "Copied system summary") && on_board(board).contains("CPU: 25.0%") }
+    tap(ESCAPE)
+    r.expect(desk, "Escape goes back to the list") { p => is_list(p) }
+    note(mut r, reads_in(mut r, desk, 1500) == 0, "nothing is read after going back")
+
+    pick(mut r, desk, "htop", "System Monitor")
+    r.expect(desk, "System Monitor opens again") { p => on_monitor(p) }
+    Keys.lose_focus()
+    r.expect(desk, "losing focus hides the panel") { p => !p.shown }
+    note(mut r, reads_in(mut r, desk, 1500) == 0, "nothing is read while the panel is hidden")
+    open(mut r, desk)
+    r.expect(desk, "the panel opens with the list again") { p => is_list(p) }
+    pick(mut r, desk, "lsof", "Processes")
+    r.expect(desk, "Processes lists the busiest first") { p => listed(p) == "alder birch cedar " && focused(p) == "Filter processes or :port…" }
+    tap(TAB)
+    r.expect(desk, "Tab sorts by memory") { p => listed(p) == "cedar birch alder " && hinted(p, "Sort by CPU") }
+    typed(":4399")
+    r.expect(desk, "a port finds the process that listens on it") { p => listed(p) == "birch " }
+    Keys.press(C.0, COMMAND | 0x20000, C.1)
+    r.expect(desk, "Command Shift C copies the PID") { p => says(p, "Copied PID 70002") && on_board(board) == "70002" }
+    tap(ENTER)
+    r.expect(desk, "Enter asks before it quits one that listens") { p => says(p, "again to quit birch :4399 (PID 70002)") }
+    tap(ESCAPE)
+    r.expect(desk, "Escape takes the question back and leaves the search") { p => says(p, "Processes") && !says(p, "again to quit") && listed(p) == "birch " }
+    note(mut r, Mac.killed(0) == 0, "and nothing was quit")
+    tap(ENTER)
+    r.expect(desk, "Enter asks again") { p => says(p, "again to quit birch") }
+    tap(ENTER)
+    r.expect(desk, "the second Enter quits it, and the list is read again") { p => says(p, "Sent SIGTERM to PID 70002") && listed(p).is_empty() }
+    note(mut r, Mac.killed(0) == 1 && Mac.killed(1) == 70_002 && Mac.killed(2) == BORN + 70_002 && Mac.killed(3) == 0, "only that process was asked to quit, by its number and its start")
+    tap(ESCAPE)
+    r.expect(desk, "Escape empties the search") { p => listed(p) == "cedar alder " }
+    command(R)
+    r.expect(desk, "Command R reads the list again") { p => says(p, "Refreshed processes") }
+    command(ENTER)
+    r.expect(desk, "Command Enter force quits") { p => says(p, "Force killed PID 70003") && Mac.killed(0) == 2 && Mac.killed(3) == 1 }
+    close_monitor(mut r, desk)
+    note(mut r, reads_in(mut r, desk, 1500) == 0, "nothing is read after the list closed")
+    close(mut r, desk)
+}
+
+priv fn close_monitor(mut r: Rig, desk: smallcast.Desk) needs { App } {
+    tap(ESCAPE)
+    r.expect(desk, "Escape goes back to the list") { p => is_list(p) && p.palette.monitor.screen == .None }
+}

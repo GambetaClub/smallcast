@@ -1,0 +1,362 @@
+namespace timers
+
+pub const SCHEDULED_MAX_S: i64 = 31622400
+priv const DEFAULT_MINUTE: i64 = 540
+
+priv struct Word { start: u64, end: u64, low: str }
+
+@derive(Copy)
+priv enum Day { Miss, Bad, Hit { day: i64, words: u64 } }
+
+@derive(Copy)
+priv struct When { day: Option<i64>, minute: Option<i64>, next: u64, bad: bool }
+
+priv fn words_of(s: str) -> Vec<Word> {
+    let out: Vec<Word> = []
+    let i: u64 = 0
+    while i < s.len() {
+        while i < s.len() && s.byte(i) == ' ' { i += 1 }
+        let start = i
+        while i < s.len() && s.byte(i) != ' ' { i += 1 }
+        if i > start {
+            let end = i
+            while end > start + 1 && s.byte(end - 1) == ',' { end -= 1 }
+            out.push(Word { start, end: i, low: std.text.lower(s[start..end]) })
+        }
+    }
+    out
+}
+
+priv fn number(s: str, at: u64) -> Option<(i64, u64, u64)> {
+    let i = at
+    let value: i64 = 0
+    while i < s.len() && std.text.is_ascii_digit(s.byte(i)) {
+        if i - at < 18 { value = value * 10 + (s.byte(i) - '0').to_i64() }
+        i += 1
+    }
+    let count = i - at
+    if count == 0 || count > 18 { return .None }
+    .Some((value, count, i))
+}
+
+priv fn whole_number(s: str) -> Option<(i64, u64)> {
+    let (value, count, end) = number(s, 0) ?? return .None
+    if end != s.len() { return .None }
+    .Some((value, count))
+}
+
+priv fn clock_word(w: str) -> Option<i64> {
+    if w == "noon" { return .Some(720) }
+    if w == "midnight" { return .Some(0) }
+    let s = if std.text.ends_with(w, "a.m.") { "${w[0..w.len() - 4]}am" }
+        else if std.text.ends_with(w, "p.m.") { "${w[0..w.len() - 4]}pm" }
+        else { w.clone() }
+    let (hour, count, i) = number(s, 0) ?? return .None
+    if count > 2 { return .None }
+    let minute: i64 = 0
+    let colon = i < s.len() && s.byte(i) == ':'
+    if colon {
+        if i + 2 >= s.len() || !std.text.is_ascii_digit(s.byte(i + 1)) || !std.text.is_ascii_digit(s.byte(i + 2)) { return .None }
+        minute = (s.byte(i + 1) - '0').to_i64() * 10 + (s.byte(i + 2) - '0').to_i64()
+        i += 3
+    }
+    if minute > 59 { return .None }
+    if i + 2 == s.len() && s.byte(i + 1) == 'm' && (s.byte(i) == 'a' || s.byte(i) == 'p') {
+        if hour < 1 || hour > 12 { return .None }
+        return .Some((hour % 12 + (if s.byte(i) == 'p' { 12 } else { 0 })) * 60 + minute)
+    }
+    if !colon || hour > 23 || i != s.len() { return .None }
+    .Some(hour * 60 + minute)
+}
+
+priv fn meridiem(w: str) -> Option<str> {
+    if w == "am" || w == "a.m." { .Some("am") }
+    else if w == "pm" || w == "p.m." { .Some("pm") }
+    else { .None }
+}
+
+priv fn has_meridiem(w: str) -> bool {
+    std.text.ends_with(w, "am") || std.text.ends_with(w, "a.m.") || std.text.ends_with(w, "pm") || std.text.ends_with(w, "p.m.")
+}
+
+priv fn clock_at(words: Vec<Word>, i: u64) -> Option<(i64, u64)> {
+    if i >= words.len() { return .None }
+    if i + 1 < words.len() && meridiem(words[i + 1].low) is .Some(half) {
+        if clock_word("${words[i].low}$half") is .Some(minute) { return .Some((minute, 2)) }
+    }
+    let minute = clock_word(words[i].low) ?? return .None
+    .Some((minute, 1))
+}
+
+priv fn month_named(w: str) -> Option<u64> {
+    match w {
+        "jan" | "january" => .Some(1),
+        "feb" | "february" => .Some(2),
+        "mar" | "march" => .Some(3),
+        "apr" | "april" => .Some(4),
+        "may" => .Some(5),
+        "jun" | "june" => .Some(6),
+        "jul" | "july" => .Some(7),
+        "aug" | "august" => .Some(8),
+        "sep" | "sept" | "september" => .Some(9),
+        "oct" | "october" => .Some(10),
+        "nov" | "november" => .Some(11),
+        "dec" | "december" => .Some(12),
+        _ => .None,
+    }
+}
+
+priv fn weekday_named(w: str) -> Option<i64> {
+    match w {
+        "sun" | "sunday" => .Some(0),
+        "mon" | "monday" => .Some(1),
+        "tue" | "tues" | "tuesday" => .Some(2),
+        "wed" | "weds" | "wednesday" => .Some(3),
+        "thu" | "thur" | "thurs" | "thursday" => .Some(4),
+        "fri" | "friday" => .Some(5),
+        "sat" | "saturday" => .Some(6),
+        _ => .None,
+    }
+}
+
+priv fn day_of_month(w: str) -> Option<u64> {
+    let (value, count, end) = number(w, 0) ?? return .None
+    if count > 2 || value < 1 || value > 31 { return .None }
+    let suffix = w[end..w.len()]
+    if suffix != "" && suffix != "st" && suffix != "nd" && suffix != "rd" && suffix != "th" { return .None }
+    .Some(value.to_u64())
+}
+
+priv fn dated(month: u64, day: u64, year: Option<i64>, today: i64, words: u64) -> Day {
+    if year is .Some(y) {
+        if !valid_date(y, month, day) { return .Bad }
+        return .Hit { day: days_from_civil(y, month, day), words }
+    }
+    let (first, _, _) = civil_from_days(today)
+    for y in first..first + 9 {
+        if valid_date(y, month, day) && days_from_civil(y, month, day) >= today {
+            return .Hit { day: days_from_civil(y, month, day), words }
+        }
+    }
+    .Bad
+}
+
+// `7/8` is day then month; a second part over 12 turns it round.
+priv fn numeric_date(w: str, today: i64) -> Day {
+    let (a, a_count, a_end) = number(w, 0) ?? return .Miss
+    if a_end == w.len() { return .Miss }
+    if a_count == 4 && w.byte(a_end) == '-' {
+        if w.len() != 10 || w.byte(7) != '-' { return .Bad }
+        let (month, month_count) = whole_number(w[5..7].clone()) ?? return .Bad
+        let (day, day_count) = whole_number(w[8..10].clone()) ?? return .Bad
+        if month_count != 2 || day_count != 2 || !valid_date(a, month.to_u64(), day.to_u64()) { return .Bad }
+        return .Hit { day: days_from_civil(a, month.to_u64(), day.to_u64()), words: 1 }
+    }
+    if w.byte(a_end) != '/' { return .Miss }
+    let (b, b_count, b_end) = number(w, a_end + 1) ?? return .Bad
+    if a_count > 2 || b_count > 2 { return .Bad }
+    let year: Option<i64> = .None
+    if b_end < w.len() {
+        if w.byte(b_end) != '/' { return .Bad }
+        let (y, y_count) = whole_number(w[b_end + 1..w.len()].clone()) ?? return .Bad
+        if y_count != 4 { return .Bad }
+        year = .Some(y)
+    }
+    let month = if b > 12 { a } else { b }
+    let day = if b > 12 { b } else { a }
+    dated(month.to_u64(), day.to_u64(), year, today, 1)
+}
+
+priv fn calendar_date(words: Vec<Word>, i: u64, today: i64) -> Day {
+    let numeric = numeric_date(words[i].low, today)
+    if !(numeric is .Miss) { return numeric }
+    if i + 1 >= words.len() { return .Miss }
+    let month: u64 = 0
+    let day_at = i
+    if month_named(words[i].low) is .Some(found) {
+        month = found
+        day_at = i + 1
+    } else {
+        month = month_named(words[i + 1].low) ?? return .Miss
+    }
+    let w = words[day_at].low.clone()
+    if w.len() > 1 && w.byte(0) == '-' && std.text.is_ascii_digit(w.byte(1)) { return .Bad }
+    if w.len() == 0 || !std.text.is_ascii_digit(w.byte(0)) { return .Miss }
+    let day = day_of_month(w) ?? return .Bad
+    if i + 2 < words.len() && whole_number(words[i + 2].low) is .Some((year, count)) {
+        if count != 4 { return .Bad }
+        return dated(month, day, .Some(year), today, 3)
+    }
+    dated(month, day, .None, today, 2)
+}
+
+priv fn date_at(words: Vec<Word>, i: u64, today: i64) -> Day {
+    let w = words[i].low.clone()
+    if w == "today" { return .Hit { day: today, words: 1 } }
+    if w == "tomorrow" || w == "tmr" || w == "tmrw" { return .Hit { day: today + 1, words: 1 } }
+    let this_weekday = weekday_of(today)
+    if (w == "next" || w == "this") && i + 1 < words.len() {
+        let wanted = weekday_named(words[i + 1].low) ?? return .Miss
+        let ahead = floor_mod(wanted - this_weekday, 7)
+        return .Hit { day: today + (if ahead == 0 && w == "next" { 7 } else { ahead }), words: 2 }
+    }
+    if weekday_named(w) is .Some(wanted) {
+        if i + 1 < words.len() {
+            match calendar_date(words, i + 1, today) {
+                .Hit { day, words: n } => return if weekday_of(day) == wanted { .Hit { day, words: n + 1 } } else { .Bad },
+                .Bad => return .Bad,
+                .Miss => (),
+            }
+        }
+        let ahead = floor_mod(wanted - this_weekday, 7)
+        return .Hit { day: today + (if ahead == 0 { 7 } else { ahead }), words: 1 }
+    }
+    calendar_date(words, i, today)
+}
+
+priv fn scan_when(words: Vec<Word>, from: u64, today: i64) -> When {
+    let day: Option<i64> = .None
+    let minute: Option<i64> = .None
+    let i = from
+    for _ in 0..2 {
+        if i >= words.len() { break () }
+        let w = words[i].low.clone()
+        if minute is .None {
+            let at = if w == "at" && i + 1 < words.len() { i + 1 } else { i }
+            if clock_at(words, at) is .Some((found, n)) {
+                minute = .Some(found)
+                i = at + n
+                continue
+            }
+        }
+        if day is .None {
+            let at = if w == "on" && i + 1 < words.len() { i + 1 } else { i }
+            match date_at(words, at, today) {
+                .Hit { day: found, words: n } => {
+                    day = .Some(found)
+                    i = at + n
+                    continue
+                }
+                .Bad => return When { day: .None, minute: .None, next: i, bad: true },
+                .Miss => (),
+            }
+        }
+        break ()
+    }
+    When { day, minute, next: i, bad: false }
+}
+
+priv fn first_after(day: i64, minute: i64, now: Now, zone: Zone) -> Option<i64> {
+    let (first, second) = zone.instants(day * DAY_S + minute * 60)
+    if first * 1000 > now.wall_ms { return .Some(first) }
+    let later = second ?? return .None
+    if later * 1000 > now.wall_ms { .Some(later) } else { .None }
+}
+
+priv fn resolve(when: When, now: Now, zone: Zone) -> Option<i64> {
+    let today = local_day(floor_div(now.wall_ms, 1000), zone)
+    let found: Option<i64> = .None
+    if when.day is .Some(day) {
+        found = first_after(day, when.minute ?? DEFAULT_MINUTE, now, zone)
+    } else {
+        let minute = when.minute ?? return .None
+        found = first_after(today, minute, now, zone)
+        if found is .None { found = first_after(today + 1, minute, now, zone) }
+    }
+    let at = found ?? return .None
+    if at * 1000 - now.wall_ms > SCHEDULED_MAX_S * 1000 { return .None }
+    .Some(at * 1000)
+}
+
+priv fn scheduled_label(raw: str) -> str {
+    let t = label_after(raw, 0)
+    if t.len() == 0 { return "" }
+    let low = std.text.lower(t)
+    if std.text.starts_with(low, "to ") { return cut_label(std.text.trim(t[3..t.len()])) }
+    if low == "to" { "" } else { t }
+}
+
+priv fn in_span(s: str, at: u64) -> Option<(i64, u64)> {
+    let start = skip_spaces(s, at)
+    if digits(s, start) is .Some((n, number_end)) {
+        let unit_at = skip_spaces(s, number_end)
+        let unit_end = letters_end(s, unit_at)
+        if unit_end > unit_at && word_ends(s, unit_end) {
+            let unit = std.text.lower(s[unit_at..unit_end])
+            if unit == "d" || unit == "day" || unit == "days" {
+                let secs = n * DAY_S
+                if secs < 1 || secs > SCHEDULED_MAX_S { return .None }
+                return .Some((secs, unit_end))
+            }
+        }
+    }
+    duration(s, start)
+}
+
+priv fn relative(kind: Kind, secs: i64, label: str, now: Now) -> Entry {
+    Entry { kind, ms: secs * 1000, ends_ms: now.wall_ms + secs * 1000, label: label.clone() }
+}
+
+priv fn absolute(kind: Kind, ends_ms: i64, label: str, now: Now) -> Entry {
+    Entry { kind, ms: ends_ms - now.wall_ms, ends_ms, label: label.clone(), by_clock: true }
+}
+
+priv fn day_word(w: str) -> bool {
+    w == "tomorrow" || w == "tmr" || w == "tmrw" || w == "today" || weekday_named(w).is_some()
+}
+
+// `remind me to <what> <when>`: the earliest clause that runs to the end wins.
+priv fn time_last(body: str, words: Vec<Word>, kind: Kind, now: Now, zone: Zone) -> Option<Entry> {
+    if words.len() < 3 || words[0].low != "to" { return .None }
+    let today = local_day(floor_div(now.wall_ms, 1000), zone)
+    let k = words.len()
+    while k > 2 {
+        k -= 1
+        let w = words[k].low.clone()
+        if w == "in" && k + 1 < words.len() && in_span(body, words[k + 1].start) is .Some((secs, end)) && skip_spaces(body, end) == body.len() {
+            return .Some(relative(kind, secs, scheduled_label(body[words[1].start..words[k].start]), now))
+        }
+        if w != "at" && w != "on" && !day_word(w) { continue }
+        let when = scan_when(words, k, today)
+        if when.bad || when.next != words.len() || (when.day is .None && when.minute is .None) { continue }
+        if k > 2 {
+            let before = words[k - 1].low.clone()
+            if w != "on" && when.day is .Some && before == "on" { continue }
+            if w == "at" && when.day is .None && day_word(before) { continue }
+        }
+        if resolve(when, now, zone) is .Some(ends) {
+            return .Some(absolute(kind, ends, scheduled_label(body[words[1].start..words[k].start]), now))
+        }
+    }
+    .None
+}
+
+priv fn scheduled(raw: str, kind: Kind, now: Now, zone: Zone) -> Option<Entry> {
+    let body = std.text.trim(raw)
+    if body.len() == 0 { return .None }
+    if std.text.starts_with(std.text.lower(body), "in ") {
+        let (secs, end) = in_span(body, 3) ?? return .None
+        let label = if end < body.len() { scheduled_label(body[end..body.len()]) } else { "" }
+        return .Some(relative(kind, secs, label, now))
+    }
+    let words = words_of(body)
+    if words.len() == 0 { return .None }
+    let when = scan_when(words, 0, local_day(floor_div(now.wall_ms, 1000), zone))
+    if when.bad { return .None }
+    if when.day is .Some || when.minute is .Some {
+        let ends = resolve(when, now, zone) ?? return .None
+        let label = if when.next < words.len() { scheduled_label(body[words[when.next].start..body.len()]) } else { "" }
+        return .Some(absolute(kind, ends, label, now))
+    }
+    if kind != .Reminder { return .None }
+    time_last(body, words, kind, now, zone)
+}
+
+priv fn names_a_time(t: str) -> bool {
+    let words = words_of(t)
+    if words.len() == 0 { return false }
+    if words[0].low == "at" && words.len() >= 2 && clock_at(words, 1).is_some() { return true }
+    let first = words[0].low.clone()
+    let marked = has_meridiem(first) || (words.len() >= 2 && meridiem(words[1].low).is_some()) || first == "noon" || first == "midnight"
+    marked && clock_at(words, 0).is_some()
+}

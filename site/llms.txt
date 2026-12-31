@@ -1,0 +1,21 @@
+# smallcast
+
+> smallcast is a keyboard launcher for macOS. One shortcut opens apps, finds files, pastes snippets, opens quicklinks and brings back copied text. It is written in Blood, free, and open source under the MIT license.
+
+## Overview
+
+- [Website](https://gambetaclub.github.io/smallcast/): What it does, how fast it is, and the download.
+- [Source code](https://github.com/GambetaClub/smallcast): Features, shortcuts, privacy and how to build it.
+- [Speed and memory](https://github.com/GambetaClub/smallcast/blob/main/docs/speed.md): All measurements, and how they were made.
+- [Blood](https://github.com/anomalyco/blood): The language smallcast is written in.
+
+## Download (v0.5.0)
+
+- [Disk image](https://github.com/GambetaClub/smallcast/releases/latest/download/smallcast.dmg): 4.4 MB. macOS 15 or later on Apple silicon. Signed, checked by Apple, and it updates itself.
+- [Archive](https://github.com/GambetaClub/smallcast/releases/download/v0.5.0/smallcast-0.5.0.zip): 4.6 MB, the same app.
+
+## Good to know
+
+- File search needs [fsearch](https://github.com/noahdunnagan/fsearch), a separate program, at `~/.local/bin/fsearch`.
+- Data is kept in plain files in `~/Library/Application Support/smallcast-blood`. There is no telemetry.
+- smallcast goes online to look for updates, and to push a backup to a git repository if the user sets one up.

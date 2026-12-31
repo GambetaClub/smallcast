@@ -1,0 +1,136 @@
+namespace actions
+
+@derive(Copy, Eq, std.Show)
+pub enum Id {
+    Open, OpenWith, Hide, Restart, Quit, ForceQuit, Uninstall,
+    QuickLook, Reveal, CopyName, CopyPath, OpenInTerminal, AnalyzeStorage, CopyFile, PasteFile, Trash, ToggleGrid, UseInOpenDialog, CopyForOpenDialog,
+    PasteSnippet, CopySnippet, EditSnippet, CreateSnippet, NewSnippetFromClipboard, DeleteSnippet,
+    OpenQuicklink, FocusSearch, CopyUrl, EditQuicklink, NewQuicklink, SaveTab, EditQuicklinksFile, DeleteQuicklink,
+    Paste, CopyResult, CopyImageText, OpenLink, CopyMarkdownLink, CopyLinkBody, PinClip, DeleteClip, ClearClips,
+    PastePlain, PasteCleanUrl, PastePrettyJson, PasteSingleLine, PasteTrimmed, PasteTitleCase, PasteUpper, PasteLower,
+    SaveAsSnippet, AskAi, StackAdd, OpenDeck, StackPasteNext, StackClear, PasteTogetherLines, PasteTogetherMarkdown,
+    Run, SwitchBoth, CopySkill, OpenInEditor,
+    RefreshPrice, FollowPrice,
+    OpenSetting, RecordShortcut, UseCmdSpace, UseOptSpace, UseCtrlSpace, DoubleCmd, DoubleOpt, DoubleCtrl, DoubleShift, ResetShortcut,
+    ResetQuery, ResetRanking, MoveUp, MoveDown, ToggleFavorite, Exclude,
+    SetAlias, ClearAlias, SetShortcut, ClearShortcut,
+    CustomizeWidgets, Import, UndoImport,
+    CopyImage,
+    OpenProcesses, CopySummary, RefreshSystem, OpenAddress, CopyAddress, QuitProcess, KillProcess, CopyPid, RefreshProcesses, SortProcesses,
+}
+
+pub struct Action {
+    pub id: Id
+    pub title: str
+    pub icon: str
+    /// As it is written on the key caps, or empty.
+    pub shortcut: str
+    /// Words the filter also finds it by.
+    pub keywords: str
+    pub group: u8
+    pub dangerous: bool
+    /// The app asks before it does this.
+    pub asks: bool
+}
+
+pub fn is_dangerous(id: Id) -> bool {
+    match id {
+        .Quit | .ForceQuit | .Uninstall | .ClearShortcut | .ClearAlias | .DeleteClip | .ClearClips | .DeleteSnippet | .DeleteQuicklink | .Trash | .StackClear | .Exclude | .QuitProcess | .KillProcess => true,
+        _ => false,
+    }
+}
+
+@derive(Copy, Eq)
+pub enum Key { Up, Down, Left, Right, Home, End, PageUp, PageDown, Enter, Escape, Backspace, Delete, Tab, Char { c: std.text.Char } }
+
+@derive(Copy)
+pub struct Mods { pub cmd: bool = false, pub shift: bool = false, pub opt: bool = false, pub ctrl: bool = false }
+
+@derive(Copy)
+pub struct Press { pub key: Key, pub mods: Mods = Mods {}, pub repeat: bool = false }
+
+/// The press of a key that these menus know.
+pub fn press_of(key: ui.KeyIn, mods: ui.Mods, repeat: bool) -> Option<Press> {
+    let known: Key = match key {
+        .Up => .Up, .Down => .Down, .Left => .Left, .Right => .Right, .Home => .Home, .End => .End, .PageUp => .PageUp, .PageDown => .PageDown
+        .Enter => .Enter, .Escape => .Escape, .Backspace => .Backspace, .Delete => .Delete, .Tab => .Tab
+        .Space => .Char(std.text.Char(' '))
+        .Char { ch } => .Char(std.text.Char(ch))
+        .F { .. } | .Hotkey { .. } => return .None
+    }
+    .Some(Press { key: known, mods: Mods { cmd: mods.cmd, shift: mods.shift, opt: mods.opt, ctrl: mods.ctrl }, repeat })
+}
+
+fn only_cmd(m: Mods) -> bool { m.cmd && !m.shift && !m.opt && !m.ctrl }
+
+fn lower(c: std.text.Char) -> std.text.Char { std.text.lower_char(c) }
+
+fn letter(p: Press, want: u32) -> bool { p.key is .Char { c } && lower(c) == want }
+
+priv fn lower_ascii(b: u8) -> u32 { if std.text.is_ascii_upper(b) { b.to_u32() + 32 } else { b.to_u32() } }
+
+/// The characters of `⌘⇧C` are its modifiers and then one key.
+pub fn matches(shortcut: str, p: Press) -> bool {
+    let mods = Mods {}
+    let at: u64 = 0
+    while at + 3 <= shortcut.len() {
+        let mark: view str = shortcut[at..at + 3]
+        if mark == "⌘" { mods.cmd = true } else if mark == "⇧" { mods.shift = true } else if mark == "⌥" { mods.opt = true } else if mark == "⌃" { mods.ctrl = true } else { break }
+        at += 3
+    }
+    let m = p.mods
+    // Ranking is reset with or without Shift.
+    if m.cmd != mods.cmd || (m.shift != mods.shift && !(mods.ctrl && !mods.cmd && p.key is .Char { .. })) || m.opt != mods.opt || m.ctrl != mods.ctrl { return false }
+    let name: view str = shortcut[at..shortcut.len()]
+    match p.key {
+        .Enter => name == "↵",
+        .Backspace => name == "⌫",
+        .Up => name == "↑",
+        .Down => name == "↓",
+        .Tab => name == "⇥",
+        .Char { c } => name.len() == 1 && std.text.is_ascii_alnum(name.byte(0)) && lower(c) == lower_ascii(name.byte(0)),
+        _ => false,
+    }
+}
+
+/// The action of the row that owns this shortcut.
+pub fn owner(actions: [Action], shortcut: str) -> Option<Id> {
+    for a in actions { if a.shortcut == shortcut { return .Some(a.id) } }
+    .None
+}
+
+pub fn has(actions: [Action], id: Id) -> bool {
+    for a in actions { if a.id == id { return true } }
+    false
+}
+
+/// What ⌘C, or with `shift` ⌘⇧C, copies from the row. Some rows copy under chords their menu does not show.
+pub fn copy_action(actions: [Action], shift: bool) -> Option<Id> {
+    if owner(actions, if shift { "⌘⇧C" } else { "⌘C" }) is .Some(id) { return .Some(id) }
+    if has(actions, .CopySnippet) { return .Some(.CopySnippet) }
+    if has(actions, .CopySkill) { return if shift { .Some(.CopySkill) } else { .Some(.CopyPath) } }
+    if has(actions, .CopyResult) { return .Some(.CopyResult) }
+    if shift && has(actions, .CopyUrl) { return .Some(.CopyUrl) }
+    if shift && has(actions, .CopyImage) { return .Some(.CopyImage) }
+    if shift && has(actions, .CopyPath) { return .Some(.CopyPath) }
+    .None
+}
+
+/// A shortcut pressed while the menu is closed; plain Return stays with the list. `query_empty` is the list's search field.
+pub fn shortcut(actions: [Action], p: Press, query_empty: bool, place: Place) -> Option<Id> {
+    let m = p.mods
+    let root = place == .FirstList
+    if m.cmd && !m.opt && !m.ctrl && letter(p, 'c') { return copy_action(actions, m.shift) }
+    if p.key is .Enter && !m.cmd && !m.shift && !m.opt && !m.ctrl { return .None }
+    // In the lists ⌘⇧⌫ deletes as ⌘⌫ does.
+    let pressed = if !root && m.cmd && p.key is .Backspace { Press { key: p.key, mods: Mods { cmd: true, opt: m.opt, ctrl: m.ctrl }, repeat: p.repeat } } else { p }
+    for a in actions {
+        if !matches(a.shortcut, pressed) { continue }
+        if p.key is .Backspace {
+            if p.repeat { return .None }
+            if m.cmd && (!query_empty || (root && a.id != .Quit && a.id != .ForceQuit)) { return .None }
+        }
+        return .Some(a.id)
+    }
+    .None
+}

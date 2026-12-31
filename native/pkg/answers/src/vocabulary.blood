@@ -1,0 +1,215 @@
+namespace answers
+
+@derive(Eq, Copy)
+enum Func { Sqrt, Cbrt, Abs, Sin, Cos, Tan, Asin, Acos, Atan, Log10, Log2, Ln, Exp, Floor, Ceil, Round, Min, Max }
+
+@derive(Eq, Copy)
+enum SumWord {
+    None, Of, Off, On, Over, Times, Plus, Minus, Mod, Divided, Squared, Cubed, Pi, Tau, Euler,
+    Call { func: Func },
+    Scale { up: u8, down: u8 },
+    Shift { places: u8 },
+    Radix { base: u8 },
+}
+
+@derive(Eq, Copy)
+enum Span { Minute, Hour, Day, BusinessDay, Week, Month, Year }
+
+@derive(Eq, Copy)
+enum Holiday { NewYear, Valentine, Halloween, Thanksgiving, ChristmasEve, Christmas, NewYearsEve }
+
+@derive(Eq, Copy)
+enum DateWord {
+    None, Today, Tomorrow, Yesterday, Start, Beginning, End, Next, Last, This,
+    Month { number: u8 },
+    Weekday { index: u8 },
+    Holiday { day: Holiday },
+    Unit { span: Span, full: bool },
+}
+
+const NONE: u8 = 255
+const STARTS_DATE: u8 = 1
+const STARTS_SUM: u8 = 2
+const STARTS_COLOR: u8 = 4
+const STARTS_CITY: u8 = 8
+
+@derive(Copy)
+struct Word {
+    a: u64 = 0,
+    b: u64 = 0,
+    sum: SumWord = .None,
+    date: DateWord = .None,
+    starts: u8 = 0,
+    city: u8 = NONE,
+    unit: u8 = NONE,
+    color: u8 = NONE,
+}
+
+priv const SLOTS: u64 = 2048
+priv const LONGEST: u64 = 16
+
+priv const SUM_WORDS: [(str, SumWord); 60] = [
+    ("of", .Of), ("off", .Off), ("on", .On), ("over", .Over), ("times", .Times), ("plus", .Plus), ("minus", .Minus),
+    ("mod", .Mod), ("divided", .Divided), ("squared", .Squared), ("cubed", .Cubed), ("pi", .Pi), ("tau", .Tau), ("e", .Euler),
+    ("half", .Scale { up: 1, down: 2 }), ("quarter", .Scale { up: 1, down: 4 }), ("third", .Scale { up: 1, down: 3 }),
+    ("double", .Scale { up: 2, down: 1 }), ("triple", .Scale { up: 3, down: 1 }),
+    ("sqrt", .Call { func: .Sqrt }), ("cbrt", .Call { func: .Cbrt }), ("abs", .Call { func: .Abs }), ("sin", .Call { func: .Sin }),
+    ("cos", .Call { func: .Cos }), ("tan", .Call { func: .Tan }), ("asin", .Call { func: .Asin }), ("acos", .Call { func: .Acos }),
+    ("atan", .Call { func: .Atan }), ("log", .Call { func: .Log10 }), ("log10", .Call { func: .Log10 }), ("log2", .Call { func: .Log2 }),
+    ("ln", .Call { func: .Ln }), ("exp", .Call { func: .Exp }), ("floor", .Call { func: .Floor }), ("ceil", .Call { func: .Ceil }),
+    ("round", .Call { func: .Round }), ("min", .Call { func: .Min }), ("max", .Call { func: .Max }),
+    ("thousand", .Shift { places: 3 }), ("thousands", .Shift { places: 3 }), ("mn", .Shift { places: 6 }), ("mil", .Shift { places: 6 }),
+    ("million", .Shift { places: 6 }), ("millions", .Shift { places: 6 }), ("bn", .Shift { places: 9 }), ("bil", .Shift { places: 9 }),
+    ("billion", .Shift { places: 9 }), ("billions", .Shift { places: 9 }), ("tn", .Shift { places: 12 }), ("tril", .Shift { places: 12 }),
+    ("trillion", .Shift { places: 12 }), ("trillions", .Shift { places: 12 }),
+    ("hex", .Radix { base: 16 }), ("hexadecimal", .Radix { base: 16 }), ("bin", .Radix { base: 2 }), ("binary", .Radix { base: 2 }),
+    ("oct", .Radix { base: 8 }), ("octal", .Radix { base: 8 }), ("dec", .Radix { base: 10 }), ("decimal", .Radix { base: 10 }),
+]
+
+priv const DATE_WORDS: [(str, DateWord); 86] = [
+    ("today", .Today), ("now", .Today), ("tomorrow", .Tomorrow), ("tmr", .Tomorrow), ("tmrw", .Tomorrow), ("yesterday", .Yesterday),
+    ("start", .Start), ("beginning", .Beginning), ("end", .End), ("next", .Next), ("last", .Last), ("previous", .Last), ("this", .This),
+    ("jan", .Month { number: 1 }), ("january", .Month { number: 1 }), ("feb", .Month { number: 2 }), ("february", .Month { number: 2 }),
+    ("mar", .Month { number: 3 }), ("march", .Month { number: 3 }), ("apr", .Month { number: 4 }), ("april", .Month { number: 4 }),
+    ("may", .Month { number: 5 }), ("jun", .Month { number: 6 }), ("june", .Month { number: 6 }), ("jul", .Month { number: 7 }),
+    ("july", .Month { number: 7 }), ("aug", .Month { number: 8 }), ("august", .Month { number: 8 }), ("sep", .Month { number: 9 }),
+    ("sept", .Month { number: 9 }), ("september", .Month { number: 9 }), ("oct", .Month { number: 10 }), ("october", .Month { number: 10 }),
+    ("nov", .Month { number: 11 }), ("november", .Month { number: 11 }), ("dec", .Month { number: 12 }), ("december", .Month { number: 12 }),
+    ("sun", .Weekday { index: 0 }), ("sunday", .Weekday { index: 0 }), ("mon", .Weekday { index: 1 }), ("monday", .Weekday { index: 1 }),
+    ("tue", .Weekday { index: 2 }), ("tues", .Weekday { index: 2 }), ("tuesday", .Weekday { index: 2 }), ("wed", .Weekday { index: 3 }),
+    ("weds", .Weekday { index: 3 }), ("wednesday", .Weekday { index: 3 }), ("thu", .Weekday { index: 4 }), ("thur", .Weekday { index: 4 }),
+    ("thurs", .Weekday { index: 4 }), ("thursday", .Weekday { index: 4 }), ("fri", .Weekday { index: 5 }), ("friday", .Weekday { index: 5 }),
+    ("sat", .Weekday { index: 6 }), ("saturday", .Weekday { index: 6 }),
+    ("new year", .Holiday { day: .NewYear }), ("new years", .Holiday { day: .NewYear }), ("new years day", .Holiday { day: .NewYear }),
+    ("valentine", .Holiday { day: .Valentine }), ("valentines", .Holiday { day: .Valentine }), ("valentines day", .Holiday { day: .Valentine }),
+    ("halloween", .Holiday { day: .Halloween }), ("thanksgiving", .Holiday { day: .Thanksgiving }), ("thanksgiving day", .Holiday { day: .Thanksgiving }),
+    ("christmas eve", .Holiday { day: .ChristmasEve }), ("christmas", .Holiday { day: .Christmas }), ("christmas day", .Holiday { day: .Christmas }),
+    ("xmas", .Holiday { day: .Christmas }), ("new years eve", .Holiday { day: .NewYearsEve }), ("nye", .Holiday { day: .NewYearsEve }),
+    ("minute", .Unit { span: .Minute, full: false }), ("hour", .Unit { span: .Hour, full: true }), ("hours", .Unit { span: .Hour, full: true }),
+    ("day", .Unit { span: .Day, full: true }), ("days", .Unit { span: .Day, full: true }),
+    ("business day", .Unit { span: .BusinessDay, full: true }), ("business days", .Unit { span: .BusinessDay, full: true }),
+    ("weekday", .Unit { span: .BusinessDay, full: true }), ("weekdays", .Unit { span: .BusinessDay, full: true }),
+    ("week", .Unit { span: .Week, full: true }), ("weeks", .Unit { span: .Week, full: true }),
+    ("month", .Unit { span: .Month, full: true }), ("months", .Unit { span: .Month, full: true }),
+    ("year", .Unit { span: .Year, full: true }), ("years", .Unit { span: .Year, full: true }), ("minutes", .Unit { span: .Minute, full: false }),
+]
+
+priv const SHORT_SPANS: [(str, Span); 14] = [
+    ("m", .Minute), ("min", .Minute), ("mins", .Minute), ("h", .Hour), ("hr", .Hour), ("hrs", .Hour), ("d", .Day), ("w", .Week),
+    ("wk", .Week), ("wks", .Week), ("mo", .Month), ("y", .Year), ("yr", .Year), ("yrs", .Year),
+]
+
+priv const DATE_STARTS: str = "is|leap|iso|current|what|how|in|time|difference|business|ts|epoch|unix|timestamp"
+priv const SUM_STARTS: str = "percent|percentage|increase|decrease"
+priv const COLOR_STARTS: str = "rgb|rgba|hsl|hsla|oklch"
+
+const VOCABULARY: [Word; 2048] = build()
+
+@inline
+@overflow(wrap)
+fn key_of(s: [u8]) -> (u64, u64) {
+    let a: u64 = 0
+    let b: u64 = 0
+    for i in 0..s.len() {
+        let c = (s[i] | 32).to_u64()
+        if i < 8 { a = a | (c << (8 * i)) } else { b = b | (c << (8 * (i - 8))) }
+    }
+    (a, b)
+}
+
+@inline
+@overflow(wrap)
+priv fn slot_of(a: u64, b: u64) -> u64 { ((a ^ (b * 0x9e3779b97f4a7c15)) * 0xff51afd7ed558ccd) >> 53 }
+
+@inline
+fn slot_for(words: [Word], a: u64, b: u64) -> u64 {
+    let at = slot_of(a, b)
+    while words[at].a != 0 && (words[at].a != a || words[at].b != b) { at = (at + 1) % SLOTS }
+    at
+}
+
+fn find_word(s: [u8]) -> Word {
+    if s.len() == 0 || s.len() > LONGEST { return Word {} }
+    let (a, b) = key_of(s)
+    VOCABULARY[slot_for(VOCABULARY, a, b)]
+}
+
+priv fn enter(mut words: [Word; 2048], text: [u8]) -> u64 {
+    let (a, b) = key_of(text)
+    let at = slot_for(words, a, b)
+    words[at].a = a
+    words[at].b = b
+    at
+}
+
+priv fn letters_end(s: [u8], from: u64) -> u64 {
+    let at = from
+    while at < s.len() && is_letter(s[at]) { at += 1 }
+    at
+}
+
+priv fn enter_start(mut words: [Word; 2048], text: [u8], starts: u8) {
+    let at = enter(mut words, text[0..letters_end(text, 0)])
+    words[at].starts = words[at].starts | starts
+}
+
+fn next_spelling(names: [u8], from: u64) -> u64 {
+    let at = from
+    while at < names.len() && names[at] != '|' { at += 1 }
+    at
+}
+
+priv fn build() -> [Word; 2048] {
+    let words: [Word; 2048] = [Word {}; 2048]
+    for i in 0..SUM_WORDS.len() {
+        let at = enter(mut words, SUM_WORDS[i].0)
+        words[at].sum = SUM_WORDS[i].1
+        enter_start(mut words, SUM_WORDS[i].0, STARTS_SUM)
+    }
+    for i in 0..DATE_WORDS.len() {
+        let at = enter(mut words, DATE_WORDS[i].0)
+        words[at].date = DATE_WORDS[i].1
+        enter_start(mut words, DATE_WORDS[i].0, STARTS_DATE)
+    }
+    for i in 0..SHORT_SPANS.len() {
+        let at = enter(mut words, SHORT_SPANS[i].0)
+        words[at].date = .Unit { span: SHORT_SPANS[i].1, full: false }
+    }
+    for i in 0..CITIES.len() {
+        let names: [u8] = CITIES[i].spelled
+        let from: u64 = 0
+        while from < names.len() {
+            let end = next_spelling(names, from)
+            let at = enter(mut words, names[from..end])
+            words[at].city = i.to_u8()
+            enter_start(mut words, names[from..end], STARTS_CITY)
+            from = end + 1
+        }
+    }
+    for i in 0..UNITS.len() {
+        let names: [u8] = UNITS[i].spelled
+        let from: u64 = 0
+        while from < names.len() {
+            let end = next_spelling(names, from)
+            let at = enter(mut words, names[from..end])
+            words[at].unit = i.to_u8()
+            from = end + 1
+        }
+    }
+    for i in 0..COLORS.len() {
+        let at = enter(mut words, COLORS[i].0)
+        words[at].color = i.to_u8()
+        words[at].starts = words[at].starts | STARTS_COLOR
+    }
+    let lists: [(str, u8); 3] = [(DATE_STARTS, STARTS_DATE), (SUM_STARTS, STARTS_SUM), (COLOR_STARTS, STARTS_COLOR)]
+    for i in 0..lists.len() {
+        let names: [u8] = lists[i].0
+        let from: u64 = 0
+        while from < names.len() {
+            let end = next_spelling(names, from)
+            enter_start(mut words, names[from..end], lists[i].1)
+            from = end + 1
+        }
+    }
+    words
+}

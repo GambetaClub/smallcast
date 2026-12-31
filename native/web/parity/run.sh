@@ -1,5 +1,5 @@
 #!/bin/sh
-# Compares the committed site/demo/smallcast.wasm with the launcher built for this Mac, on the same invented data.
+# Compares the committed site/demo/smallcast.wasm.gz with the launcher built for this Mac, on the same invented data.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 : "${BLOOD:=blood}"

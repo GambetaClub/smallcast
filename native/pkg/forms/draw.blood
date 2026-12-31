@@ -1,11 +1,37 @@
 namespace forms
 
-const PAGE_PAD: f32 = 14.0
-const TEXT_H: f32 = 120.0
+const TITLE_H: f32 = 22.0
+const LABEL_GAP: f32 = 14.0
+const LABEL_Y: f32 = 5.0
+const LABEL_H: f32 = 20.0
+const SNIPPET_X: f32 = 130.0
+const SNIPPET_RIGHT: f32 = 68.0
+const SNIPPET_GAP: f32 = 10.0
+const SNIPPET_TOP: f32 = 66.0
+const TEXT_H: f32 = 162.0
+const TEXT_GAP: f32 = 8.0
+const SENSITIVE_H: f32 = 64.0
+const LINK_X: f32 = 162.0
+const LINK_W: f32 = 460.0
+const LINK_KEYWORD_W: f32 = 190.0
+const LINK_LABEL_X: f32 = 56.0
+const LINK_TOP: f32 = 96.0
+const LINK_GAP: f32 = 18.0
+const LINK_NOTE_GAP: f32 = 14.0
+const NOTE_Y: f32 = 390.0
+const NOTE_H: f32 = 18.0
 
 priv fn shortcuts(f: Form, mut v: ui.View<Msg>) {
     v.key(.Tab, ui.Mods {}, .Tab { back: false })
     v.key(.Tab, ui.Mods { shift: true }, .Tab { back: true })
+    if f.stop != .Text {
+        v.key(.Up, ui.Mods {}, .Tab { back: true })
+        v.key(.Down, ui.Mods {}, .Tab { back: false })
+    } else {
+        v.key(.Enter, ui.Mods { opt: true }, .Break)
+    }
+    v.key(.Enter, ui.Mods {}, .Return)
+    v.key(.Char('s'), ui.Mods { cmd: true }, .Save)
     for bits in 0u32..16 {
         let mods = ui.Mods { cmd: bits & 1 != 0, ctrl: bits & 2 != 0, shift: bits & 4 != 0, opt: bits & 8 != 0 }
         v.key(.Escape, mods, .Escape)
@@ -18,90 +44,142 @@ priv fn shortcuts(f: Form, mut v: ui.View<Msg>) {
 }
 
 priv fn header(f: Form, mut v: ui.View<Msg>, c: look.Colors) {
-    let title = look.text_style(mut v, 14.0, ui.FACE_MEDIUM, c.ink)
-    v.row("header", ui.Box { gap: 8.0, align: .Center, pad: ui.Insets { left: PAGE_PAD, top: 12.0, right: PAGE_PAD, bottom: 8.0 } }) { mut v =>
-        v.text_box("title", if f.editing.is_some() { "Edit item" } else { "New item" }, .Fill, .Hug, title)
+    let title = look.text_style(mut v, look.TYPE_HEADLINE, look.WEIGHT_HEADLINE, c.title_selected)
+    v.row("header", look.header_box()) { mut v =>
+        look.back(mut v, c, .Cancel)
+        v.text_box("title", f.heading(), .Fill, .Fixed(TITLE_H), title)
         if f.editing.is_none() {
             look.choice(mut v, "kind", ["Snippet", "Quicklink"], if f.kind is .Snippet { 0 } else { 1 }, c) { i => .Show { kind: if i == 0 { .Snippet } else { .Quicklink } } }
         }
     }
-    look.rule(mut v, "under header", c)
 }
 
-priv fn label(mut v: ui.View<Msg>, text: str, stop: Stop, c: look.Colors) {
-    look.label(mut v, "name", text, c)
-    v.on_click(.Go { stop })
-}
+priv fn Form.heading(f: Form) -> str { if f.editing.is_some() { "Edit item" } else { "New item" } }
 
-priv fn line(mut v: ui.View<Msg>, key: str, text: str, hint: str, f: ui.TextField, stop: Stop, c: look.Colors, send: |move ui.FieldChange| -> Msg from {}) {
-    v.col(key, ui.Box { gap: 4.0 }) { mut v =>
-        label(mut v, text, stop, c)
-        look.field(mut v, "field", hint, f, c) { move change => send(move change) }
-        v.on_input { move e => if e.kind is .Focus { .Send(.At { stop }) } else { .Pass } }
+priv fn label(mut v: ui.View<Msg>, text: str, stop: Stop, focused: bool, x: f32, right: f32, c: look.Colors) {
+    let style = v.style(ui.Style { font: ui.Font.aligned(look.TYPE_LABEL, ui.FACE_REGULAR, .Right), color: .Some(if focused { c.title } else { c.dim }) })
+    v.col("name", ui.Box { w: .Fixed(right - x), h: .Fixed(LABEL_H), pad: ui.Insets.zero() }) { mut v =>
+        v.text_box("text", text, .Fill, .Fixed(LABEL_H), style)
+        v.on_click(.Go { stop })
     }
 }
+
+priv fn line(mut v: ui.View<Msg>, key: str, text: str, hint: str, f: ui.TextField, stop: Stop, focused: bool, x: f32, w: f32, label_x: f32, c: look.Colors, send: |move ui.FieldChange| -> Msg from {}) {
+    v.row(key, ui.Box { h: .Fixed(look.FIELD_H), pad: ui.Insets { left: label_x, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.col("label", ui.Box { w: .Fixed(x - label_x), h: .Fixed(look.FIELD_H), pad: ui.Insets { left: 0.0, top: LABEL_Y, right: 0.0, bottom: 0.0 } }) { mut v =>
+            label(mut v, text, stop, focused, label_x, x - LABEL_GAP, c)
+        }
+        v.col("input", ui.Box { w: .Fixed(w), h: .Fixed(look.FIELD_H) }) { mut v =>
+            look.field(mut v, "field", hint, f, c) { move change => send(move change) }
+            v.on_input { move e => if e.kind is .Focus { .Send(.At { stop }) } else { .Pass } }
+        }
+    }
+}
+
+priv fn gap(mut v: ui.View<Msg>, key: str, h: f32) { v.spacer(key, .Fill, .Fixed(h)) }
 
 priv fn snippet_fields(f: Form, mut v: ui.View<Msg>, c: look.Colors) {
-    v.col("text", ui.Box { gap: 4.0 }) { mut v =>
-        v.row("label", ui.Box { gap: 12.0, align: .Center }) { mut v =>
-            label(mut v, "Text", .Text, c)
+    let w = f.width - SNIPPET_X - SNIPPET_RIGHT
+    gap(mut v, "top", SNIPPET_TOP - look.SEARCH_H)
+    line(mut v, "name", "Name", "e.g. Email signature", f.name, .Name, f.stop == .Name, SNIPPET_X, w, 0.0, c) { move change => .Name { change: move change } }
+    gap(mut v, "under name", SNIPPET_GAP)
+    line(mut v, "keyword", "Keyword", "Optional, e.g. sig", f.keyword, .Keyword, f.stop == .Keyword, SNIPPET_X, w, 0.0, c) { move change => .Keyword { change: move change } }
+    gap(mut v, "under keyword", SNIPPET_GAP)
+    v.row("text", ui.Box { h: .Fixed(TEXT_H) }) { mut v =>
+        v.col("label", ui.Box { w: .Fixed(SNIPPET_X), h: .Fixed(TEXT_H), gap: TEXT_GAP, pad: ui.Insets { left: 0.0, top: LABEL_Y, right: 0.0, bottom: 0.0 } }) { mut v =>
+            label(mut v, "Text", .Text, f.stop == .Text, 0.0, SNIPPET_X - LABEL_GAP, c)
             if f.sensitive {
-                let link = v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_REGULAR), color: .Some(c.accent), bg: .Some(ui.Color.clear()), hover_opacity: .Some(0.8), pad: ui.Insets.zero() })
-                v.button_styled("peek", if f.peeking { "Hide" } else { "Peek" }, link, .Peek)
+                v.row("peek row", ui.Box { w: .Fixed(SNIPPET_X - LABEL_GAP), justify: .End }) { mut v => look.button(mut v, "peek", if f.peeking { "Hide" } else { "Peek" }, .Normal, true, c, .Peek) }
             }
         }
-        look.area(mut v, "field", "Paste content…", f.text, look.AreaSpec { w: f.width - 2.0 * look.BORDER - 2.0 * PAGE_PAD, h: TEXT_H, hidden: f.masked(), erases_line: f.editing.is_none() }, c) { move change => .Text { change: move change } }
+        look.area(mut v, "field", "Paste content…", f.text, look.AreaSpec { w, h: TEXT_H, hidden: f.masked(), erases_line: f.editing.is_none() }, c) { move change => .Text { change: move change } }
     }
-    look.switch_row(mut v, "sensitive", "Treat as sensitive", "Hides the value in the palette list and masks it here. Run / paste still works as normal.", f.sensitive, c, .Sensitive)
+    gap(mut v, "under text", TEXT_GAP)
+    v.col("sensitive", ui.Box { h: .Fixed(SENSITIVE_H), pad: ui.Insets { left: SNIPPET_X, top: 0.0, right: SNIPPET_RIGHT, bottom: 0.0 } }) { mut v =>
+        look.switch_row(mut v, "switch", "Treat as sensitive", "Hides the value in the palette list and masks it here. Run / paste still works as normal.", f.sensitive, c, .Sensitive)
+    }
 }
 
 priv fn quicklink_fields(f: Form, mut v: ui.View<Msg>, c: look.Colors) {
-    line(mut v, "url", "URL (use {placeholder} for arguments)", "https://github.com/search?q={query}", f.url, .Url, c) { move change => .Url { change: move change } }
-    v.col("open in", ui.Box { gap: 4.0 }) { mut v =>
-        label(mut v, "Open in", .OpenIn, c)
-        look.choice(mut v, "choice", BROWSER_NAMES, f.browser(), c) { choice => .OpenIn { choice } }
+    gap(mut v, "top", LINK_TOP - look.SEARCH_H)
+    line(mut v, "keyword", "Keyword", "Optional, e.g. sig", f.keyword, .Keyword, f.stop == .Keyword, LINK_X, LINK_KEYWORD_W, LINK_LABEL_X, c) { move change => .Keyword { change: move change } }
+    gap(mut v, "under keyword", LINK_GAP)
+    line(mut v, "name", "Name", "e.g. GitHub search", f.name, .Name, f.stop == .Name, LINK_X, LINK_W, LINK_LABEL_X, c) { move change => .Name { change: move change } }
+    gap(mut v, "under name", LINK_GAP)
+    line(mut v, "url", "URL", "https://github.com/search?q={query}", f.url, .Url, f.stop == .Url, LINK_X, LINK_W, LINK_LABEL_X, c) { move change => .Url { change: move change } }
+    gap(mut v, "under url", LINK_GAP)
+    v.row("open in", ui.Box { h: .Fixed(look.FIELD_H), pad: ui.Insets { left: LINK_LABEL_X, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.col("label", ui.Box { w: .Fixed(LINK_X - LINK_LABEL_X), h: .Fixed(look.FIELD_H), pad: ui.Insets { left: 0.0, top: LABEL_Y, right: 0.0, bottom: 0.0 } }) { mut v =>
+            label(mut v, "Open in", .OpenIn, f.stop == .OpenIn, LINK_LABEL_X, LINK_X - LABEL_GAP, c)
+        }
+        v.col("input", ui.Box { w: .Fixed(LINK_W), h: .Fixed(look.FIELD_H), justify: .Center }) { mut v =>
+            look.choice(mut v, "choice", BROWSER_NAMES, f.browser(), c) { choice => .OpenIn { choice } }
+        }
     }
+    gap(mut v, "under open in", LINK_NOTE_GAP)
+    if f.error.is_empty() {
+        let tip = look.text_style(mut v, look.TYPE_MICRO, ui.FACE_REGULAR, c.faint)
+        v.row("tip", ui.Box { h: .Fixed(NOTE_H), pad: ui.Insets { left: LINK_X, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.text_box("text", "Use {placeholder} in the URL for arguments.", .Fill, .Fixed(NOTE_H), tip)
+        }
+    }
+}
+
+priv fn note(f: Form, mut v: ui.View<Msg>, c: look.Colors) {
+    let left = if f.kind is .Snippet { SNIPPET_X } else { LINK_X }
+    let top = if f.kind is .Snippet { NOTE_Y } else { LINK_TOP + 4.0 * look.FIELD_H + 3.0 * LINK_GAP + LINK_NOTE_GAP }
+    let ink = look.text_style(mut v, look.TYPE_UI, ui.FACE_MEDIUM, c.warn)
+    v.col("error", ui.Box { h: .Fill, pad: ui.Insets { left, top, right: look.SPINE_X, bottom: 0.0 } }) { mut v => v.text("why", f.error, ink) }
 }
 
 priv fn delete_banner(name: str, mut v: ui.View<Msg>, c: look.Colors) {
     let back = v.style(ui.Style {
-        bg: .Some(c.tint(c.danger, 0.10)), radius: 8.0, border_w: 1.0, border: .Some(c.tint(c.danger, 0.45)),
+        bg: .Some(c.danger_back), radius: look.CARD_RADIUS, border_w: 1.0, border: .Some(c.tint(c.danger, 0.45)),
         shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.15,
     })
     let ink = look.text_style(mut v, 13.0, ui.FACE_REGULAR, c.danger_ink)
     let strong = look.text_style(mut v, 13.0, ui.FACE_MEDIUM, c.danger_ink)
     let cap = c.tint(c.danger, 0.15)
-    v.col("confirm", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 42.0 } }) { mut v =>
+    v.col("confirm", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: look.INSET, top: 0.0, right: look.INSET, bottom: look.FOOTER_H + 4.0 } }) { mut v =>
         v.row("banner", ui.Box { gap: 4.0, align: .Center, justify: .Center, style: back, pad: ui.Insets.xy(15.0, 11.0) }) { mut v =>
             v.text_box("delete", "Delete", .Hug, .Hug, ink)
             v.col("name", ui.Box { w: .Hug, max_w: 320.0 }) { mut v => v.text_box("name", name, .Hug, .Hug, strong) }
             v.text_box("press", "? Press", .Hug, .Hug, ink)
             look.key_cap(mut v, "again key", "⌘⌫", c.danger_ink, cap)
             v.text_box("again", "again to confirm,", .Hug, .Hug, ink)
-            look.key_cap(mut v, "cancel key", "esc", c.danger_ink, cap)
+            look.key_cap(mut v, "cancel key", "Esc", c.danger_ink, cap)
             v.text_box("cancel", "to cancel.", .Hug, .Hug, ink)
         }
     }
+}
+
+priv fn hints(f: Form) -> Vec<look.Hint> {
+    let out: Vec<look.Hint> = []
+    if f.stop == .OpenIn {
+        out.push(look.Hint { keys: "↵", what: "Next browser" })
+    } else {
+        out.push(look.Hint { keys: "⇥", what: "Next Field" })
+    }
+    if f.editing.is_some() { out.push(look.Hint { keys: "⌘⌫", what: "Delete" }) }
+    out.push(look.Hint { keys: "⎋", what: "Cancel" })
+    out.push(look.Hint { keys: if f.stop == .OpenIn { "⌘↵" } else { "↵" }, what: "Save" })
+    out
 }
 
 pub fn draw(f: Form, mut v: ui.View<Msg>) {
     let c = look.colors(f.shade)
     shortcuts(f, mut v)
     let outer = look.frame_box(mut v, c)
+    let inner = look.rim_box(mut v, c)
     v.stack("form", outer) { mut v =>
-        v.col("page", ui.Box { h: .Fill }) { mut v =>
+        v.col("page", inner) { mut v =>
             header(f, mut v, c)
-            v.col("body", ui.Box { h: .Fill, gap: 10.0, pad: ui.Insets.all(PAGE_PAD) }) { mut v =>
-                line(mut v, "name", "Name", "e.g. Email signature", f.name, .Name, c) { move change => .Name { change: move change } }
+            v.col("body", ui.Box { h: .Fill }) { mut v =>
                 if f.kind is .Snippet { snippet_fields(f, mut v, c) } else { quicklink_fields(f, mut v, c) }
-                line(mut v, "keyword", "Keyword (optional)", "e.g. sig", f.keyword, .Keyword, c) { move change => .Keyword { change: move change } }
             }
-            let hints: Vec<look.Hint> = [look.Hint { keys: "⌘↵", what: "Save" }]
-            if f.editing.is_some() { hints.push(look.Hint { keys: "⌘⌫", what: "Delete" }) }
-            hints.push(look.Hint { keys: "esc", what: "Cancel" })
-            look.footer(mut v, c, hints, if f.saving { "Saving…" } else { "" })
+            look.footer(mut v, c, hints(f), if f.kind is .Snippet { "text.quote" } else { "link" }, if f.saving { "Saving…" } else if f.kind is .Snippet { "Snippets" } else { "Quicklinks" })
         }
+        if !f.error.is_empty() { note(f, mut v, c) }
         if f.confirming && f.editing is .Some(e) { delete_banner(e.name, mut v, c) }
-        if !f.error.is_empty() { look.banner(mut v, "error", f.error, c, .Forget { number: f.error_number }) }
     }
 }

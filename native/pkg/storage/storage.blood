@@ -1,0 +1,529 @@
+namespace storage
+
+priv const DEPTH_LIMIT: u64 = 32
+pub const LIST_ROWS: u64 = 9
+pub const REVIEW_ROWS: u64 = 7
+
+priv struct Back { page: Page, query: str, selected: u64, top: u64 }
+
+/// The Storage screen. It lives as long as the app, so the cache and a running scan outlast it.
+pub struct Storage {
+    pub home: str
+    pub page: Page = Page {}
+    pub query: str = ""
+    pub selected: u64 = 0
+    /// The first row on screen.
+    pub top: u64 = 0
+    pub hover: Option<Target> = .None
+    pub hover_hub: bool = false
+    pub marks: Marks = Marks {}
+    pub toast: str = ""
+    pub open: bool = false
+    priv background: Option<Page> = .None,
+    priv parents: Vec<Back> = [],
+    priv cache: Cache = Cache {},
+    priv last_path: str = "",
+    priv last_title: str = "",
+    /// The running scan or move; 0 if none.
+    priv request: u64 = 0,
+    priv ticket: u64 = 0,
+    priv resume_selected: u64 = 0,
+    priv resume_top: u64 = 0,
+    /// Counts the reviews, so a confirm meant for an earlier one does nothing.
+    pub review_number: u64 = 0,
+}
+
+pub enum Input {
+    /// An empty path goes back to where Storage was, or Home.
+    Open { path: str, title: str },
+    Close,
+    Typed { text: str },
+    Step { by: i64 },
+    Point { target: Option<Target>, hub: bool },
+    PointRow { at: u64 },
+    Scroll { rows: i64 },
+    Pick { target: Target },
+    Choose { at: u64 },
+    Explore,
+    Reveal,
+    CopyPath,
+    Back,
+    Root { disk: bool },
+    Refresh,
+    Mark { at: Option<u64> },
+    Review,
+    Unmark { at: Option<u64> },
+    Confirm { review: u64 },
+    Scanned { ticket: u64, report: str },
+    Moved { ticket: u64, codes: Vec<i32> },
+}
+
+pub enum Request {
+    /// Run `scan` in the scan lane and send each report back as `Scanned`.
+    Scan { ticket: u64, path: str },
+    /// Call `Disk.cancel` on the main thread, at once.
+    Cancel { ticket: u64 },
+    /// Run `move_to_trash` in a lane and send `Moved`.
+    Trash { ticket: u64, records: Vec<Record> },
+    Reveal { path: str },
+    Copy { text: str },
+    Close,
+}
+
+pub fn Storage.new(home: str) -> Storage { Storage { home: home.clone() } }
+
+pub fn Storage.can_go_back(s: Storage) -> bool { s.parents.len() > 0 }
+
+pub fn Storage.marked(s: Storage, name: str) -> bool {
+    s.marks.all.len() > 0 && s.marks.index(local_path("${s.page.path}/$name")) is .Some
+}
+
+/// The selected item may be marked, or is.
+pub fn Storage.markable(s: Storage) -> bool {
+    let t = s.page.selected(s.selected) ?? return false
+    let item = s.page.rows[t.row].item
+    s.marked(item.name) || (s.page.status == Status.Ready && item.inode != 0)
+}
+
+priv fn Storage.reveal_selected(mut s: Storage) {
+    let shown = if s.marks.reviewing { REVIEW_ROWS } else { LIST_ROWS }
+    if s.selected < s.top { s.top = s.selected }
+    if s.selected >= s.top + shown { s.top = s.selected + 1 - shown }
+}
+
+priv fn Storage.stop(mut s: Storage, mut out: Vec<Request>) {
+    if s.request != 0 && !s.marks.moving { out.push(.Cancel { ticket: s.request }) }
+    if !s.marks.moving { s.request = 0 }
+    s.background = .None
+}
+
+priv fn Storage.remember(mut s: Storage) {
+    if s.page.path.len() > 0 {
+        s.last_path = s.page.path.clone()
+        s.last_title = s.page.title.clone()
+    }
+}
+
+priv fn Storage.scan_page(mut s: Storage, mut out: Vec<Request>) {
+    s.background = .None
+    s.page.status = .Scanning
+    s.page.visited = 0
+    s.page.skipped = 0
+    s.page.skip_denied = 0
+    s.page.skip_unreadable = 0
+    s.page.skip_deep = 0
+    s.page.measuring = ""
+    s.page.scanned_at_s = 0
+    s.ticket += 1
+    s.request = s.ticket
+    out.push(.Scan { ticket: s.ticket, path: s.page.path.clone() })
+}
+
+/// The kept or running scan of `path`, taken back into view.
+priv fn Storage.rejoin(mut s: Storage, path: str, title: str) -> bool {
+    let key = cache_key(path)
+    if s.request == 0 || s.marks.moving { return false }
+    if s.background is .Some(bg) && cache_key(bg.path) == key {
+        let live = bg.clone()
+        live.path = path.clone()
+        if title.len() > 0 { live.title = title.clone() }
+        live.filter(s.query)
+        s.background = .None
+        s.page = live
+        return true
+    }
+    if s.background is .None && cache_key(s.page.path) == key {
+        s.page.path = path.clone()
+        if title.len() > 0 { s.page.title = title.clone() }
+        s.page.filter(s.query)
+        return true
+    }
+    false
+}
+
+priv fn Storage.open_page(mut s: Storage, move next: Page, now_s: i64, mut out: Vec<Request>) {
+    if s.rejoin(next.path, next.title) { return }
+    if s.cache.get(next.path, now_s) is .Some(cached) {
+        if s.marks.moving {
+            s.stop(mut out)
+        } else if s.request != 0 && s.background is .None {
+            // The scan goes on while a page already measured is looked at.
+            s.background = .Some(s.page.clone())
+        }
+        if next.title.len() > 0 { cached.title = next.title.clone() }
+        cached.filter(s.query)
+        s.page = cached
+        return
+    }
+    s.stop(mut out)
+    s.page = next
+    s.scan_page(mut out)
+}
+
+priv fn Storage.enter(mut s: Storage, path: str, title: str, now_s: i64, mut out: Vec<Request>) {
+    s.open = true
+    s.query = ""
+    s.selected = 0
+    s.top = 0
+    s.hover = .None
+    s.hover_hub = false
+    let target = if path.len() > 0 {
+        s.parents.clear()
+        Page { path: path.clone(), title: title.clone() }
+    } else if s.request != 0 && !s.marks.moving && s.page.path.len() > 0 {
+        Page { path: s.page.path.clone(), title: s.page.title.clone() }
+    } else if s.last_path.len() > 0 {
+        Page { path: s.last_path.clone(), title: s.last_title.clone() }
+    } else {
+        s.parents.clear()
+        Page { path: s.home.clone(), title: "Home" }
+    }
+    s.open_page(move target, now_s, mut out)
+}
+
+priv fn Storage.close(mut s: Storage, mut out: Vec<Request>) {
+    s.stop(mut out)
+    s.remember()
+    s.page = Page {}
+    // A move under way keeps its marks until it answers.
+    if !s.marks.moving { s.marks = Marks {} }
+    s.open = false
+    s.toast = ""
+}
+
+priv fn Storage.folder(mut s: Storage, move next: Page, now_s: i64, mut out: Vec<Request>) {
+    if s.page.status == Status.Ready || s.page.rows.len() > 0 {
+        if s.parents.len() >= DEPTH_LIMIT { let _ = (try s.parents.remove(0)).ok() }
+        s.parents.push(Back { page: s.page.clone(), query: s.query.clone(), selected: s.selected, top: s.top })
+    }
+    s.query = ""
+    s.hover = .None
+    s.selected = 0
+    s.top = 0
+    s.open_page(move next, now_s, mut out)
+}
+
+priv fn Storage.back(mut s: Storage, now_s: i64, mut out: Vec<Request>) {
+    if s.marks.reviewing {
+        s.resume(mut out)
+        return
+    }
+    let .Some(parent) = (try s.parents.pop()).ok() else {
+        s.close(mut out)
+        out.push(.Close)
+        return
+    }
+    let Back { page, query, selected, top } = move parent
+    let name = if page.selected(selected) is .Some(t) { page.rows[t.row].item.name.clone() } else { "" }
+    let tracked = page.track_selection
+    s.query = query
+    s.hover = .None
+    let title = page.title.clone()
+    let path = page.path.clone()
+    if s.request != 0 && !s.marks.moving && s.background is .Some(bg) && cache_key(bg.path) == cache_key(path) && s.rejoin(path, title) {
+        let found = s.page.visible.find_index { i => s.page.rows[i].item.name == name }
+        s.selected = found ?? 0
+        s.top = if found.is_some() { top } else { 0 }
+        s.page.track_selection = tracked && found.is_some()
+        s.reveal_selected()
+        return
+    }
+    if s.background is .None { s.stop(mut out) }
+    s.page = page
+    s.selected = selected
+    s.top = top
+    let expired = s.page.scanned_at_s > 0 && !fresh(s.page.scanned_at_s, now_s)
+    if s.page.status == Status.Scanning || expired {
+        if s.cache.get(path, now_s) is .Some(cached) {
+            cached.filter(s.query)
+            s.page = cached
+            if s.selected >= s.page.visible.len() { s.selected = 0; s.top = 0 }
+        } else {
+            s.stop(mut out)
+            s.scan_page(mut out)
+        }
+    }
+}
+
+priv fn Storage.mark(mut s: Storage) {
+    let target = s.page.selected(s.selected) ?? return
+    let item = s.page.rows[target.row].item.clone()
+    let path = local_path(s.page.path_of(target))
+    let said = if s.marks.index(path) is .Some { s.marks.toggle(path, item) }
+        else if s.page.status != Status.Ready { "Wait for the scan to finish" }
+        else if item.inode == 0 { "This item is protected" }
+        else { s.marks.toggle(path, item) }
+    s.page.track_selection = true
+    s.toast = said
+}
+
+priv fn Storage.review(mut s: Storage, mut out: Vec<Request>) {
+    if s.marks.all.len() == 0 {
+        s.toast = "Mark an item with ⌘D first"
+        return
+    }
+    if s.marks.reviewing { return }
+    s.stop(mut out)
+    s.resume_selected = s.selected
+    s.resume_top = s.top
+    s.marks.reviewing = true
+    s.review_number += 1
+    s.selected = 0
+    s.top = 0
+    s.hover = .None
+    s.toast = ""
+}
+
+priv fn Storage.resume(mut s: Storage, mut out: Vec<Request>) {
+    if s.marks.moving { return }
+    s.marks.reviewing = false
+    s.marks.failed = false
+    s.selected = s.resume_selected
+    s.top = s.resume_top
+    if s.page.status == Status.Scanning { s.scan_page(mut out) }
+}
+
+priv fn Storage.unmark(mut s: Storage, at: u64, mut out: Vec<Request>) {
+    if s.marks.moving || at >= s.marks.all.len() { return }
+    let _ = (try s.marks.all.remove(at)).ok()
+    let n = s.marks.all.len()
+    if n == 0 {
+        s.resume(mut out)
+    } else {
+        s.selected = std.num.min(at, n - 1)
+        s.reveal_selected()
+    }
+}
+
+priv fn Storage.confirm(mut s: Storage, review: u64, mut out: Vec<Request>) {
+    if !s.marks.reviewing || s.marks.moving || s.marks.all.len() == 0 || review != s.review_number || !s.open { return }
+    let records = s.marks.records()
+    if records.len() == 0 {
+        s.toast = "Can’t start the move. Rescan and try again."
+        return
+    }
+    s.ticket += 1
+    s.request = s.ticket
+    s.marks.moving = true
+    s.marks.failed = false
+    s.toast = ""
+    out.push(.Trash { ticket: s.ticket, records })
+}
+
+/// Keeps what could not be moved in the review, and forgets every size that counted what was.
+priv fn Storage.moved(mut s: Storage, ticket: u64, codes: Vec<i32>, mut out: Vec<Request>) {
+    let n = s.marks.all.len()
+    if !s.marks.moving || ticket != s.request || codes.len() != n { return }
+    s.request = 0
+    s.marks.moving = false
+    let current = local_path(s.page.path)
+    let leave = false
+    let i = n
+    while i > 0 {
+        i -= 1
+        if codes[i] == ALLOWED {
+            let path = s.marks.all[i].path.clone()
+            if current == path || current.starts_with("$path/") { leave = true }
+            let _ = (try s.marks.all.remove(i)).ok()
+            s.cache.invalidate(path)
+        }
+    }
+    let left = s.marks.all.len()
+    let done = n - left
+    s.marks.failed = done < n
+    s.selected = 0
+    s.top = 0
+    if done > 0 {
+        s.resume_selected = 0
+        s.resume_top = 0
+        if leave {
+            // A marked folder held the page on screen, so go Home.
+            s.parents.clear()
+            s.last_path = ""
+            s.last_title = ""
+            s.page = Page { path: s.home.clone(), title: "Home" }
+        } else {
+            for parent in mut s.parents {
+                let blank = Page { path: parent.page.path.clone(), title: parent.page.title.clone() }
+                parent.page = blank
+                parent.selected = 0
+                parent.top = 0
+            }
+            s.page = Page { path: s.page.path.clone(), title: s.page.title.clone() }
+        }
+        s.query = ""
+    }
+    s.toast = if left == 0 { "Moved $done to Trash" } else { "$done moved · $left couldn’t be moved" }
+    if !s.open {
+        s.marks = Marks {}
+        s.page = Page {}
+        return
+    }
+    if left == 0 {
+        s.marks.reviewing = false
+        if s.page.rows.len() == 0 { s.scan_page(mut out) }
+    }
+}
+
+priv fn Storage.scanned(mut s: Storage, ticket: u64, report: str, now_s: i64) {
+    if ticket != s.request || s.marks.moving { return }
+    if std.mem.take(mut s.background) is .Some(bg) {
+        let shown = std.mem.replace(mut s.page, move bg)
+        let ok = s.page.accept(s.request, report, "")
+        if ok && s.page.status != Status.Scanning { s.request = 0 }
+        if ok && s.page.status == Status.Ready {
+            s.page.scanned_at_s = stamp(s.page.scanned_at_s, now_s)
+            let done = s.page.clone()
+            s.cache.put(done, now_s)
+        }
+        let updated = std.mem.replace(mut s.page, move shown)
+        if s.request != 0 {
+            s.background = .Some(updated)
+        } else if !s.open {
+            s.remember()
+            s.page = Page {}
+        }
+        return
+    }
+    let follow = s.open && (s.page.track_selection || s.selected > 0)
+    let old = if s.open && s.page.selected(s.selected) is .Some(t) { s.page.rows[t.row].item.name.clone() } else { "" }
+    let query = if s.open { s.query.clone() } else { "" }
+    if !s.page.accept(s.request, report, query) { return }
+    if s.page.status != Status.Scanning { s.request = 0 }
+    if s.page.status == Status.Ready {
+        s.page.scanned_at_s = stamp(s.page.scanned_at_s, now_s)
+        let done = s.page.clone()
+        s.cache.put(done, now_s)
+    }
+    if !s.open {
+        if s.request == 0 {
+            s.remember()
+            s.page = Page {}
+        }
+        return
+    }
+    let found = s.page.visible.find_index { i => s.page.rows[i].item.name == old }
+    s.hover = .None
+    if follow {
+        let before = s.selected
+        s.selected = found ?? 0
+        if s.selected != before { s.reveal_selected() }
+    }
+    if s.page.visible.len() <= LIST_ROWS { s.top = 0 }
+    else { s.top = std.num.min(s.top, s.page.visible.len() - LIST_ROWS) }
+    s.page.track_selection = follow && found.is_some()
+}
+
+priv fn Storage.activate(mut s: Storage, target: Target, now_s: i64, mut out: Vec<Request>) {
+    if s.page.part(target).folder {
+        if s.page.selected(s.selected) is .Some(t) && t.row == target.row { s.page.track_selection = true }
+        let next = s.page.drill(target)
+        s.folder(move next, now_s, mut out)
+    } else {
+        out.push(.Reveal { path: s.page.path_of(target) })
+    }
+}
+
+priv fn Storage.target_ok(s: Storage, t: Target) -> bool {
+    t.row < s.page.rows.len() && (t.child is .None || (t.child is .Some(i) && i < s.page.rows[t.row].children.len()))
+}
+
+/// The one way the screen changes. `now_s` is the time of day in seconds.
+pub fn Storage.on(mut s: Storage, move input: Input, now_s: i64) -> Vec<Request> {
+    let out: Vec<Request> = []
+    if !(input is .Point { .. } | .PointRow { .. } | .Scanned { .. } | .Scroll { .. }) { s.toast = "" }
+    match move input {
+        .Open { path, title } => s.enter(path, title, now_s, mut out)
+        .Close => s.close(mut out)
+        .Scanned { ticket, report } => s.scanned(ticket, report, now_s)
+        .Moved { ticket, codes } => s.moved(ticket, codes, mut out)
+        .Typed { text } => {
+            if !s.marks.reviewing {
+                s.query = text
+                s.page.filter(s.query)
+                s.selected = 0
+                s.top = 0
+            }
+        }
+        .Step { by } => {
+            let n = if s.marks.reviewing { s.marks.all.len() } else { s.page.visible.len() }
+            if n > 0 && !s.marks.moving {
+                let count = n.to_i64()
+                let at = s.selected.to_i64()
+                let next = if by == 1 || by == -1 { (at + by + count) % count } else { std.num.clamp(at + by, 0, count - 1) }
+                s.selected = next.to_u64()
+                s.page.track_selection = true
+                s.reveal_selected()
+            }
+        }
+        .Scroll { rows } => {
+            let n = if s.marks.reviewing { s.marks.all.len() } else { s.page.visible.len() }
+            let shown = if s.marks.reviewing { REVIEW_ROWS } else { LIST_ROWS }
+            if n > shown {
+                let last = (n - shown).to_i64()
+                s.top = std.num.clamp(s.top.to_i64() + rows, 0, last).to_u64()
+            }
+        }
+        .Point { target, hub } => {
+            s.hover = if target is .Some(t) && s.target_ok(t) { .Some(t) } else { .None }
+            s.hover_hub = hub
+        }
+        .PointRow { at } => {
+            s.hover = s.page.selected(at)
+            s.hover_hub = false
+        }
+        .Back => s.back(now_s, mut out)
+        .Review => s.review(mut out)
+        .Unmark { at } => s.unmark(at ?? s.selected, mut out)
+        .Confirm { review } => s.confirm(review, mut out)
+        _ if s.marks.reviewing => {}
+        .Pick { target } => {
+            if s.target_ok(target) {
+                if (s.page.visible.find_index { i => i == target.row }) is .Some(at) {
+                    s.selected = at
+                    s.page.track_selection = true
+                }
+                s.activate(target, now_s, mut out)
+            }
+        }
+        .Choose { at } => {
+            if at < s.page.visible.len() {
+                s.selected = at
+                s.page.track_selection = true
+                if s.page.selected(at) is .Some(t) { s.activate(t, now_s, mut out) }
+            }
+        }
+        .Explore => { if s.page.selected(s.selected) is .Some(t) { s.activate(t, now_s, mut out) } }
+        .Reveal => { if s.page.selected(s.selected) is .Some(t) { out.push(.Reveal { path: s.page.path_of(t) }) } }
+        .CopyPath => {
+            if s.page.selected(s.selected) is .Some(t) {
+                out.push(.Copy { text: s.page.path_of(t) })
+                s.toast = "Path copied"
+            }
+        }
+        .Root { disk } => {
+            let path = if disk { DISK_PATH.clone() } else { s.home.clone() }
+            if s.page.path != path {
+                s.parents.clear()
+                s.query = ""
+                s.hover = .None
+                s.selected = 0
+                s.top = 0
+                s.open_page(Page { path, title: if disk { "Data volume" } else { "Home" } }, now_s, mut out)
+            }
+        }
+        .Refresh => {
+            s.cache.remove(s.page.path)
+            s.stop(mut out)
+            s.scan_page(mut out)
+        }
+        .Mark { at } => {
+            if at is .Some(i) && i < s.page.visible.len() {
+                s.selected = i
+                s.page.track_selection = true
+            }
+            s.mark()
+        }
+    }
+    out
+}

@@ -43,6 +43,7 @@ static BOOL set_login(NSInteger to, NSError **error) {
 @property BOOL allowsMultipleSelection;
 @property(copy) NSArray<UTType *> *allowedContentTypes;
 @property NSInteger level;
+@property(strong) NSAppearance *appearance;
 @property NSWindowCollectionBehavior collectionBehavior;
 @property(copy) NSArray<NSURL *> *URLs;
 @property(copy) void (^answer)(NSModalResponse);
@@ -255,9 +256,46 @@ int32_t ck_paste(void) {
 
 uint64_t ck_pastes(void) { return pastes; }
 
+static _Atomic uint64_t reads[2], killed[4], hangs_from;
+
+uint64_t ck_read(uint32_t of) {
+    uint64_t n = ++reads[of];
+    while (of == 0 && hangs_from && n >= hangs_from) usleep(1000);
+    return n;
+}
+
+uint64_t ck_reads(uint32_t of) { return reads[of]; }
+// Holds back every reading of the system from this one on; 0 holds back none.
+void ck_hang_disk(uint64_t from) { hangs_from = from; }
+
+// Only writes down which process it should have ended.
+void ck_kill(uint64_t pid, uint64_t started, uint64_t force) {
+    killed[1] = pid;
+    killed[2] = started;
+    killed[3] = force;
+    killed[0]++;
+}
+
+uint64_t ck_killed(uint32_t what) { return killed[what]; }
+
+void ck_forget(void) {
+    for (int i = 0; i < 4; i++) killed[i] = 0;
+}
+
 static uint64_t installs;
 
 // What Sparkle does once an update is ready.
 void ck_stage_update(void) { [updates updater:nil willInstallUpdateOnQuit:nil immediateInstallationBlock:^{ installs++; }]; }
 
 uint64_t ck_installs(void) { return installs; }
+
+uint64_t ck_home(uint8_t *out, size_t room) { return strlcpy((char *)out, getenv("HOME"), room); }
+
+// One write to a file that is only added to, as every lane does this.
+void ck_write_down(const uint8_t *bytes, size_t length) {
+    @autoreleasepool {
+        int log = open([@(getenv("HOME")) stringByAppendingPathComponent:@"machine.log"].fileSystemRepresentation, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+        if (log < 0 || write(log, bytes, length) != (ssize_t)length) abort();
+        close(log);
+    }
+}

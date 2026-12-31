@@ -12,7 +12,20 @@ Words are in `GLOSSARY.md`, decisions in `docs/adr/`. What the app can do is lis
 |---|---|
 | `native/app` | The program: window, drawing, workers, files. `mac/` is the Objective-C, `check/` the app check |
 | `native/old-app.sh` | Downloads the old app's code for the harnesses |
+| `native/parity/reference.py` | Gets Switchblade and Blood 0.0.28 for the harnesses that compare with it |
 | `native/pkg/launcher` | Lists, search, keys and actions, without a window |
+| `native/pkg/actions` | The Actions menu of a row, Open With and the alias editor, with their keys |
+| `native/pkg/answers` | Colours, dates, time zones, sums and unit conversions worked out from what is typed |
+| `native/pkg/clips` | Clipboard history: entries, what is kept, search, changes to an entry, the paste queue |
+| `native/pkg/emoji` | Emoji and symbols: the catalogue, search, skin tones, favourites and recents |
+| `native/pkg/items` | What the user sets for a row: alias, shortcut, pin, hidden, fallback |
+| `native/pkg/monitor` | The system monitor: CPU, memory, disk, network, battery, processes and ports |
+| `native/pkg/online` | What asks the internet: weather, currency and coin rates, stock quotes, translation |
+| `native/pkg/storage` | What takes up the disk, and uninstalling an app |
+| `native/pkg/templates` | The words in braces in snippets and quicklinks |
+| `native/pkg/texttools` | Base64, URL, JSON, JWT, cron, CIDR and colour answers, and changes to selected text |
+| `native/pkg/timers` | Timers, alarms, reminders and stopwatches |
+| `native/pkg/windows` | Moving and sizing the windows of other apps |
 | `native/pkg/rank` | Search order, sums, the model that learns |
 | `native/pkg/store` | Every file in the data folder: format, lock, atomic write |
 | `native/pkg/live` | Other programs: `fsearch`, `git`, and those of macOS |
@@ -21,9 +34,9 @@ Words are in `GLOSSARY.md`, decisions in `docs/adr/`. What the app can do is lis
 | `native/pkg/look` | Colours and controls that those screens share |
 | `native/pkg/shortcuts` | The two global shortcuts and their labels |
 | `native/pkg/migrate` | The one copy of the old app's data, at the first start |
-| `docs/readme` | `render.sh` draws the pictures of the README and the website from the real app |
-| `native/web` | The live panel of the website: the launcher as WebAssembly. `build.sh` writes `site/demo`, `parity/run.sh` compares it with the native launcher. Run both after a change to `pkg/launcher`, `pkg/rank` or `pkg/look` |
-| `site` | The website with the download button. Its numbers are those of the README; change both |
+| `docs/readme` | `render.sh` draws the pictures of the README from the real app |
+| `native/web` | The live panel of the website: the launcher as WebAssembly. `build.sh` writes `site/demo`, `parity/run.sh` compares it with the native launcher. Run both after a change to `pkg/launcher`, `pkg/rank` or `pkg/look`. `stills.mjs <address>` then takes the six pictures that stand there until the panel has loaded; run it on a Mac |
+| `site` | The website with the download button, in the design of Switchblade's. The comparison is written into `index.html` by `node site/versus.mjs` from `versus.json`. Its numbers are those of the README and `docs/speed.md`; change all three |
 
 ## Commands
 
@@ -40,8 +53,10 @@ just install                                               # bundle.sh, then rep
 ```
 
 - `check.sh` never shows a window: `check/hidden.m` keeps the app off the screen, and `check/hidden_proof.swift` fails the run if a window shows or the app comes to the front. Only with `CHECK_SHOWN=1` does it show one, for the virtual display of GitHub, which stops drawing windows off the screen. Never set that on a Mac someone uses.
-- `backup`, `forms`, `launcher`, `live`, `migrate`, `preferences`, `rank`, `reports` and `store` each have a `parity/run.sh`. Run the one of each package you change.
-- The harnesses of `backup`, `live`, `migrate` and `store` need Python 3.10 or newer in `PYTHON`; the `python3` of macOS is 3.9. All but `forms`, `preferences` and `reports` need cargo. `forms`, `launcher`, `preferences`, `rank` and `reports` need node.
+- `actions`, `answers`, `backup`, `emoji`, `forms`, `launcher`, `live`, `migrate`, `monitor`, `online`, `preferences`, `rank`, `reports`, `store`, `texttools` and `timers` each have a `parity/run.sh`. Run the one of each package you change.
+- `backup`, `forms`, `launcher`, `live`, `migrate`, `preferences`, `rank`, `reports` and `store` compare with the old app. Of these, `backup`, `launcher`, `live`, `migrate`, `rank` and `store` need cargo, and `forms`, `launcher`, `preferences`, `rank` and `reports` need node.
+- `actions`, `answers`, `emoji`, `monitor`, `online`, `texttools` and `timers` compare with Switchblade, through `native/parity/reference.py`. They need git and clang. `SWITCHBLADE` is a clone or another address of it, `BLOOD28` is Blood 0.0.28, which Switchblade needs; without it a pinned copy is downloaded into the temporary folder. Never install 0.0.28 into `~/.blood`. CI runs `answers` on macOS and the other six on Linux.
+- Set `PYTHON` to Python 3.10 or newer, which the harnesses of `backup`, `live`, `migrate` and `store` need; the `python3` of macOS is 3.9.
 - `native/release.sh <version>` builds, signs, notarizes and packs a release, and with `--publish` puts it on GitHub, in the update feed and on the website. It stops while its update key or certificates are missing. `native/release.sh --site` publishes only the website, which is `site/` as last committed. `app/sparkle.sh` downloads Sparkle, and `app/seal.sh` puts it in the bundle. A bundle from `bundle.sh` has no Sparkle and never looks for updates.
 - `just` may be missing. Then follow the `install` recipe in `justfile` by hand, in its order.
 

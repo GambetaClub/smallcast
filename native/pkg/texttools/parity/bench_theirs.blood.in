@@ -1,0 +1,99 @@
+namespace switchblade
+
+pub fn bench_time_answer(q: str, now: i64, memo: DevToolMemo) -> (u64, u64) {
+    let reps: u64 = 1
+    loop {
+        let allocs = std.perf.heap_allocs()
+        let from = std.perf.now_ns()
+        for _ in 0..reps {
+            eval_devtools_memo(q, now, memo).is_some().black_box()
+        }
+        let spent = std.perf.now_ns() - from
+        if spent >= 200_000 || reps >= 65536 { return (spent / reps, (std.perf.heap_allocs() - allocs) / reps) }
+        reps = reps * 4
+    }
+}
+
+pub fn bench_time_inline(q: str) -> (u64, u64) {
+    let reps: u64 = 1
+    loop {
+        let allocs = std.perf.heap_allocs()
+        let from = std.perf.now_ns()
+        for _ in 0..reps {
+            eval_inline_transform(q, true).is_some().black_box()
+        }
+        let spent = std.perf.now_ns() - from
+        if spent >= 200_000 || reps >= 65536 { return (spent / reps, (std.perf.heap_allocs() - allocs) / reps) }
+        reps = reps * 4
+    }
+}
+
+pub fn bench_time_inspect(q: str, now: i64) -> (u64, u64) {
+    let reps: u64 = 1
+    loop {
+        let allocs = std.perf.heap_allocs()
+        let from = std.perf.now_ns()
+        for _ in 0..reps {
+            dev_inspect_build(q, now).is_some().black_box()
+        }
+        let spent = std.perf.now_ns() - from
+        if spent >= 200_000 || reps >= 65536 { return (spent / reps, (std.perf.heap_allocs() - allocs) / reps) }
+        reps = reps * 4
+    }
+}
+
+pub fn bench_time_offers(sel: str, q: str) -> (u64, u64) {
+    let reps: u64 = 1
+    loop {
+        let allocs = std.perf.heap_allocs()
+        let from = std.perf.now_ns()
+        for _ in 0..reps {
+            let rows: Vec<DisplayRow> = []
+            let t = std.text.trim(q)
+            if t.len() == 0 {
+                inject_empty_selection_transforms(mut rows, sel, 100)
+            } else {
+                let _ = rank_selection_transforms(mut rows, sel, t, split_query_terms(t), 100)
+            }
+            rows.len().black_box()
+        }
+        let spent = std.perf.now_ns() - from
+        if spent >= 200_000 || reps >= 65536 { return (spent / reps, (std.perf.heap_allocs() - allocs) / reps) }
+        reps = reps * 4
+    }
+}
+
+pub fn bench_memo(q: str) -> DevToolMemo {
+    let key = std.text.lower(std.text.trim(q))
+    if dt_random_kind(key) is .None { return DevToolMemo {} }
+    DevToolMemo { query: key, value: "0b0f1317-1b1f-4327-ab2f-33373b3f4347" }
+}
+
+namespace switchblade.bench
+
+priv const NOW: i64 = 1700000000
+
+priv fn decoded(hex: str) -> str {
+    let bytes = std.enc.hex_decode_vec(hex) ?? return ""
+    std.bytes.to_str(bytes) ?? ""
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    let lines = std.text.split(std.sys.Fs.read_text(args[0])?, "\n")
+    for n: u64 in 0..lines.len() {
+        if lines[n].len() == 0 { continue }
+        let f = std.text.split(lines[n], " ")
+        let q = decoded(f[1])
+        let sel = decoded(f[2])
+        let (ns, allocs): (u64, u64) = match f[0] {
+            "answer" => switchblade.bench_time_answer(q, NOW, switchblade.bench_memo(q))
+            "inline" => switchblade.bench_time_inline(q)
+            "inspect" => switchblade.bench_time_inspect(q, NOW)
+            "offers" => switchblade.bench_time_offers(sel, q)
+            _ => (0, 0)
+        }
+        std.sys.Stdio.write_out("$n\t$ns\t$allocs\n")?
+    }
+}

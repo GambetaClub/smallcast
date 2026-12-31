@@ -1,0 +1,164 @@
+namespace windows
+
+@derive(Copy)
+pub struct Candidate {
+    pub id: WindowId,
+    pub frame: Rect,
+    pub on_screen: bool = true,
+    pub minimized: bool = false,
+    pub hidden: bool = false,
+    pub fullscreen: bool = false,
+    pub standard: bool = true,
+    pub movable: bool = true,
+    pub resizable: bool = true,
+}
+
+@derive(Eq, Copy)
+pub enum Refusal {
+    NoDisplays,
+    DisplayTooSmall,
+    InvalidIdentity,
+    SameWindow,
+    Fullscreen,
+    Minimized,
+    HiddenApp,
+    OtherSpace,
+    NotStandardWindow,
+    NotMovable,
+    NotResizable,
+}
+
+pub fn Refusal.message(r: Refusal) -> str {
+    match r {
+        .NoDisplays => "No display available to pair windows",
+        .DisplayTooSmall => "Display is too narrow to pair windows",
+        .InvalidIdentity => "Can't verify window identity to pair",
+        .SameWindow => "Select a different window to pair with",
+        .Fullscreen => "Can't pair a fullscreen window",
+        .Minimized => "Can't pair a minimized window",
+        .HiddenApp => "Can't pair a hidden app's window",
+        .OtherSpace => "Can't pair a window on another Space",
+        .NotStandardWindow => "Only standard windows can be paired",
+        .NotMovable => "Window can't be moved",
+        .NotResizable => "Window can't be resized",
+    }
+}
+
+@derive(Copy)
+pub struct Shift { pub id: WindowId, pub before: Rect, pub after: Rect }
+
+@derive(Copy)
+pub enum PairPlan {
+    Ready { moves: [Shift; 2] },
+    Refused { reason: Refusal },
+}
+
+priv const PID_END: u64 = 0x8000_0000
+priv const WID_END: u64 = 0x8000_0000
+priv const UNCHANGED_TOL: f32 = 8.0
+
+priv fn valid_id(id: WindowId) -> bool {
+    id.pid > 0 && id.pid < PID_END && id.wid > 0 && id.wid < WID_END
+}
+
+priv fn refusal(w: Candidate) -> Option<Refusal> {
+    let f = w.frame
+    let finite = std.f32.is_finite(f.x) && std.f32.is_finite(f.y) && std.f32.is_finite(f.w) && std.f32.is_finite(f.h)
+    if !valid_id(w.id) || !finite || !(f.w > 0.0 && f.h > 0.0) { return .Some(.InvalidIdentity) }
+    if w.fullscreen { return .Some(.Fullscreen) }
+    if w.minimized { return .Some(.Minimized) }
+    if w.hidden { return .Some(.HiddenApp) }
+    if !w.on_screen { return .Some(.OtherSpace) }
+    if !w.standard { return .Some(.NotStandardWindow) }
+    if !w.movable { return .Some(.NotMovable) }
+    if !w.resizable { return .Some(.NotResizable) }
+    .None
+}
+
+/// `other` moves first, so that a failure there leaves `current` untouched.
+pub fn pair(current: Candidate, other: Candidate, displays: [Display], gap: f32) -> PairPlan {
+    if displays.is_empty() { return .Refused { reason: .NoDisplays } }
+    if !valid_id(current.id) || !valid_id(other.id) { return .Refused { reason: .InvalidIdentity } }
+    if current.id == other.id { return .Refused { reason: .SameWindow } }
+    if refusal(current) is .Some(reason) { return .Refused { reason } }
+    if refusal(other) is .Some(reason) { return .Refused { reason } }
+    let usable = displays[display_of(displays, current.frame, true)].usable
+    let g = gap_on(usable, gap)
+    let left = clamp_into(tile_in(first_tile(.LeftHalf), usable, g, current.frame), usable)
+    let right_half = clamp_into(tile_in(first_tile(.RightHalf), usable, g, current.frame), usable)
+    if left.w < MIN_SPAN || left.h < MIN_SPAN || right_half.w < MIN_SPAN || right_half.h < MIN_SPAN
+        || right(left) > right_half.x {
+        return .Refused { reason: .DisplayTooSmall }
+    }
+    .Ready { moves: [
+        Shift { id: other.id, before: other.frame, after: right_half },
+        Shift { id: current.id, before: current.frame, after: left },
+    ] }
+}
+
+priv fn find(windows: [Candidate], id: WindowId) -> Option<Candidate> {
+    for w in windows {
+        if w.id == id { return .Some(w) }
+    }
+    .None
+}
+
+pub fn settled(moves: [Shift; 2], windows: [Candidate], displays: [Display]) -> Option<[Member; 2]> {
+    if displays.is_empty() { return .None }
+    let first = landed(moves[0], windows, displays) ?? return .None
+    let second = landed(moves[1], windows, displays) ?? return .None
+    .Some([first, second])
+}
+
+priv fn landed(shift: Shift, windows: [Candidate], displays: [Display]) -> Option<Member> {
+    let w = find(windows, shift.id) ?? return .None
+    if refusal(w).is_some() { return .None }
+    if display_of(displays, w.frame, true) != display_of(displays, shift.after, true) { return .None }
+    if !close(w.frame, shift.after, SNAP_TOL) { return .None }
+    .Some(Member { id: shift.id, before: shift.before, applied: w.frame })
+}
+
+pub fn commit_pair(mut state: State, members: [Member; 2], now_ns: u64) {
+    for m in members {
+        leave_pairs(mut state, m.id)
+    }
+    for m in members {
+        remember(mut state, m.id, m.before)
+    }
+    if state.pairs.len() >= PAIRS_KEPT {
+        let _ = (try state.pairs.remove(0)).ok()
+    }
+    state.pairs.push(members)
+    state.last = Last { before: state.last.before, at_ns: now_ns }
+}
+
+/// Ask before `place(.Restore)`.
+pub fn restore_pair(mut state: State, id: WindowId, windows: [Candidate], displays: [Display]) -> Option<[Shift; 2]> {
+    if !valid_id(id) || displays.is_empty() { return .None }
+    let i = pair_of(state, id) ?? return .None
+    let members = state.pairs[i]
+    let first = undo(members[0], windows, displays)
+    let second = undo(members[1], windows, displays)
+    if first is .Some(a) && second is .Some(b) { return .Some([a, b]) }
+    let _ = (try state.pairs.remove(i)).ok()
+    .None
+}
+
+priv fn undo(m: Member, windows: [Candidate], displays: [Display]) -> Option<Shift> {
+    let w = find(windows, m.id) ?? return .None
+    if refusal(w).is_some() || !close(w.frame, m.applied, UNCHANGED_TOL) { return .None }
+    let back = clamp_into(m.before, displays[display_of(displays, m.before, true)].usable)
+    .Some(Shift { id: m.id, before: w.frame, after: back })
+}
+
+pub fn commit_restore_pair(mut state: State, focused: WindowId, now_ns: u64) {
+    let i = pair_of(state, focused) ?? return ()
+    let members = state.pairs[i]
+    for m in members {
+        if previous_frame(state, m.id) is .Some(top) && close(top, m.before, 1.0) {
+            pop_previous(mut state, m.id)
+        }
+    }
+    let _ = (try state.pairs.remove(i)).ok()
+    state.last = Last { id: focused, before: state.last.before, at_ns: now_ns }
+}

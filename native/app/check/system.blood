@@ -27,6 +27,15 @@ priv shareable extern service Mac {
     fn wakeups() -> u64 = "ck_wakeups"
     fn stage_update() = "ck_stage_update"
     fn installs() -> u64 = "ck_installs"
+    fn read(of: u32) -> u64 = "ck_read"
+    fn reads(of: u32) -> u64 = "ck_reads"
+    fn hang_disk(from: u64) = "ck_hang_disk"
+    fn kill(pid: u64, started: u64, force: u64) = "ck_kill"
+    fn home(mut out: [u8]) -> u64 = "ck_home"
+    fn write_down(what: [u8]) = "ck_write_down"
+    /// Starts the count of quits again.
+    fn forget() = "ck_forget"
+    fn killed(what: u32) -> u64 = "ck_killed"
 }
 
 priv const ALL_FOUR: u32 = 0x1B00

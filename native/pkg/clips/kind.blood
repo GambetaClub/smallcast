@@ -1,0 +1,61 @@
+namespace clips
+
+@derive(Eq, Copy)
+pub enum Kind { Text, Link, Code, Color, Image }
+
+pub fn classify(text: str) -> Kind {
+    let t = std.text.trim(text)
+    if is_web_link(t) { .Link } else if is_color(t) { .Color } else if is_code(t) { .Code } else { .Text }
+}
+
+fn starts_ci(s: str, lower: str) -> bool {
+    if s.len() < lower.len() { return false }
+    for i in 0..lower.len() {
+        if std.text.ascii_lower(s.byte(i)) != lower.byte(i) { return false }
+    }
+    true
+}
+
+priv fn is_web_link(t: str) -> bool {
+    if !starts_ci(t, "http://") && !starts_ci(t, "https://") { return false }
+    for i in 0..t.len() {
+        if std.text.is_ascii_space(t.byte(i)) { return false }
+    }
+    true
+}
+
+priv fn is_color(t: str) -> bool {
+    let n = t.len()
+    if (n == 4 || n == 5 || n == 7 || n == 9) && t.starts_with("#") {
+        for i in 1..n {
+            if !std.text.is_ascii_hexdigit(t.byte(i)) { return false }
+        }
+        return true
+    }
+    if n < 8 || n > 64 || !t.ends_with(")") || t.contains("\n") { return false }
+    let l = std.text.lower(t)
+    l.starts_with("rgb(") || l.starts_with("rgba(") || l.starts_with("hsl(") || l.starts_with("hsla(") || l.starts_with("oklch(")
+}
+
+priv fn is_code(t: str) -> bool {
+    if t.starts_with("git ") || t.starts_with("curl ") || t.starts_with("{ ") { return true }
+    t.contains("\n") && (t.contains("fn ") || t.contains("struct ") || t.contains("const ")
+        || t.contains("SELECT ") || t.contains("import ") || t.contains("def ")
+        || t.contains("{") || t.contains("=>"))
+}
+
+@derive(Copy)
+struct Counts { chars: u64, lines: u64 }
+
+fn counts(text: str) -> Counts {
+    let n = text.len()
+    if n == 0 { return Counts { chars: 0, lines: 0 } }
+    let chars: u64 = 0
+    let lines: u64 = 1
+    for i in 0..n {
+        let b = text.byte(i)
+        if (b & 192) != 128 { chars += 1 }
+        if b == '\n' && i + 1 < n { lines += 1 }
+    }
+    Counts { chars, lines }
+}

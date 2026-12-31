@@ -38,6 +38,11 @@ pub fn Pasteboard.copy_text(p: Pasteboard, text: str, private: bool) needs { Nat
     NativeSys.copy_text(std.bytes.of_str(p.name), std.bytes.of_str(text), if private { 1 } else { 0 })
 }
 
+/// The file itself, for Finder and other apps to paste. Asks the disk, so never on the main thread.
+pub fn Pasteboard.copy_file(p: Pasteboard, path: str) needs { NativeSys } fails { NotCopied } {
+    if NativeSys.copy_file(std.bytes.of_str(p.name), std.bytes.of_str(path)) == 0 { fail NotCopied { path: path.clone() } }
+}
+
 // Reads the file, so never on the main thread. A file that is no PNG or JPEG is copied as its path.
 pub fn Pasteboard.copy_picture(p: Pasteboard, path: str) needs { NativeSys } fails { NotCopied } {
     if NativeSys.copy_picture(std.bytes.of_str(p.name), std.bytes.of_str(path)) == 0 { fail NotCopied { path: path.clone() } }

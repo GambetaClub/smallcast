@@ -1,0 +1,11 @@
+:root .top::before{background:url(./assets/grain.png),radial-gradient(680px 520px at max(150px,50% - 200px) 150px,#3C0B11 0%,#28090C 38%,#160A0A 70%,rgba(12,10,10,0) 100%)}
+.icon .key{transition:transform .52s var(--flick,linear(0,.112 4.4%,.387 9.6%,.79 16.6%,.963 20.8%,1.049 24.6%,1.077 28.6%,1.069 32.8%,1.011 46%,.996 54%,.995 62%,1))}
+.icon.shut .key{transform:translateY(1.5%) scale(.92);transition:transform .16s cubic-bezier(.5,0,.9,.6)}
+/* icon-glow.webp is drawn at 1/1.6 of the size of the other two, so its light can leave the icon. */
+.icon .glow{inset:-30%;width:160%;height:160%;max-width:none;opacity:0;transition:opacity .52s ease-out}
+.icon.shut .glow{opacity:.7;transition:opacity .16s cubic-bezier(.5,0,.9,.6)}
+.icon.set .key,.icon.set .glow{transition:none}
+@media(prefers-reduced-motion:reduce){
+  .icon.shut .key{transform:none}
+  .icon .glow{transition-duration:.3s!important}
+}

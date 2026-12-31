@@ -1,0 +1,175 @@
+namespace preferences
+
+/// Where the user is in the screen. Nothing here is saved.
+priv struct Cursor {
+    tab: u64 = 0,
+    row: u64 = 0,
+    pill: u64 = 0,
+    scroll: f32 = 0.0,
+    filter: ui.TextField = ui.TextField {},
+    page: Option<Field> = Option.None,
+}
+
+/// The rows on the screen: those of the open section, or every match of the filter.
+priv struct Shown { row: Row, top: f32 }
+
+priv fn matches(r: Row, query: str) -> bool {
+    std.text.ascii_lower_str("${r.title}\n${r.help}").contains(query)
+}
+
+priv fn listed(p: Preferences) -> Vec<Shown> {
+    let query = std.text.ascii_lower_str(rank.trim(p.at.filter.value).to_owned())
+    let all = sections(p)
+    let out: Vec<Shown> = []
+    let top: f32 = 0.0
+    for i in 0..all.len() {
+        if query.is_empty() && i != p.at.tab { continue }
+        for r in all[i].rows {
+            if !query.is_empty() && (r.heading || !matches(r, query)) { continue }
+            let h = height(r)
+            out.push(Shown { row: r.clone(), top })
+            top += h
+        }
+    }
+    out
+}
+
+priv fn height(r: Row) -> f32 { if r.heading { look.SECTION_H } else { look.ROW_H } }
+
+/// The selected row as an index of `rows`, on a row that can be selected.
+priv fn selected(p: Preferences, rows: Vec<Shown>) -> Option<u64> {
+    let seen: u64 = 0
+    let last: Option<u64> = .None
+    for i in 0..rows.len() {
+        if rows[i].row.heading { continue }
+        last = .Some(i)
+        if seen == p.at.row { return last }
+        seen += 1
+    }
+    last
+}
+
+priv fn choosable(rows: Vec<Shown>) -> u64 {
+    let n: u64 = 0
+    for r in rows { if !r.row.heading { n += 1 } }
+    n
+}
+
+priv fn content_h(rows: Vec<Shown>) -> f32 {
+    if rows.is_empty() { return 0.0 }
+    rows[rows.len() - 1].top + height(rows[rows.len() - 1].row)
+}
+
+priv fn list_room(p: Preferences) -> f32 { p.height - LIST_Y - HELP_H - look.FOOTER_H }
+
+fn Preferences.most_scroll(p: Preferences, rows: Vec<Shown>) -> f32 { std.num.max(content_h(rows) - list_room(p), 0.0) }
+
+/// Brings the selected row into view.
+priv fn Preferences.reveal(mut p: Preferences) {
+    let rows = listed(p)
+    let .Some(i) = selected(p, rows) else { return }
+    let room = list_room(p)
+    // The first row takes the heading above it along.
+    let top = if i > 0 && rows[i - 1].row.heading { rows[i - 1].top } else { rows[i].top }
+    p.at.scroll = std.num.clamp(p.at.scroll, rows[i].top + height(rows[i].row) - room, top)
+    p.at.scroll = std.num.clamp(p.at.scroll, 0.0, p.most_scroll(rows))
+}
+
+priv fn Preferences.go_to(mut p: Preferences, row: u64) {
+    if row != p.at.row { p.at.pill = 0 }
+    p.at.row = row
+    p.reveal()
+}
+
+priv fn Preferences.show_tab(mut p: Preferences, tab: u64) {
+    p.at.tab = tab
+    p.at.page = .None
+    p.at.filter = ui.TextField {}
+    p.at.row = 0
+    p.at.pill = 0
+    p.at.scroll = 0.0
+}
+
+priv fn control_of(p: Preferences) -> Vec<Control> {
+    let rows = listed(p)
+    let .Some(i) = selected(p, rows) else { return [] }
+    rows[i].row.controls.clone()
+}
+
+/// What moving about the screen leads to, if it is more than moving.
+fn Preferences.navigate(mut p: Preferences, move input: Input) -> Option<Input> {
+    match move input {
+        .Filter(change) => {
+            let before = p.at.filter.value.clone()
+            if p.at.filter.apply_change(change) is .Changed {
+                // Space in the empty filter acts on the selected row.
+                if before.is_empty() && p.at.filter.value == " " {
+                    p.at.filter = ui.TextField {}
+                    return p.navigate(.Activate)
+                }
+                p.at.row = 0
+                p.at.pill = 0
+                p.at.scroll = 0.0
+            }
+        }
+        .Section { forward } => {
+            let n = sections(p).len()
+            p.show_tab((p.at.tab + if forward { 1 } else { n - 1 }) % n)
+        }
+        .ShowSection(tab) => p.show_tab(tab),
+        .Step { by } => {
+            let n = choosable(listed(p))
+            if n > 0 {
+                let at = std.num.min(p.at.row, n - 1).to_i64() + by
+                p.go_to(std.num.clamp(at, 0, n.to_i64() - 1).to_u64())
+            }
+        }
+        .Cycle { forward } => match control_of(p).get_view(p.at.pill) {
+            .Some(.Themes { chosen }) => return .Some(.PickTheme(next_theme(chosen, forward))),
+            _ => {
+                let n = control_of(p).len()
+                if n > 1 { p.at.pill = (p.at.pill + if forward { 1 } else { n - 1 }) % n }
+            }
+        },
+        .Activate => {
+            let controls = control_of(p)
+            match controls.get_view(std.num.min(p.at.pill, controls.len().saturating_sub(1))) {
+                .Some(.Switch { press, .. }) => return .Some(press.clone()),
+                .Some(.Themes { chosen }) => return .Some(.PickTheme(next_theme(chosen, true))),
+                .Some(.Field { field }) => p.at.page = .Some(field),
+                .Some(.Button { enabled, press, .. }) => if enabled { return .Some(press.clone()) },
+                .None => {},
+            }
+        }
+        .Press { row, pill } => {
+            p.go_to(row)
+            p.at.pill = pill
+            return p.navigate(.Activate)
+        }
+        .Wheel { dy } => {
+            let rows = listed(p)
+            p.at.scroll = std.num.clamp(p.at.scroll + dy, 0.0, p.most_scroll(rows))
+        }
+        .Commit => if p.at.page is .Some(field) {
+            p.save_text(field)
+            p.at.page = .None
+        },
+        .Cancel => {
+            p.editing = .None
+            p.at.page = .None
+            let now = shown(p).config.clone()
+            p.reread(move now)
+        }
+        .Escape => {
+            if p.at.filter.value.is_empty() { return .Some(.Close) }
+            p.show_tab(p.at.tab)
+        }
+        other => return .Some(other),
+    }
+    .None
+}
+
+priv fn next_theme(chosen: look.Theme, forward: bool) -> look.Theme {
+    let at = look.THEMES.find_index { t => t == chosen } ?? 0
+    look.THEMES[(at + if forward { 1 } else { look.THEMES.len() - 1 }) % look.THEMES.len()]
+}

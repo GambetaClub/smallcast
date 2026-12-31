@@ -1,0 +1,4 @@
+.blood/
+*.o
+parity/.build/
+__pycache__/

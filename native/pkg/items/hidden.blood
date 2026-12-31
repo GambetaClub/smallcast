@@ -1,0 +1,76 @@
+namespace items
+
+pub fn Prefs.hidden(p: Prefs) -> Vec<str> { p.hidden.clone() }
+
+pub fn Prefs.hide(mut p: Prefs, id: str) -> bool {
+    if id.is_empty() || p.hidden.contains(id) { return false }
+    p.hidden.push(id.clone())
+    p.tidy()
+    true
+}
+
+pub fn Prefs.show(mut p: Prefs, id: str) -> bool {
+    let before = p.hidden.len()
+    p.hidden.retain { x => x != id }
+    if p.hidden.len() == before { return false }
+    p.tidy()
+    true
+}
+
+pub fn Prefs.show_all(mut p: Prefs) -> u64 {
+    let n = p.hidden.len()
+    p.hidden = []
+    p.tidy()
+    n
+}
+
+@budget(max_heap_allocs: 0)
+fn in_folders(folders: Vec<str>, id: str) -> bool {
+    for folder in folders { if within(id, 5, folder) { return true } }
+    false
+}
+
+@budget(max_heap_allocs: 0)
+priv fn trimmed_len(s: str, from: u64) -> u64 {
+    let end = s.len()
+    while end > from + 1 && s.byte(end - 1) == '/' { end -= 1 }
+    end
+}
+
+priv fn leading_slashes(s: str, from: u64, end: u64) -> u64 {
+    if from >= end || s.byte(from) != '/' { 0 } else if from + 1 < end && s.byte(from + 1) == '/' { 2 } else { 1 }
+}
+
+// macOS file names ignore case.
+@budget(max_heap_allocs: 0)
+priv fn within(path: str, from: u64, folder: str) -> bool {
+    if from >= path.len() || folder.is_empty() { return false }
+    let pl = trimmed_len(path, from)
+    let fl = trimmed_len(folder, 0)
+    let lead = leading_slashes(path, from, pl)
+    if lead != leading_slashes(folder, 0, fl) { return false }
+    let pi = from + lead
+    let fi = lead
+    while fi < fl {
+        if pi >= pl { return false }
+        let a = path.byte(pi)
+        let b = folder.byte(fi)
+        if a == '/' && b == '/' {
+            while pi < pl && path.byte(pi) == '/' { pi += 1 }
+            while fi < fl && folder.byte(fi) == '/' { fi += 1 }
+        } else if a < 128 && b < 128 {
+            if a != b && lower_byte(a) != lower_byte(b) { return false }
+            pi += 1
+            fi += 1
+        } else {
+            let x = std.text.decode_char_bounded(path, pi, pl)
+            let y = std.text.decode_char_bounded(folder, fi, fl)
+            if x.len == 0 || y.len == 0 || (x.c != y.c && std.text.fold_char(x.c) != std.text.fold_char(y.c)) { return false }
+            pi += x.len
+            fi += y.len
+        }
+    }
+    pi == pl || folder.byte(fl - 1) == '/' || path.byte(pi) == '/'
+}
+
+priv fn lower_byte(b: u8) -> u8 { if std.text.is_ascii_upper(b) { b + ('a' - 'A') } else { b } }

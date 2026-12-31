@@ -272,6 +272,12 @@ priv fn Keeper.serve(mut k: Keeper, request: launcher.Request, desk: Desk) -> la
             k.clipboard = .Some(c)
             return .Clipboard { number, entries }
         }
+        .ClearClipboard { number } => {
+            let c = k.take_clipboard(desk)?
+            c.clear()?
+            k.clipboard = .Some(c)
+            return .Done(number)
+        }
         .DeleteClipboard { number, id } => {
             let c = k.take_clipboard(desk)?
             c.delete(id)?

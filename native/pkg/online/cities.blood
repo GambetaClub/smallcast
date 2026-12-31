@@ -1,0 +1,207 @@
+namespace online
+
+// Adapted from Switchblade (MIT); see THIRD_PARTY_NOTICES.
+priv const CITIES: [str; 152] = [
+    "San Francisco\tCalifornia\tUnited States\tUS\t37.7749\t-122.4194",
+    "Portland\tOregon\tUnited States\tUS\t45.5152\t-122.6784",
+    "Seattle\tWashington\tUnited States\tUS\t47.6062\t-122.3321",
+    "New York\tNew York\tUnited States\tUS\t40.7128\t-74.0060",
+    "Austin\tTexas\tUnited States\tUS\t30.2672\t-97.7431",
+    "Chicago\tIllinois\tUnited States\tUS\t41.8781\t-87.6298",
+    "London\tEngland\tUnited Kingdom\tGB\t51.5072\t-0.1276",
+    "Paris\tÎle-de-France\tFrance\tFR\t48.8566\t2.3522",
+    "Berlin\tBerlin\tGermany\tDE\t52.5200\t13.4050",
+    "Tokyo\tTokyo\tJapan\tJP\t35.6762\t139.6503",
+    "Kyoto\tKyoto\tJapan\tJP\t35.0116\t135.7681",
+    "Reykjavik\tCapital Region\tIceland\tIS\t64.1466\t-21.9426",
+    "Sydney\tNew South Wales\tAustralia\tAU\t-33.8688\t151.2093",
+    "Zurich\tZurich\tSwitzerland\tCH\t47.3769\t8.5417",
+    "Toronto\tOntario\tCanada\tCA\t43.6532\t-79.3832",
+    "Mexico City\tMexico City\tMexico\tMX\t19.4326\t-99.1332",
+    "Los Angeles\tCalifornia\tUnited States\tUS\t34.0522\t-118.2437",
+    "San Diego\tCalifornia\tUnited States\tUS\t32.7157\t-117.1611",
+    "San Jose\tCalifornia\tUnited States\tUS\t37.3382\t-121.8863",
+    "Oakland\tCalifornia\tUnited States\tUS\t37.8044\t-122.2712",
+    "Berkeley\tCalifornia\tUnited States\tUS\t37.8715\t-122.2730",
+    "Sacramento\tCalifornia\tUnited States\tUS\t38.5816\t-121.4944",
+    "Palo Alto\tCalifornia\tUnited States\tUS\t37.4419\t-122.1430",
+    "Mountain View\tCalifornia\tUnited States\tUS\t37.3861\t-122.0839",
+    "Santa Barbara\tCalifornia\tUnited States\tUS\t34.4208\t-119.6982",
+    "South Lake Tahoe\tCalifornia\tUnited States\tUS\t38.9399\t-119.9772",
+    "Reno\tNevada\tUnited States\tUS\t39.5296\t-119.8138",
+    "Las Vegas\tNevada\tUnited States\tUS\t36.1699\t-115.1398",
+    "Denver\tColorado\tUnited States\tUS\t39.7392\t-104.9903",
+    "Boulder\tColorado\tUnited States\tUS\t40.0150\t-105.2705",
+    "Phoenix\tArizona\tUnited States\tUS\t33.4484\t-112.0740",
+    "Tucson\tArizona\tUnited States\tUS\t32.2226\t-110.9747",
+    "Salt Lake City\tUtah\tUnited States\tUS\t40.7608\t-111.8910",
+    "Boise\tIdaho\tUnited States\tUS\t43.6150\t-116.2023",
+    "Albuquerque\tNew Mexico\tUnited States\tUS\t35.0844\t-106.6504",
+    "Santa Fe\tNew Mexico\tUnited States\tUS\t35.6870\t-105.9378",
+    "Houston\tTexas\tUnited States\tUS\t29.7604\t-95.3698",
+    "Dallas\tTexas\tUnited States\tUS\t32.7767\t-96.7970",
+    "San Antonio\tTexas\tUnited States\tUS\t29.4241\t-98.4936",
+    "Miami\tFlorida\tUnited States\tUS\t25.7617\t-80.1918",
+    "Orlando\tFlorida\tUnited States\tUS\t28.5383\t-81.3792",
+    "Tampa\tFlorida\tUnited States\tUS\t27.9506\t-82.4572",
+    "Atlanta\tGeorgia\tUnited States\tUS\t33.7490\t-84.3880",
+    "Charlotte\tNorth Carolina\tUnited States\tUS\t35.2271\t-80.8431",
+    "Raleigh\tNorth Carolina\tUnited States\tUS\t35.7796\t-78.6382",
+    "Nashville\tTennessee\tUnited States\tUS\t36.1627\t-86.7816",
+    "New Orleans\tLouisiana\tUnited States\tUS\t29.9511\t-90.0715",
+    "Washington\tDistrict of Columbia\tUnited States\tUS\t38.9072\t-77.0369",
+    "Richmond\tVirginia\tUnited States\tUS\t37.5407\t-77.4360",
+    "Baltimore\tMaryland\tUnited States\tUS\t39.2904\t-76.6122",
+    "Philadelphia\tPennsylvania\tUnited States\tUS\t39.9526\t-75.1652",
+    "Pittsburgh\tPennsylvania\tUnited States\tUS\t40.4406\t-79.9959",
+    "Boston\tMassachusetts\tUnited States\tUS\t42.3601\t-71.0589",
+    "Providence\tRhode Island\tUnited States\tUS\t41.8240\t-71.4128",
+    "Portland\tMaine\tUnited States\tUS\t43.6591\t-70.2568",
+    "Burlington\tVermont\tUnited States\tUS\t44.4759\t-73.2121",
+    "Detroit\tMichigan\tUnited States\tUS\t42.3314\t-83.0458",
+    "Ann Arbor\tMichigan\tUnited States\tUS\t42.2808\t-83.7430",
+    "Minneapolis\tMinnesota\tUnited States\tUS\t44.9778\t-93.2650",
+    "Milwaukee\tWisconsin\tUnited States\tUS\t43.0389\t-87.9065",
+    "Madison\tWisconsin\tUnited States\tUS\t43.0731\t-89.4012",
+    "St. Louis\tMissouri\tUnited States\tUS\t38.6270\t-90.1994",
+    "Kansas City\tMissouri\tUnited States\tUS\t39.0997\t-94.5786",
+    "Indianapolis\tIndiana\tUnited States\tUS\t39.7684\t-86.1581",
+    "Columbus\tOhio\tUnited States\tUS\t39.9612\t-82.9988",
+    "Cleveland\tOhio\tUnited States\tUS\t41.4993\t-81.6944",
+    "Cincinnati\tOhio\tUnited States\tUS\t39.1031\t-84.5120",
+    "Honolulu\tHawaii\tUnited States\tUS\t21.3069\t-157.8583",
+    "Anchorage\tAlaska\tUnited States\tUS\t61.2181\t-149.9003",
+    "Vancouver\tBritish Columbia\tCanada\tCA\t49.2827\t-123.1207",
+    "Montreal\tQuebec\tCanada\tCA\t45.5017\t-73.5673",
+    "Calgary\tAlberta\tCanada\tCA\t51.0447\t-114.0719",
+    "Ottawa\tOntario\tCanada\tCA\t45.4215\t-75.6972",
+    "Guadalajara\tJalisco\tMexico\tMX\t20.6597\t-103.3496",
+    "Monterrey\tNuevo León\tMexico\tMX\t25.6866\t-100.3161",
+    "São Paulo\tSão Paulo\tBrazil\tBR\t-23.5505\t-46.6333",
+    "Rio de Janeiro\tRio de Janeiro\tBrazil\tBR\t-22.9068\t-43.1729",
+    "Buenos Aires\tBuenos Aires\tArgentina\tAR\t-34.6037\t-58.3816",
+    "Santiago\tSantiago Metropolitan\tChile\tCL\t-33.4489\t-70.6693",
+    "Bogotá\tBogotá\tColombia\tCO\t4.7110\t-74.0721",
+    "Lima\tLima\tPeru\tPE\t-12.0464\t-77.0428",
+    "Dublin\tLeinster\tIreland\tIE\t53.3498\t-6.2603",
+    "Edinburgh\tScotland\tUnited Kingdom\tGB\t55.9533\t-3.1883",
+    "Manchester\tEngland\tUnited Kingdom\tGB\t53.4808\t-2.2426",
+    "Amsterdam\tNorth Holland\tNetherlands\tNL\t52.3676\t4.9041",
+    "Brussels\tBrussels Capital\tBelgium\tBE\t50.8503\t4.3517",
+    "Munich\tBavaria\tGermany\tDE\t48.1351\t11.5820",
+    "Frankfurt\tHesse\tGermany\tDE\t50.1109\t8.6821",
+    "Hamburg\tHamburg\tGermany\tDE\t53.5511\t9.9937",
+    "Vienna\tVienna\tAustria\tAT\t48.2082\t16.3738",
+    "Geneva\tGeneva\tSwitzerland\tCH\t46.2044\t6.1432",
+    "Milan\tLombardy\tItaly\tIT\t45.4642\t9.1900",
+    "Rome\tLazio\tItaly\tIT\t41.9028\t12.4964",
+    "Florence\tTuscany\tItaly\tIT\t43.7696\t11.2558",
+    "Venice\tVeneto\tItaly\tIT\t45.4408\t12.3155",
+    "Madrid\tMadrid\tSpain\tES\t40.4168\t-3.7038",
+    "Barcelona\tCatalonia\tSpain\tES\t41.3874\t2.1686",
+    "Lisbon\tLisbon\tPortugal\tPT\t38.7223\t-9.1393",
+    "Porto\tPorto\tPortugal\tPT\t41.1579\t-8.6291",
+    "Copenhagen\tCapital Region\tDenmark\tDK\t55.6761\t12.5683",
+    "Stockholm\tStockholm\tSweden\tSE\t59.3293\t18.0686",
+    "Oslo\tOslo\tNorway\tNO\t59.9139\t10.7522",
+    "Helsinki\tUusimaa\tFinland\tFI\t60.1699\t24.9384",
+    "Prague\tPrague\tCzechia\tCZ\t50.0755\t14.4378",
+    "Warsaw\tMasovia\tPoland\tPL\t52.2297\t21.0122",
+    "Budapest\tBudapest\tHungary\tHU\t47.4979\t19.0402",
+    "Athens\tAttica\tGreece\tGR\t37.9838\t23.7275",
+    "Istanbul\tIstanbul\tTurkey\tTR\t41.0082\t28.9784",
+    "Bucharest\tBucharest\tRomania\tRO\t44.4268\t26.1025",
+    "Kyiv\tKyiv\tUkraine\tUA\t50.4501\t30.5234",
+    "Moscow\tMoscow\tRussia\tRU\t55.7558\t37.6173",
+    "Tel Aviv\tTel Aviv\tIsrael\tIL\t32.0853\t34.7818",
+    "Dubai\tDubai\tUnited Arab Emirates\tAE\t25.2048\t55.2708",
+    "Abu Dhabi\tAbu Dhabi\tUnited Arab Emirates\tAE\t24.4539\t54.3773",
+    "Riyadh\tRiyadh\tSaudi Arabia\tSA\t24.7136\t46.6753",
+    "Doha\tDoha\tQatar\tQA\t25.2854\t51.5310",
+    "Cairo\tCairo\tEgypt\tEG\t30.0444\t31.2357",
+    "Cape Town\tWestern Cape\tSouth Africa\tZA\t-33.9249\t18.4241",
+    "Johannesburg\tGauteng\tSouth Africa\tZA\t-26.2041\t28.0473",
+    "Nairobi\tNairobi\tKenya\tKE\t-1.2921\t36.8219",
+    "Lagos\tLagos\tNigeria\tNG\t6.5244\t3.3792",
+    "Casablanca\tCasablanca-Settat\tMorocco\tMA\t33.5731\t-7.5898",
+    "Mumbai\tMaharashtra\tIndia\tIN\t19.0760\t72.8777",
+    "Delhi\tDelhi\tIndia\tIN\t28.6139\t77.2090",
+    "Bengaluru\tKarnataka\tIndia\tIN\t12.9716\t77.5946",
+    "Hyderabad\tTelangana\tIndia\tIN\t17.3850\t78.4867",
+    "Chennai\tTamil Nadu\tIndia\tIN\t13.0827\t80.2707",
+    "Kolkata\tWest Bengal\tIndia\tIN\t22.5726\t88.3639",
+    "Singapore\tSingapore\tSingapore\tSG\t1.3521\t103.8198",
+    "Bangkok\tBangkok\tThailand\tTH\t13.7563\t100.5018",
+    "Ho Chi Minh City\tHo Chi Minh City\tVietnam\tVN\t10.8231\t106.6297",
+    "Hanoi\tHanoi\tVietnam\tVN\t21.0278\t105.8342",
+    "Kuala Lumpur\tKuala Lumpur\tMalaysia\tMY\t3.1390\t101.6869",
+    "Jakarta\tJakarta\tIndonesia\tID\t-6.2088\t106.8456",
+    "Manila\tMetro Manila\tPhilippines\tPH\t14.5995\t120.9842",
+    "Hong Kong\tHong Kong\tHong Kong\tHK\t22.3193\t114.1694",
+    "Taipei\tTaipei\tTaiwan\tTW\t25.0330\t121.5654",
+    "Seoul\tSeoul\tSouth Korea\tKR\t37.5665\t126.9780",
+    "Busan\tBusan\tSouth Korea\tKR\t35.1796\t129.0756",
+    "Osaka\tOsaka\tJapan\tJP\t34.6937\t135.5023",
+    "Sapporo\tHokkaido\tJapan\tJP\t43.0618\t141.3545",
+    "Fukuoka\tFukuoka\tJapan\tJP\t33.5902\t130.4017",
+    "Beijing\tBeijing\tChina\tCN\t39.9042\t116.4074",
+    "Shanghai\tShanghai\tChina\tCN\t31.2304\t121.4737",
+    "Shenzhen\tGuangdong\tChina\tCN\t22.5431\t114.0579",
+    "Guangzhou\tGuangdong\tChina\tCN\t23.1291\t113.2644",
+    "Chengdu\tSichuan\tChina\tCN\t30.5728\t104.0668",
+    "Melbourne\tVictoria\tAustralia\tAU\t-37.8136\t144.9631",
+    "Brisbane\tQueensland\tAustralia\tAU\t-27.4698\t153.0251",
+    "Perth\tWestern Australia\tAustralia\tAU\t-31.9505\t115.8605",
+    "Auckland\tAuckland\tNew Zealand\tNZ\t-36.8485\t174.7633",
+    "Wellington\tWellington\tNew Zealand\tNZ\t-41.2865\t174.7762",
+]
+
+/// Lower case without the accents of the names above, so "bogota" finds "Bogotá".
+priv fn fold(s: str) -> str {
+    let out = std.text.lower(std.text.trim(s))
+    for (from, to) in [("ã", "a"), ("á", "a"), ("é", "e"), ("í", "i"), ("ó", "o"), ("ú", "u"), ("ü", "u"), ("î", "i"), ("Î", "i"), ("ñ", "n")] {
+        out = out.replace(from, to)
+    }
+    out
+}
+
+priv fn city(row: str) -> Option<Place> {
+    let c = row.split("\t")
+    if c.len() != 6 { return .None }
+    let lat = std.num.parse_f64(c[4]) ?? return .None
+    let lon = std.num.parse_f64(c[5]) ?? return .None
+    .Some(Place { name: c[0].clone(), admin: c[1].clone(), country: c[2].clone(), code: c[3].clone(), lat, lon })
+}
+
+priv fn rank(p: Place, q: str) -> u64 {
+    let name = fold(p.name)
+    if name == q || fold(p.label()) == q { 0 }
+    else if name.starts_with(q) || fold(p.label()).starts_with(q) { 1 }
+    else if name.contains(" $q") { 2 }
+    else if name.contains(q) { 3 }
+    else if fold(p.admin).starts_with(q) || fold(p.country).starts_with(q) { 4 }
+    else { 5 }
+}
+
+/// Up to six large cities that match, found without asking anyone.
+pub fn known_places(query: str) -> Vec<Place> {
+    let q = fold(query)
+    let out: Vec<Place> = []
+    if std.text.char_count(q) < 2 { return out }
+    for want in 0..5u64 {
+        for i in 0..CITIES.len() {
+            if out.len() >= 6 { return out }
+            if city(CITIES[i]) is .Some(p) && rank(p, q) == want { out.push(move p) }
+        }
+    }
+    out
+}
+
+/// The city that is called exactly this.
+pub fn known_place(query: str) -> Option<Place> {
+    let q = fold(query)
+    for i in 0..CITIES.len() {
+        if city(CITIES[i]) is .Some(p) && rank(p, q) == 0 { return .Some(move p) }
+    }
+    .None
+}

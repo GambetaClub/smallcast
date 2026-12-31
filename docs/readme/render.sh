@@ -1,5 +1,5 @@
 #!/bin/sh
-# Draws every picture of the README and of site/ again: the real app, hidden, on invented data, then its frames.
+# Draws every picture of the README again: the real app, hidden, on invented data, then its frames.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 native=$here/../../native
@@ -68,11 +68,4 @@ done
 for name in clipboard theme; do cwebp -quiet -lossless -z 9 "$frames/blood-$name.png" -o "$assets/$name-blood.webp"; done
 magick "$frames/blood-social.png" -strip -define png:compression-level=9 "$assets/social-preview.png"
 
-site=$here/../../site
-mkdir -p "$site/pictures"
-for look in dark light blood; do
-  for name in all files clipboard; do cwebp -quiet -lossless -z 9 "$build/shots/$look-1.0/$name.png" -o "$site/pictures/$name-$look.webp"; done
-done
-cwebp -quiet -q 90 -alpha_q 100 "$build/icon.iconset/icon_512x512.png" -o "$site/pictures/icon.webp"
-cp "$build/icon.iconset/icon_32x32@2x.png" "$site/favicon.png"
-ls -l "$assets" "$site" "$site/pictures"
+ls -l "$assets"

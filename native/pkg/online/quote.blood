@@ -1,0 +1,351 @@
+namespace online
+
+// Symbols, decimals and the wording of a quote follow Switchblade (MIT); see THIRD_PARTY_NOTICES.
+
+@derive(Copy, Eq)
+pub enum Span { Day, Week, Month, Quarter, Year, FiveYears }
+
+pub const SPANS: [Span; 6] = [Span.Day, Span.Week, Span.Month, Span.Quarter, Span.Year, Span.FiveYears]
+
+pub fn Span.label(s: Span) -> str {
+    match s { .Day => "1D", .Week => "1W", .Month => "1M", .Quarter => "3M", .Year => "1Y", .FiveYears => "5Y" }
+}
+
+pub fn Span.caption(s: Span) -> str {
+    match s { .Day => "Today", .Week => "Past week", .Month => "Past month", .Quarter => "Past 3 months", .Year => "Past year", .FiveYears => "Past 5 years" }
+}
+
+priv fn Span.params(s: Span) -> (str, str) {
+    match s { .Day => ("1d", "5m"), .Week => ("5d", "30m"), .Month => ("1mo", "1d"), .Quarter => ("3mo", "1d"), .Year => ("1y", "1wk"), .FiveYears => ("5y", "1mo") }
+}
+
+const SYMBOL_MAX: u64 = 12
+const FIELD_MAX: u64 = 256
+const POINTS_MAX: u64 = 48
+const DECIMALS_MAX: u64 = 12
+const SAFE: f64 = 9223372036854774784.0
+
+/// Prices are whole numbers of `10^-decimals` of the currency.
+pub struct Quote {
+    pub symbol: str,
+    pub name: str,
+    pub currency: str,
+    pub exchange: str,
+    pub price: i64,
+    /// The close the change is measured from.
+    pub base: i64,
+    /// The session before's close; 0 when unknown.
+    pub previous: i64,
+    pub day_low: i64,
+    pub day_high: i64,
+    pub year_low: i64,
+    pub year_high: i64,
+    pub volume: i64,
+    pub span: Span,
+    pub decimals: u64,
+    pub offset_s: i64,
+    pub points: Vec<i64>,
+    /// One per point on the day chart, else none.
+    pub times: Vec<i64>,
+    pub fetched_s: i64,
+}
+
+/// `$aapl`, `$brk.b`, `$^gspc` in upper case. A coin such as `$btc` means its price in dollars.
+pub fn symbol_of(query: str) -> Option<str> {
+    let t = std.text.trim(query)
+    if t.len() < 2 || t.len() > SYMBOL_MAX + 1 || t.byte(0) != '$' { return .None }
+    let first = t.byte(1)
+    if !(std.text.is_ascii_alpha(first) || first == '^') || (first == '^' && t.len() < 3) { return .None }
+    for i in 1..t.len() {
+        let b = t.byte(i)
+        if !(std.text.is_ascii_alnum(b) || b == '.' || b == '-' || b == '^') { return .None }
+    }
+    let symbol = std.text.upper(t[1..t.len()].clone())
+    if coin_index(symbol).is_some() { return .Some("$symbol-USD") }
+    .Some(symbol)
+}
+
+/// Yahoo writes share classes with a hyphen (`BRK-B`) and keeps exchange suffixes (`VOD.L`).
+priv fn yahoo_symbol(symbol: str) -> str {
+    let n = symbol.len()
+    if n >= 3 && symbol.byte(n - 2) == '.' {
+        let class = symbol.byte(n - 1)
+        if class == 'A' || class == 'B' || class == 'C' {
+            let letters = true
+            for i in 0..n - 2 { if !std.text.is_ascii_alpha(symbol.byte(i)) { letters = false } }
+            if letters { return "${symbol[0..n - 2]}-${symbol[n - 1..n]}" }
+        }
+    }
+    symbol.clone()
+}
+
+pub fn quote_url(symbol: str, span: Span, backup: bool) -> str {
+    let host = if backup { "query2.finance.yahoo.com" } else { "query1.finance.yahoo.com" }
+    let (range, interval) = span.params()
+    "https://$host/v8/finance/chart/${yahoo_symbol(symbol).replace("^", "%5E")}?range=$range&interval=$interval"
+}
+
+pub fn quote_page(symbol: str) -> str { "https://finance.yahoo.com/quote/${yahoo_symbol(symbol)}" }
+
+priv fn power(decimals: u64) -> i64 {
+    let p: i64 = 1
+    for _ in 0..decimals { p *= 10 }
+    p
+}
+
+/// Cents from 1 upwards; smaller prices keep five significant digits.
+priv fn pick_decimals(price: f64, largest: f64) -> u64 {
+    let a = std.f64.abs(price)
+    if !(a > 0.0) || a >= 1.0 { return 2 }
+    let d: u64 = 2
+    let scaled = a * 100.0
+    while scaled < 10_000.0 && d < DECIMALS_MAX {
+        scaled *= 10.0
+        d += 1
+    }
+    while d > 2 && largest * power(d).to_f64() > SAFE { d -= 1 }
+    d
+}
+
+priv fn fixed(v: f64, scale: f64) -> Option<i64> {
+    let scaled = v * scale
+    if !scaled.is_finite() { return .None }
+    let rounded = std.f64.round(scaled)
+    if std.f64.abs(rounded) > SAFE { return .None }
+    .Some(rounded.to_i64())
+}
+
+priv fn whole_of(v: std.json.Value) -> Option<i64> {
+    match v {
+        .Number { value } => {
+            if (try std.num.parse_i64(value.text)).ok() is .Some(n) { return .Some(n) }
+            let f = number_of(v) ?? return .None
+            if std.f64.abs(f) > SAFE { return .None }
+            .Some(f.to_i64())
+        }
+        _ => .None
+    }
+}
+
+priv fn short(v: std.json.Value, key: str) -> str { std.text.trim(clean(string(v, key), FIELD_MAX)) }
+
+priv fn thinned(points: Vec<i64>) -> Vec<i64> {
+    let n = points.len()
+    if n <= 1 { return points.clone() }
+    let take = std.num.min(n, POINTS_MAX)
+    [points[(i * (n - 1)) / (take - 1)] for i in 0..take]
+}
+
+pub enum QuoteAnswer {
+    Ready { quote: Quote }
+    /// The service knows no such symbol, or has no price for it.
+    Missing { why: str }
+    Broken
+}
+
+priv fn scaled_key(meta: std.json.Value, key: str, scale: f64) -> Option<i64> {
+    let v = number(meta, key) ?? return .None
+    fixed(v, scale)
+}
+
+priv fn first_object(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    let items = list(v, key)
+    if items.is_empty() || !items[0].is_object() { return .None }
+    .Some(items[0].clone())
+}
+
+pub fn parse_quote(raw: str, symbol: str, span: Span, fetched_s: i64) -> QuoteAnswer {
+    let root = parse_json(raw) ?? return .Broken
+    if !root.is_object() { return .Broken }
+    let unknown = QuoteAnswer.Missing("Ticker not found")
+    let chart = object(root, "chart") ?? return unknown
+    let first = first_object(chart, "result") ?? return unknown
+    let meta = object(first, "meta") ?? return unknown
+    let price = number(meta, "regularMarketPrice") ?? return .Missing("No market price")
+    let chart_base = number(meta, "chartPreviousClose")
+    let session = number(meta, "previousClose")
+    let base = match chart_base {
+        .Some(v) => Option<f64>.Some(v)
+        .None => session
+    }
+    let largest = std.f64.abs(price)
+    let limit = SAFE / 100.0
+    for key in ["chartPreviousClose", "previousClose", "regularMarketDayLow", "regularMarketDayHigh", "fiftyTwoWeekLow", "fiftyTwoWeekHigh"] {
+        if number(meta, key) is .Some(v) && std.f64.abs(v) <= limit && std.f64.abs(v) > largest { largest = std.f64.abs(v) }
+    }
+    let decimals = pick_decimals(price, largest)
+    let scale = power(decimals).to_f64()
+    let price_fixed = fixed(price, scale) ?? return .Missing("No market price")
+    let base_fixed = price_fixed
+    let has_base = false
+    if base is .Some(b) && fixed(b, scale) is .Some(v) {
+        base_fixed = v
+        has_base = true
+    }
+    let previous: i64 = 0
+    if session is .Some(s) && fixed(s, scale) is .Some(v) && v > 0 { previous = v }
+    let low = scaled_key(meta, "regularMarketDayLow", scale)
+    let high = scaled_key(meta, "regularMarketDayHigh", scale)
+
+    let daily = span == .Day
+    let stamps: Vec<i64> = []
+    if daily { for v in list(first, "timestamp") { stamps.push(std.num.max(whole_of(v) ?? 0, 0)) } }
+    let points: Vec<i64> = []
+    let times: Vec<i64> = []
+    let times_hold = daily && !stamps.is_empty()
+    if object(first, "indicators") is .Some(indicators) && first_object(indicators, "quote") is .Some(series) {
+        let closes = list(series, "close")
+        for i in 0..closes.len() {
+            let v = number_of(closes[i]) ?? continue
+            let c = fixed(v, scale) ?? continue
+            if c <= 0 { continue }
+            points.push(c)
+            if times_hold {
+                let t = if i < stamps.len() { stamps[i] } else { 0 }
+                if t > 0 && (times.is_empty() || t >= times[times.len() - 1]) { times.push(t) } else { times_hold = false }
+            }
+            if daily {
+                low = .Some(std.num.min(low ?? c, c))
+                high = .Some(std.num.max(high ?? c, c))
+            }
+        }
+    }
+    if !times_hold || times.len() != points.len() || times.len() < 2 { times.clear() }
+    let day_low = low ?? price_fixed
+    let day_high = high ?? price_fixed
+    if span != .Day && !points.is_empty() && !has_base { base_fixed = points[0] }
+    if daily && previous == 0 { previous = base_fixed }
+    let name = short(meta, "shortName")
+    if name.is_empty() { name = short(meta, "longName") }
+    let currency = short(meta, "currency")
+    let volume = match field(meta, "regularMarketVolume") {
+        .Some(v) => whole_of(v) ?? 0
+        .None => 0
+    }
+    let offset = match field(meta, "gmtoffset") {
+        .Some(v) => whole_of(v) ?? 0
+        .None => 0
+    }
+    .Ready(Quote {
+        symbol: symbol.clone(), name: if name.is_empty() { symbol.clone() } else { name },
+        currency: if currency.is_empty() { "USD" } else { currency }, exchange: short(meta, "exchangeName"),
+        price: price_fixed, base: base_fixed, previous,
+        day_low, day_high,
+        year_low: scaled_key(meta, "fiftyTwoWeekLow", scale) ?? day_low,
+        year_high: scaled_key(meta, "fiftyTwoWeekHigh", scale) ?? day_high,
+        volume, span, decimals, offset_s: offset,
+        points: thinned(points), times: thinned(times), fetched_s,
+    })
+}
+
+/// A 404 that says in so many words that the symbol is unknown.
+priv fn says_not_found(raw: str) -> bool {
+    let root = parse_json(raw) ?? return false
+    let chart = object(root, "chart") ?? return false
+    if first_object(chart, "result").is_some() { return false }
+    let error = object(chart, "error") ?? return false
+    string(error, "code") == "Not Found"
+}
+
+priv fn pence(currency: str) -> bool { currency == "GBp" || currency == "GBX" }
+
+priv fn currency_prefix(currency: str) -> str {
+    match currency {
+        "USD" | "CAD" | "AUD" | "HKD" | "" => "$"
+        "EUR" => "€"
+        "GBP" => "£"
+        "JPY" | "CNY" => "¥"
+        "NGN" => "₦"
+        _ => "$currency "
+    }
+}
+
+priv fn magnitude_of(v: i64) -> i64 {
+    if v >= 0 { v } else if v == std.i64.MIN { std.i64.MAX } else { 0 - v }
+}
+
+priv fn amount_text(v: i64, decimals: u64) -> str {
+    let d = std.num.clamp(decimals, 2, DECIMALS_MAX)
+    let scale = power(d)
+    let size = magnitude_of(v)
+    let whole = "${size / scale}"
+    let out = grouped(whole)
+    let fraction = "${size % scale}"
+    while fraction.len() < d { fraction = "0$fraction" }
+    let end = fraction.len()
+    while end > 2 && fraction.byte(end - 1) == '0' { end -= 1 }
+    "$out.${fraction[0..end]}"
+}
+
+/// `$262.47`, `£1.05`, or `125.95p` for London pence.
+pub fn price_text(v: i64, decimals: u64, currency: str) -> str {
+    let sign = if v < 0 { "-" } else { "" }
+    if pence(currency) { return "$sign${amount_text(v, decimals)}p" }
+    "$sign${currency_prefix(currency)}${amount_text(v, decimals)}"
+}
+
+/// `42.8M`; "—" for none.
+pub fn volume_text(v: i64) -> str {
+    if v <= 0 { "—" }
+    else if v >= 1_000_000_000 {
+        let t = v / 10_000_000
+        let f = t % 100
+        "${t / 100}.${if f < 10 { "0$f" } else { "$f" }}B"
+    } else if v >= 1_000_000 {
+        let t = v / 100_000
+        "${t / 10}.${t % 10}M"
+    } else if v >= 1_000 {
+        let t = v / 100
+        "${t / 10}.${t % 10}K"
+    } else { "$v" }
+}
+
+/// `▲ +$4.12 (+1.59%)`, and which way it went.
+pub fn change_text(price: i64, base: i64, decimals: u64, currency: str) -> (str, i64) {
+    // Both are within `SAFE` of zero, so their difference may not be: halve the range first.
+    let difference = std.num.clamp(price, -4_000_000_000_000_000_000, 4_000_000_000_000_000_000) - std.num.clamp(base, -4_000_000_000_000_000_000, 4_000_000_000_000_000_000)
+    let size = magnitude_of(difference)
+    let percent: i64 = if base > 0 { round_i64_wide(std.f64.round((size.to_f64() / base.to_f64()) * 10000.0)) } else { 0 }
+    let way: i64 = if difference > 0 { 1 } else if difference < 0 { -1 } else { 0 }
+    let sign = if way > 0 { "+" } else if way < 0 { "-" } else { "" }
+    let arrow = if way > 0 { "▲ " } else if way < 0 { "▼ " } else { "" }
+    let part = percent % 100
+    ("$arrow$sign${price_text(size, decimals, currency)} ($sign${percent / 100}.${if part < 10 { "0$part" } else { "$part" }}%)", way)
+}
+
+priv fn clock_text(epoch_s: i64, offset_s: i64) -> str {
+    let second = floor_mod(floor_mod(epoch_s, 86_400) + floor_mod(offset_s, 86_400), 86_400)
+    let hour = second / 3_600
+    let minute = (second % 3_600) / 60
+    let twelve = if hour % 12 == 0 { 12 } else { hour % 12 }
+    "$twelve:${if minute < 10 { "0$minute" } else { "$minute" }}${if hour >= 12 { "p" } else { "a" }}"
+}
+
+/// The four labels under the chart, in the exchange's own time for a day.
+pub fn axis_labels(q: Quote) -> [str; 4] {
+    let n = q.times.len()
+    if q.span == .Day && n >= 2 && q.times[n - 1] > q.times[0] {
+        let first = q.times[0]
+        let last = q.times[n - 1]
+        let step = (last - first) / 3
+        return [clock_text(first, q.offset_s), clock_text(first + step, q.offset_s), clock_text(last - step, q.offset_s), clock_text(last, q.offset_s)]
+    }
+    match q.span {
+        .Day => ["9:30a", "11:30a", "1:30p", "4:00p"]
+        .Week => ["5d ago", "3d ago", "Yesterday", "Now"]
+        .Month => ["4w ago", "3w ago", "1w ago", "Now"]
+        .Quarter => ["3m ago", "2m ago", "1m ago", "Now"]
+        .Year => ["1y ago", "8m ago", "4m ago", "Now"]
+        .FiveYears => ["5y ago", "3y ago", "1y ago", "Now"]
+    }
+}
+
+/// Where point `i` sits from left (0) to right (1): by its time on a day chart, evenly otherwise.
+pub fn point_at(q: Quote, i: u64) -> f32 {
+    let n = q.points.len()
+    if n < 2 { return 0.0 }
+    if q.times.len() == n && q.times[n - 1] > q.times[0] {
+        return std.num.clamp(((q.times[i] - q.times[0]).to_f64() / (q.times[n - 1] - q.times[0]).to_f64()).to_f32(), 0.0, 1.0)
+    }
+    i.to_f32() / (n - 1).to_f32()
+}

@@ -1,0 +1,76 @@
+namespace items
+
+pub const FIND_FILES: str = "cmd:files.find"
+
+pub struct Fallback { pub id: str, pub on: bool }
+
+priv fn link_id(q: store.Quicklink) -> str { "quicklink:${q.id}" }
+
+priv fn default_ids(links: Vec<store.Quicklink>) -> Vec<str> {
+    let out: Vec<str> = [FIND_FILES.clone()]
+    for keyword in ["g", "gh"] {
+        for q in links {
+            if !q.deleted && std.text.lower(q.keyword.clone() ?? "") == keyword {
+                out.push(link_id(q))
+                break
+            }
+        }
+    }
+    out
+}
+
+priv fn known(id: str, links: Vec<store.Quicklink>) -> bool {
+    id == FIND_FILES || links.any { q => !q.deleted && link_id(q) == id }
+}
+
+pub fn Prefs.fallback_ids(p: Prefs, links: Vec<store.Quicklink>) -> Vec<str> {
+    if p.chosen is .Some(ids) { ids.clone() } else { default_ids(links) }
+}
+
+pub fn Prefs.set_fallbacks(mut p: Prefs, ids: Vec<str>, links: Vec<store.Quicklink>) {
+    let next: Vec<str> = []
+    for id in ids { if !id.is_empty() && !next.contains(id) { next.push(id.clone()) } }
+    let plain = default_ids(links)
+    p.chosen = if plain.len() == 3 && next == plain { .None } else { .Some(next) }
+}
+
+priv fn Prefs.on_ids(p: Prefs, links: Vec<store.Quicklink>) -> Vec<str> {
+    let out = p.fallback_ids(links)
+    out.retain { id => known(id, links) }
+    out
+}
+
+pub fn Prefs.fallback_list(p: Prefs, links: Vec<store.Quicklink>) -> Vec<Fallback> {
+    let on = p.on_ids(links)
+    let out: Vec<Fallback> = [ Fallback { id: id.clone(), on: true } for id in on ]
+    if !on.contains(FIND_FILES) { out.push(Fallback { id: FIND_FILES.clone(), on: false }) }
+    for q in links {
+        if !q.deleted && !on.contains(link_id(q)) { out.push(Fallback { id: link_id(q), on: false }) }
+    }
+    out
+}
+
+pub fn Prefs.switch_fallback(mut p: Prefs, id: str, on: bool, links: Vec<store.Quicklink>) -> bool {
+    let ids = p.on_ids(links)
+    if !known(id, links) || ids.contains(id) == on { return false }
+    if on { ids.push(id.clone()) } else { ids.retain { x => x != id } }
+    p.set_fallbacks(ids, links)
+    true
+}
+
+pub fn Prefs.move_fallback(mut p: Prefs, id: str, up: bool, links: Vec<store.Quicklink>) -> bool {
+    let ids = p.on_ids(links)
+    let .Some(i) = ids.find_index { x => x == id } else { return false }
+    if (up && i == 0) || (!up && i + 1 >= ids.len()) { return false }
+    let j = if up { i - 1 } else { i + 1 }
+    let a = ids[i].clone()
+    ids[i] = ids[j].clone()
+    ids[j] = a
+    p.set_fallbacks(ids, links)
+    true
+}
+
+pub fn Prefs.fallbacks(p: Prefs, query: str, links: Vec<store.Quicklink>) -> Vec<str> {
+    if std.text.trim(query).len() < 2 || query.contains("\n") || query.contains("\r") { return [] }
+    p.on_ids(links)
+}

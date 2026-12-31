@@ -1,0 +1,4 @@
+Package {
+    name: "timers"
+    entry: "timers.parity.main"
+}

@@ -1,0 +1,140 @@
+root	timer 45 seconds, tea	countdown	45	tea
+root	timer 2 hours: laundry	countdown	7200	laundry
+root	timer 10 min; stretch	countdown	600	stretch
+root	timer 10 min - stretch	countdown	600	stretch
+root	timer 45 seconds,tea	countdown	45	tea
+root	timer 2 hours:laundry	countdown	7200	laundry
+root	timer 45 seconds,	countdown	45	
+root	timer 2 hours:	countdown	7200	
+root	timer 45s, tea	countdown	45	tea
+root	timer 2h: laundry	countdown	7200	laundry
+root	timer 1.5 hours, roast	countdown	5400	roast
+root	timer 45 seconds, tea, please	countdown	45	tea, please
+root	timer 2 hours: 30 pushups	countdown	7200	30 pushups
+root	timer 1 hour, 30 minutes tea	countdown	5400	tea
+root	timer 1 hour, 30 minutes, tea	countdown	5400	tea
+root	timer 1 hour, 30 minutes: tea	countdown	5400	tea
+root	timer 1h, 30m laundry	countdown	5400	laundry
+root	timer 5, tea	countdown	300	tea
+root	timer 1:30 tea	countdown	90	tea
+root	timer 1:30, tea	countdown	90	tea
+root	timer 45 seconds tea	countdown	45	tea
+root	timer 10 min	countdown	600	
+root	timer 5 meetings, sync	countdown	300	meetings, sync
+root	timer 5 meetings: sync	countdown	300	meetings: sync
+root	timer 5 second-half	countdown	300	second-half
+root	timer 5 s-tier	countdown	300	s-tier
+root	timer 5m -flag	countdown	300	-flag
+root	timer 5m :)	countdown	300	:)
+root	timer 45 seconds, 3pm	countdown	45	3pm
+root	pomodoro 25 minutes, deep work	countdown	1500	deep work
+root	pomodoro 25 minutes,	countdown	1500	Pomodoro
+view	45 seconds, tea	countdown	45	tea
+view	2 hours: laundry	countdown	7200	laundry
+view	1 hour, 30 minutes tea	countdown	5400	tea
+root	timer 1,5	countdown	60	5
+root	timer 5:	no		
+root	timer 1:99	no		
+root	timer 10m 2 eggs	countdown	600	2 eggs
+root	timer 10m, 2 eggs	countdown	600	2 eggs
+root	timer 25m 5 whys	countdown	1500	5 whys
+root	timer 5m 100 pushups	countdown	300	100 pushups
+root	timer 5m - 2 eggs	countdown	300	2 eggs
+root	timer 30m 2nd wash	countdown	1800	2nd wash
+root	timer 30s 2 eggs	countdown	30	2 eggs
+root	timer 1:30 2 eggs	countdown	90	2 eggs
+root	timer 10 2 eggs	countdown	600	2 eggs
+root	timer 1h 30m 2 eggs	countdown	5400	2 eggs
+root	timer 1h, 2 eggs	countdown	3600	2 eggs
+root	timer 1h 100 pushups	countdown	3600	100 pushups
+root	timer 5m - 2m sprint	countdown	300	2m sprint
+root	timer 1h 30	countdown	5400	
+root	timer 1h30	countdown	5400	
+root	timer 1h 30 pasta	countdown	5400	pasta
+view	10m 2 eggs	countdown	600	2 eggs
+root	5m pasta	no		
+root	pasta	no		
+root	timer	no		
+root	timer 0s	no		
+root	timer 25h	no		
+root	timer 12m pasta	countdown	720	pasta
+root	timer 1h30m laundry	countdown	5400	laundry
+root	countdown 10m tea	countdown	600	tea
+root	timer 45s	countdown	45	
+root	timer 25	countdown	1500	
+root	timer 1:30	countdown	90	
+root	POMODORO	countdown	1500	Pomodoro
+root	pomodoro 40m deep	countdown	2400	deep
+root	   timer   2h  	countdown	7200	
+root	timer 30 seconds	countdown	30	
+root	timer 2 hours	countdown	7200	
+root	timer 1 hour 30 minutes	countdown	5400	
+root	timer 1 hr 15 mins pasta	countdown	4500	pasta
+root	timer 1.5h	countdown	5400	
+root	timer 1.5 hours	countdown	5400	
+root	timer 0.5m tea	countdown	30	tea
+root	timer 12 pasta	countdown	720	pasta
+root	timer 5 m2	countdown	300	m2
+view	30 seconds	countdown	30	
+root	timer 1.h	no		
+root	timer 1.5.2h	no		
+view	12m pasta	countdown	720	pasta
+view	1:30	countdown	90	
+view	90s	countdown	90	
+view	1h 20m	countdown	4800	
+view	timer 5m	countdown	300	
+view	pasta	no		
+view		no		
+view	pasta 12m	no		
+root	timer 1h2m59s Toast	countdown	3779	Toast
+root	timer 1.125m 2.5s	countdown	70	
+root	timer 0.5s 0.5s	countdown	1	
+root	timer 0.25s 0.25s 0.25s 0.25s	countdown	1	
+root	timer 0.25s 0.25s	countdown	1	
+root	timer 1:00 0.5s 0.5s	countdown	61	
+root	timer 0.00001s 0.99999s	countdown	1	
+root	timer 0.2s 0.2s	no		
+root	stopwatch	stopwatch		
+root	stopwatch track laps	stopwatch		track laps
+root	start stopwatch	stopwatch		
+root	alarm 7am	alarm	2027-03-16 07:00	
+root	alarm 7:30am	alarm	2027-03-16 07:30	
+root	alarm 7:30 am wake up	alarm	2027-03-16 07:30	wake up
+root	alarm 10:00	alarm	2027-03-16 10:00	
+root	alarm 14:30 standup	alarm	2027-03-15 14:30	standup
+root	alarm at 6:45pm gym	alarm	2027-03-15 18:45	gym
+root	alarm noon lunch	alarm	2027-03-15 12:00	lunch
+root	alarm tomorrow 8am flight	alarm	2027-03-16 08:00	flight
+root	alarm tomorrow at 8am flight	alarm	2027-03-16 08:00	flight
+root	alarm 7am tomorrow	alarm	2027-03-16 07:00	
+root	alarm friday 9am dentist	alarm	2027-03-19 09:00	dentist
+root	alarm friday	alarm	2027-03-19 09:00	
+root	alarm 2027-04-01 10:00	alarm	2027-04-01 10:00	
+root	alarm mar 20 3pm sync	alarm	2027-03-20 15:00	sync
+root	remind me at 5pm to call mom	reminder	2027-03-15 17:00	call mom
+root	remind at 3pm standup	reminder	2027-03-15 15:00	standup
+root	remind me in 20 minutes to stretch	reminder	+1200	stretch
+root	remind in 1h 30m check oven	reminder	+5400	check oven
+root	remind me in 3 days to water plants	reminder	+259200	water plants
+root	remind me friday to pay rent	reminder	2027-03-19 09:00	pay rent
+root	remind me on friday at 2pm to pay rent	reminder	2027-03-19 14:00	pay rent
+root	remind me tomorrow to buy milk	reminder	2027-03-16 09:00	buy milk
+root	remind me to call mom at 5pm	reminder	2027-03-15 17:00	call mom
+root	remind me to stretch in 20m	reminder	+1200	stretch
+root	remind me to pay rent on friday	reminder	2027-03-19 09:00	pay rent
+root	remind me to pack tomorrow at 8am	reminder	2027-03-16 08:00	pack
+root	reminder 4pm sync	reminder	2027-03-15 16:00	sync
+root	alarm	no		
+root	remind	no		
+root	remind me	no		
+root	alarm 25:00	no		
+root	alarm 13pm	no		
+root	alarm 7	no		
+root	alarm foo	no		
+root	alarm today 7am	no		
+root	alarm 2020-01-01 9am	no		
+root	alarm 2035-01-01 9am	no		
+root	remind me in 400 days to wave	no		
+root	7:30am	no		
+view	7:30am coffee	alarm	2027-03-16 07:30	coffee
+view	at 14:30 sync	alarm	2027-03-15 14:30	sync

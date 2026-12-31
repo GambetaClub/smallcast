@@ -7,6 +7,16 @@ pub enum Key { Down, Up, Enter, Escape, Backspace, Delete, Char { c: std.text.Ch
 @derive(Copy)
 pub struct Mods { pub ctrl: bool = false, pub opt: bool = false, pub cmd: bool = false, pub shift: bool = false }
 
+/// A process by its number and when it began, as a number is used again.
+@derive(Copy, Eq)
+pub struct Process { pub pid: u64, pub started: u64 }
+
+pub struct OpenApp { pub path: str, pub process: Process }
+
+/// What a file was when the user was asked about it. Another one under the same name is not moved.
+@derive(Copy, Eq)
+pub struct FileMark { pub folder: bool, pub device: u64, pub inode: u64, pub born: u64 }
+
 /// What happened. A `number` is the one of the request it answers.
 pub enum Input {
     Opened { session: str, clipboard: bool }
@@ -19,9 +29,10 @@ pub enum Input {
     Clicked { row: u64 }
     /// The pointer itself moved onto a row; a list that moves under a still pointer selects nothing.
     Pointed { row: u64 }
-    RightClicked { row: u64 }
-    MenuCopyPath
-    MenuClosed
+    /// An entry of the Actions menu, or its key, for the row that `key` names. It is empty when no row was selected.
+    Act { id: actions.Id, key: str }
+    /// A click, an edit or a key in the `Open In…` card.
+    OpenInCard { msg: actions.OpenWithMsg }
     ChipClosed
     ErrorClosed
     Answered { text: str }
@@ -41,6 +52,11 @@ pub enum Input {
     UpToDate { number: u64, version: str }
     Updating { number: u64, version: str }
     Failed { number: u64, why: str }
+    /// The apps that run now.
+    AppsOpen { apps: Vec<OpenApp> }
+    Openers { number: u64, path: str, apps: Vec<actions.AppChoice> }
+    /// The file can go to the Trash, if the user says yes.
+    LookedAt { number: u64, path: str, mark: FileMark }
     /// Something the user must know that answers no request.
     Notice { text: str }
 }
@@ -63,9 +79,24 @@ pub enum Request {
     OpenPane { number: u64, pane: str }
     OpenFile { number: u64, path: str }
     RevealFile { number: u64, path: str }
+    OpenFileIn { number: u64, path: str, app: str }
+    /// Opens the text itself, also of a file that another app would run.
+    EditFile { number: u64, path: str }
+    QuickLook { number: u64, path: str }
+    /// Answered with `Openers`.
+    LoadOpeners { number: u64, path: str }
+    /// Answered with `LookedAt` for a file that may go to the Trash.
+    LookAtFile { number: u64, path: str }
+    TrashFile { number: u64, path: str, mark: FileMark }
+    HideApp { number: u64, name: str, process: Process }
+    /// Answered once the app has ended.
+    QuitApp { number: u64, name: str, process: Process, force: bool }
+    RestartApp { number: u64, name: str, path: str, process: Process }
     /// A `private` text must stay out of the clipboard history.
     CopyText { number: u64, text: str, private: bool }
     CopyImage { number: u64, path: str }
+    /// The file itself, as Finder copies it.
+    CopyFile { number: u64, path: str }
     CopySkill { number: u64, path: str }
     /// Types ⌘V into the app that is in front once the panel is hidden.
     Paste { number: u64 }
@@ -75,6 +106,7 @@ pub enum Request {
     DeleteSnippet { number: u64, id: str }
     DeleteQuicklink { number: u64, id: str }
     DeleteClipboard { number: u64, id: str }
+    ClearClipboard { number: u64 }
     /// Answered with `UpToDate` or `Updating`, or with `Done` when a window shows the update.
     CheckUpdates { number: u64 }
     Record { event: store.Event }

@@ -1,0 +1,103 @@
+session pause-resume
+0 root timer 10m tea
+300 tick
+300 toggle 0
+8000 tick
+8000 toggle 0
+8300 tick
+8400 toggle 0
+session extend-restart
+0 root timer 5m x
+100 add 0 60
+100 add 0 -400
+100 tick
+200 add 0 60
+1000 restart 0
+1100 toggle 0
+4000 add 0 60
+4000 toggle 0
+session remove-clear
+0 root timer 1m a
+0 root timer 2m b
+0 root timer 3m c
+0 remove 1
+100 tick
+100 clear
+100 remove 0
+session fires-once
+0 root timer 1m a
+0 root timer 90s b
+59 tick
+60 tick
+1000 tick
+1001 tick
+session soonest
+0 root timer 1m a
+0 root timer 30s b
+10 toggle 0
+30 tick
+session expired-closed
+0 root timer 1m old
+0 reload 4000
+4000 tick
+session reopened-in-time
+0 root timer 1m old
+0 reload 30
+30 tick
+session tabs-in-labels
+0 root timer 10m a\tb c\d
+0 root timer 30s Pasta
+10 toggle 0
+10 reload 0
+session stopwatch
+0 root stopwatch Sprints
+45 lap 0
+95 lap 0
+100 toggle 0
+4000 lap 0
+4000 toggle 0
+4025 lap 0
+4030 restart 0
+5000 root stopwatch
+5001 enter 1
+5002 reload 500
+session laps-limit
+0 root stopwatch
+1 lap 0
+2 lap 0
+3 lap 0
+session alarm-life
+0 root remind me friday Pay rent
+0 snooze 0 300
+60 toggle 0
+3600 toggle 0
+342300 toggle 0
+342900 toggle 0
+342900 restart 0
+500000 tick
+500120 snooze 0 300
+500540 tick
+500545 enter 0
+session missed
+0 root timer 1m Tea
+0 root alarm 10:02 Standup
+0 root remind me at 10:03 to Call mom
+0 root alarm 10:04 Paused one
+10 toggle 3
+10 reload 590
+600 reload 300
+session missed-one
+0 root remind me in 2 minutes to Pay rent
+0 reload 600
+session missed-many
+0 root alarm 10:01 a
+0 root alarm 10:02 b
+0 root remind me at 10:03 to c
+0 root alarm 10:04 d
+0 root alarm 10:05 e
+0 reload 900
+session two-at-once
+0 root timer 5m one
+0 root timer 5m two
+0 root alarm 10:05 three
+300 tick

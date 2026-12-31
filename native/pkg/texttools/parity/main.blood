@@ -1,0 +1,168 @@
+namespace texttools.parity;
+
+priv fn escaped(mut out: str, s: str) {
+    let t = std.text.replace(std.text.replace(std.text.replace(std.text.replace(s, "\\", "\\\\"), "\n", "\\n"), "\r", "\\r"), "\t", "\\t")
+    out.push("\t")
+    out.push(t)
+}
+
+priv fn summer(t: i64) -> i64 {
+    if std.i64.rem_floor(std.i64.div_floor(t, 7_000_000), 2) == 0 { -18000 } else { -14400 }
+}
+
+priv fn random_bytes(kind: u64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity<u8>(texttools.PASSWORD_BYTES)
+    for i: u64 in 0..texttools.PASSWORD_BYTES {
+        let v: u64 = if kind == 0 {
+            (i * 7 + 3) % 256
+        } else if kind == 1 {
+            if i < 64 { if i < 5 { i * 11 } else { 250 } } else { (i * 7 + 3) % 198 }
+        } else {
+            (i * 37 + 211) % 256
+        }
+        out.push(v.to_u8())
+    }
+    out
+}
+
+priv fn answered(q: str, now_s: i64, kind: u64) -> str {
+    let random = random_bytes(kind)
+    let .Some(a) = texttools.answer(q, now_s, random) else { return "none" }
+    let out: str = "some"
+    escaped(mut out, a.title)
+    escaped(mut out, a.subtitle)
+    escaped(mut out, a.copy_text)
+    escaped(mut out, a.category)
+    escaped(mut out, a.symbol)
+    escaped(mut out, a.source)
+    out.push("\t${a.sensitive}")
+    out
+}
+
+priv fn rendered(found: Option<texttools.View>) -> str {
+    let .Some(m) = found else { return "none" }
+    let out: str = "some"
+    escaped(mut out, m.kind)
+    escaped(mut out, m.title)
+    escaped(mut out, m.status)
+    out.push("\t${m.tone}")
+    for f in m.fields {
+        escaped(mut out, f.label)
+        escaped(mut out, f.value)
+        escaped(mut out, f.copy_value)
+        escaped(mut out, f.section)
+    }
+    out.push("\t|")
+    escaped(mut out, m.body_title)
+    for l in m.body_lines { escaped(mut out, l) }
+    out.push("\t|")
+    escaped(mut out, m.copy_all)
+    if m.swatch is .Some(s) {
+        out.push("\t${s.color.r},${s.color.g},${s.color.b},${s.alpha}")
+        match s.against {
+            .Some(c) => out.push("\t${c.r},${c.g},${c.b}")
+            .None => out.push("\t-")
+        }
+    }
+    out
+}
+
+priv fn inspected(q: str, now_s: i64, zone: u64) -> str {
+    let found = if zone == 0 {
+        texttools.inspect(q, now_s, |_: i64| -> i64 { 0 })
+    } else if zone == 1 {
+        texttools.inspect(q, now_s, |_: i64| -> i64 { 19800 })
+    } else {
+        texttools.inspect(q, now_s, summer)
+    }
+    rendered(found)
+}
+
+priv fn inlined(q: str) -> str {
+    let .Some(found) = texttools.typed_change(q) else { return "none" }
+    let argument = texttools.inline_change(q)
+    let out: str = "some"
+    escaped(mut out, found.change.slug())
+    escaped(mut out, found.result)
+    escaped(mut out, texttools.preview_line(found.result, 56))
+    if argument is .Some(a) { escaped(mut out, texttools.preview_line(a.argument, 36)) }
+    escaped(mut out, found.change.title())
+    escaped(mut out, found.change.symbol())
+    out
+}
+
+priv fn applied(sel: str) -> str {
+    let out: str = "all"
+    for i: u64 in 0..texttools.CHANGE_COUNT {
+        let change = texttools.change_at(i)
+        escaped(mut out, change.title())
+        escaped(mut out, change.slug())
+        escaped(mut out, change.symbol())
+        escaped(mut out, change.keywords())
+        out.push("\t${change.is_font()}")
+        let found = texttools.apply(change, sel)
+        if found.is_some() != texttools.available(change, sel) { out.push("\tAVAILABLE DISAGREES") }
+        match found {
+            .Some(v) => {
+                escaped(mut out, v)
+                escaped(mut out, texttools.preview_line(v, 56))
+            }
+            .None => out.push("\t-")
+        }
+    }
+    out
+}
+
+priv fn offered(sel: str, query: str) -> str {
+    let out: str = "rows"
+    for o in texttools.offers(sel, query) {
+        escaped(mut out, o.change.slug())
+        let result = texttools.apply(o.change, sel) ?? "MISSING"
+        escaped(mut out, result)
+        escaped(mut out, texttools.preview_line(result, 56))
+        let (stratum, prior): (u64, i64) = match o.tier {
+            .Contextual => (5, o.order)
+            .Named => (3, 3200)
+            .Category => (3, 650)
+            .Partial => (2, 0)
+        }
+        out.push("\t$stratum,$prior,${o.score},${o.highlight}")
+        if o.exact { out.push(",exact") }
+    }
+    out
+}
+
+priv fn decoded(hex: str) -> str {
+    let bytes = std.enc.hex_decode_vec(hex) ?? return ""
+    std.bytes.to_str(bytes) ?? ""
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    let lines = std.text.split(std.sys.Fs.read_text(args[0])?, "\n")
+    let start = std.num.parse_u64(args[1]) ?? 0
+    for n: u64 in start..lines.len() {
+        if lines[n].len() == 0 { continue }
+        let f = std.text.split(lines[n], " ")
+        let zone = std.num.parse_u64(f[1]) ?? 0
+        let now_s = std.num.parse_i64(f[2]) ?? 0
+        let rng = std.num.parse_u64(f[3]) ?? 0
+        if f[0] == "password" {
+            let random = std.enc.hex_decode_vec(f[4]) ?? []
+            std.sys.Stdio.write_out("$n\t${texttools.password(random) ?? "none"}\n")?
+            continue
+        }
+        let a = decoded(f[4])
+        let b = decoded(f[5])
+        let result: str = match f[0] {
+            "answer" => answered(a, now_s, rng)
+            "inspect" => inspected(a, now_s, zone)
+            "inline" => inlined(a)
+            "apply" => applied(a)
+            "offers" => offered(a, b)
+            _ => "?"
+        }
+        std.sys.Stdio.write_out("$n\t$result\n")?
+    }
+}

@@ -1,0 +1,168 @@
+namespace windows
+
+/// Points from the top left of the primary display, y downward.
+@derive(Eq, Copy)
+pub struct Rect { pub x: f32 = 0.0, pub y: f32 = 0.0, pub w: f32 = 0.0, pub h: f32 = 0.0 }
+
+@derive(Copy)
+pub struct Display { pub frame: Rect = Rect {}, pub usable: Rect = Rect {} }
+
+priv const MIN_SPAN: f32 = 120.0
+
+priv fn right(r: Rect) -> f32 { r.x + r.w }
+
+priv fn bottom(r: Rect) -> f32 { r.y + r.h }
+
+priv fn nonneg(v: f32) -> f32 {
+    if v > 0.0 && std.f32.is_finite(v) { v } else { 0.0 }
+}
+
+priv fn close(a: Rect, b: Rect, tol: f32) -> bool {
+    (a.x - b.x).abs() <= tol && (a.y - b.y).abs() <= tol
+        && (a.w - b.w).abs() <= tol && (a.h - b.h).abs() <= tol
+}
+
+priv fn inset(r: Rect, pad: f32) -> Rect {
+    Rect { x: r.x + pad, y: r.y + pad, w: nonneg(nonneg(r.w) - 2.0 * pad), h: nonneg(nonneg(r.h) - 2.0 * pad) }
+}
+
+priv fn gap_on(usable: Rect, gap: f32) -> f32 {
+    let g = nonneg(gap)
+    if usable.w - 2.0 * g < MIN_SPAN || usable.h - 2.0 * g < MIN_SPAN { 0.0 } else { g }
+}
+
+priv fn fit(v: f32, origin: f32, room: f32, len: f32) -> f32 {
+    std.num.clamp(v, origin, std.num.max(origin, origin + room - len)).round()
+}
+
+priv fn clamp_into(r: Rect, bounds: Rect) -> Rect {
+    let bw = nonneg(bounds.w).round()
+    let bh = nonneg(bounds.h).round()
+    let w = std.num.clamp(r.w, 0.0, bw).round()
+    let h = std.num.clamp(r.h, 0.0, bh).round()
+    Rect { x: fit(r.x, bounds.x, bw, w), y: fit(r.y, bounds.y, bh, h), w, h }
+}
+
+priv fn clamp_fixed(r: Rect, size: Rect, bounds: Rect) -> Rect {
+    let w = nonneg(size.w).round()
+    let h = nonneg(size.h).round()
+    Rect { x: fit(r.x, bounds.x, nonneg(bounds.w).round(), w), y: fit(r.y, bounds.y, nonneg(bounds.h).round(), h), w, h }
+}
+
+priv fn overlap(a: Rect, b: Rect) -> f32 {
+    let w = std.num.min(right(a), right(b)) - std.num.max(a.x, b.x)
+    let h = std.num.min(bottom(a), bottom(b)) - std.num.max(a.y, b.y)
+    if w > 0.0 && h > 0.0 { w * h } else { 0.0 }
+}
+
+priv fn centre_distance(a: Rect, b: Rect) -> f32 {
+    let dx = a.x + a.w * 0.5 - (b.x + b.w * 0.5)
+    let dy = a.y + a.h * 0.5 - (b.y + b.h * 0.5)
+    dx * dx + dy * dy
+}
+
+priv fn before_across(displays: [Display], i: u64, j: u64) -> bool {
+    let a = displays[i].frame
+    let b = displays[j].frame
+    if a.x != b.x { a.x < b.x } else if a.y != b.y { a.y < b.y } else { i < j }
+}
+
+priv fn before_down(displays: [Display], i: u64, j: u64) -> bool {
+    let a = displays[i].frame
+    let b = displays[j].frame
+    if a.y != b.y { a.y < b.y } else if a.x != b.x { a.x < b.x } else { i < j }
+}
+
+/// Switchblade picks a target by distance to the usable area, but orders writes by distance to the frame.
+priv fn display_of(displays: [Display], r: Rect, usable: bool) -> u64 {
+    let best: u64 = 0
+    let best_area = overlap(r, displays[0].frame)
+    let best_distance = centre_distance(r, if usable { displays[0].usable } else { displays[0].frame })
+    for i in 1..displays.len() {
+        let area = overlap(r, displays[i].frame)
+        let distance = centre_distance(r, if usable { displays[i].usable } else { displays[i].frame })
+        let better = area > best_area || (area == best_area
+            && (distance < best_distance || (distance == best_distance && before_across(displays, i, best))))
+        if better {
+            best = i
+            best_area = area
+            best_distance = distance
+        }
+    }
+    best
+}
+
+priv fn neighbour(displays: [Display], current: u64, forward: bool, down: bool) -> u64 {
+    let n = displays.len()
+    let best = n
+    let wrap: u64 = 0
+    for i in 0..n {
+        let earlier = if down { before_down(displays, i, wrap) } else { before_across(displays, i, wrap) }
+        let later = if down { before_down(displays, wrap, i) } else { before_across(displays, wrap, i) }
+        if (forward && earlier) || (!forward && later) { wrap = i }
+        let past = if forward {
+            if down { before_down(displays, current, i) } else { before_across(displays, current, i) }
+        } else {
+            if down { before_down(displays, i, current) } else { before_across(displays, i, current) }
+        }
+        if !past { continue }
+        let nearer = best == n || if forward {
+            if down { before_down(displays, i, best) } else { before_across(displays, i, best) }
+        } else {
+            if down { before_down(displays, best, i) } else { before_across(displays, best, i) }
+        }
+        if nearer { best = i }
+    }
+    if best < n { best } else { wrap }
+}
+
+priv fn span_bounds(displays: [Display], index: u64, r: Rect) -> Rect {
+    let usable = displays[index].usable
+    if displays.len() <= 1 { return usable }
+    let (x, w) = if r.x < usable.x || right(r) > right(usable) {
+        widen(displays, index, r, false)
+    } else {
+        (usable.x, usable.w)
+    }
+    let (y, h) = if r.y < usable.y || bottom(r) > bottom(usable) {
+        widen(displays, index, r, true)
+    } else {
+        (usable.y, usable.h)
+    }
+    Rect { x, y, w: nonneg(w), h: nonneg(h) }
+}
+
+priv fn turned(r: Rect, down: bool) -> Rect {
+    if down { Rect { x: r.y, y: r.x, w: r.h, h: r.w } } else { r }
+}
+
+priv fn widen(displays: [Display], index: u64, window: Rect, down: bool) -> (f32, f32) {
+    let r = turned(window, down)
+    let usable = turned(displays[index].usable, down)
+    let base = turned(displays[index].frame, down)
+    let top = std.num.max(r.y, usable.y)
+    let end = std.num.min(bottom(r), bottom(usable))
+    let (from, to) = if end > top { (top, end) } else { (usable.y, bottom(usable)) }
+    let lo = usable.x
+    let hi = right(usable)
+    let frame_lo = base.x
+    let frame_hi = right(base)
+    let grew = true
+    while grew {
+        grew = false
+        for i in 0..displays.len() {
+            let u = turned(displays[i].usable, down)
+            if std.num.min(to, bottom(u)) <= std.num.max(from, u.y) { continue }
+            let f = turned(displays[i].frame, down)
+            if f.x > frame_hi + 1.0 || right(f) < frame_lo - 1.0 { continue }
+            if f.x < frame_lo || right(f) > frame_hi || u.x < lo || right(u) > hi {
+                frame_lo = std.num.min(frame_lo, f.x)
+                frame_hi = std.num.max(frame_hi, right(f))
+                lo = std.num.min(lo, u.x)
+                hi = std.num.max(hi, right(u))
+                grew = true
+            }
+        }
+    }
+    (lo, hi - lo)
+}

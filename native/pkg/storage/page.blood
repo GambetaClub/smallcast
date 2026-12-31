@@ -1,0 +1,343 @@
+namespace storage
+
+/// The Data volume of macOS, which `Disk` scans.
+pub const DISK_PATH: str = "/System/Volumes/Data"
+pub const CACHE_TTL_S: i64 = 900
+pub const ROW_LIMIT: u64 = 512
+priv const CACHE_LIMIT: u64 = 16
+
+/// Folders that are the same on the Data volume and at the root.
+priv const FIRMLINKS: [str; 7] = ["/Users", "/Applications", "/Library", "/Volumes", "/opt", "/private", "/usr/local"]
+
+/// `born` is set, with the other two, only for an item that may be marked.
+pub struct Part {
+    pub name: str
+    pub folder: bool
+    pub bytes: u64
+    pub device: u64 = 0
+    pub inode: u64 = 0
+    pub born: u64 = 0
+}
+
+pub struct Row {
+    pub item: Part
+    pub color: u64 = 0
+    pub children: Vec<Part> = []
+}
+
+@derive(Eq, Copy)
+pub enum Status { Scanning, Ready, Failed }
+
+/// A row of the list, or one of its children in the outer ring.
+@derive(Eq, Copy)
+pub struct Target { pub row: u64, pub child: Option<u64> = .None }
+
+@derive(Copy)
+pub struct Arc { pub target: Target, pub start: f32, pub end: f32 }
+
+pub struct Page {
+    pub path: str = ""
+    pub title: str = ""
+    pub status: Status = .Scanning
+    pub total: u64 = 0
+    pub visited: u64 = 0
+    pub measuring: str = ""
+    pub live_ranks: bool = false
+    pub track_selection: bool = false
+    pub skipped: u64 = 0
+    pub skip_denied: u64 = 0
+    pub skip_unreadable: u64 = 0
+    pub skip_deep: u64 = 0
+    pub free: u64 = 0
+    pub count: u64 = 0
+    pub scanned_at_s: i64 = 0
+    pub rows: Vec<Row> = []
+    pub visible: Vec<u64> = []
+    pub arcs: Vec<Arc> = []
+}
+
+pub fn is_disk_path(path: str) -> bool { path == DISK_PATH || path.starts_with("$DISK_PATH/") }
+
+/// The same place named from the root, where that is the same place.
+pub fn local_path(path: str) -> str {
+    if path.starts_with("$DISK_PATH/") { path[DISK_PATH.len()..path.len()].clone() } else { path.clone() }
+}
+
+pub fn cache_key(path: str) -> str {
+    let end = path.len()
+    while end > 1 && path.byte(end - 1) == '/' { end -= 1 }
+    let trimmed = path[0..end].clone()
+    if trimmed.starts_with("$DISK_PATH/") {
+        let rest = trimmed[DISK_PATH.len()..trimmed.len()].clone()
+        for f in FIRMLINKS {
+            if rest == f || rest.starts_with("$f/") { return rest }
+        }
+    }
+    trimmed
+}
+
+pub fn fresh(scanned_at_s: i64, now_s: i64) -> bool {
+    scanned_at_s > 0 && now_s >= scanned_at_s && now_s - scanned_at_s < CACHE_TTL_S
+}
+
+pub fn stamp(scanned_at_s: i64, now_s: i64) -> i64 {
+    if scanned_at_s > 0 && scanned_at_s < now_s { scanned_at_s } else { now_s }
+}
+
+/// Finished pages of the last quarter of an hour, the newest last.
+pub struct Cache { pub pages: Vec<Page> = [] }
+
+pub fn Cache.put(mut c: Cache, page: Page, now_s: i64) {
+    if page.status != Status.Ready || page.path.len() == 0 || now_s <= 0 { return }
+    let key = cache_key(page.path)
+    let i = c.pages.len()
+    while i > 0 {
+        i -= 1
+        if cache_key(c.pages[i].path) == key || !fresh(c.pages[i].scanned_at_s, now_s) { let _ = (try c.pages.remove(i)).ok() }
+    }
+    let at = stamp(page.scanned_at_s, now_s)
+    if !fresh(at, now_s) { return }
+    if c.pages.len() >= CACHE_LIMIT { let _ = (try c.pages.remove(0)).ok() }
+    let entry = page.clone()
+    entry.scanned_at_s = at
+    entry.track_selection = false
+    c.pages.push(entry)
+}
+
+pub fn Cache.get(mut c: Cache, path: str, now_s: i64) -> Option<Page> {
+    let key = cache_key(path)
+    let at = c.pages.find_index { p => cache_key(p.path) == key } ?? return .None
+    let entry = (try c.pages.remove(at)).ok() ?? return .None
+    if !fresh(entry.scanned_at_s, now_s) { return .None }
+    let out = entry.clone()
+    // The path asked for says whether this is Home or Disk.
+    out.path = path.clone()
+    c.pages.push(entry)
+    .Some(out)
+}
+
+pub fn Cache.remove(mut c: Cache, path: str) {
+    let key = cache_key(path)
+    let at = c.pages.find_index { p => cache_key(p.path) == key } ?? return
+    let _ = (try c.pages.remove(at)).ok()
+}
+
+/// Forgets every page that counted `path`: itself, what is in it and what holds it.
+pub fn Cache.invalidate(mut c: Cache, path: str) {
+    let target = local_path(path)
+    if target.len() == 0 { return }
+    let i = c.pages.len()
+    while i > 0 {
+        i -= 1
+        let cached = local_path(c.pages[i].path)
+        if (c.pages[i].path == DISK_PATH && target.starts_with("/")) || cached == target || cached.starts_with("$target/")
+            || cached == "/" || target.starts_with("$cached/") {
+            let _ = (try c.pages.remove(i)).ok()
+        }
+    }
+}
+
+pub fn Page.filter(mut p: Page, query: str) {
+    p.track_selection = false
+    let term = std.text.lower(std.text.trim(query))
+    p.visible.clear()
+    for i: u64 in 0..p.rows.len() {
+        if term.len() == 0 || std.text.lower(p.rows[i].item.name).contains(term) { p.visible.push(i) }
+    }
+}
+
+pub fn Page.empty_note(p: Page, q: str) -> str {
+    if p.status == Status.Scanning { return "" }
+    if p.status == Status.Failed {
+        if p.skipped > 0 && p.skip_denied == p.skipped { return "No permission to read this folder" }
+        return "Can’t read this folder"
+    }
+    if q.len() > 0 { return "No matching items" }
+    if p.skipped > 0 {
+        if p.skip_denied == p.skipped { return "No permission to read items here" }
+        if p.skip_deep == p.skipped { return "Items are nested too deeply" }
+        if p.skip_unreadable == p.skipped { return "Items couldn’t be read" }
+        return "Some items weren’t scanned"
+    }
+    "Empty folder"
+}
+
+priv fn component(raw: str) -> bool {
+    raw.len() > 0 && raw != "." && raw != ".." && !raw.contains("/") && !raw.contains("\x00")
+}
+
+pub fn Page.path_of(p: Page, t: Target) -> str {
+    let row = p.rows[t.row]
+    let path = "${p.path}/${row.item.name}"
+    if t.child is .Some(i) { "$path/${row.children[i].name}" } else { path }
+}
+
+pub fn Page.part(p: Page, t: Target) -> Part {
+    if t.child is .Some(i) { p.rows[t.row].children[i].clone() } else { p.rows[t.row].item.clone() }
+}
+
+pub fn Page.selected(p: Page, selected: u64) -> Option<Target> {
+    if selected >= p.visible.len() { return .None }
+    .Some(Target { row: p.visible[selected] })
+}
+
+/// The next level, shown at once from the children the ring already has.
+pub fn Page.drill(p: Page, t: Target) -> Page {
+    let part = p.part(t)
+    let next = Page { path: p.path_of(t), title: part.name, total: part.bytes, free: p.free }
+    if t.child is .None {
+        for child in p.rows[t.row].children { next.rows.push(Row { item: child.clone(), color: next.rows.len() }) }
+        next.arcs = arcs(next)
+        next.filter("")
+    }
+    next
+}
+
+/// A folder keeps its colour while it moves through the first ten ranks.
+priv fn assign_colors(mut p: Page, previous: Page) {
+    let n = std.num.min(p.rows.len(), 10)
+    let used: [bool; 10] = [false; 10]
+    for i: u64 in 0..n {
+        p.rows[i].color = 10
+        for j: u64 in 0..std.num.min(previous.rows.len(), 10) {
+            if p.rows[i].item.name == previous.rows[j].item.name {
+                let slot = previous.rows[j].color
+                if slot < 10 && !used[slot] {
+                    p.rows[i].color = slot
+                    used[slot] = true
+                }
+                break
+            }
+        }
+    }
+    let k: u64 = 0
+    for i: u64 in 0..n {
+        if p.rows[i].color < 10 { continue }
+        while k < 10 && used[k] { k += 1 }
+        p.rows[i].color = k
+        k += 1
+    }
+}
+
+/// While sizes still grow, a rank changes hands only for a lead of more than a tenth.
+priv fn Page.hold_near_ties(mut p: Page, old: Page) {
+    if !p.live_ranks || !old.live_ranks || p.rows.len() > 32 { return }
+    let prior: [u64; 32] = [32; 32]
+    for row in p.visible {
+        let name = p.rows[row].item.name
+        prior[row] = old.visible.find_index { j => old.rows[j].item.name == name } ?? 32
+    }
+    for i: u64 in 0..p.visible.len() {
+        let k = i
+        for j: u64 in (i + 1)..p.visible.len() {
+            if prior[p.visible[j]] < prior[p.visible[k]] { k = j }
+        }
+        if k == i { continue }
+        let row = p.visible[k]
+        let size = p.rows[row].item.bytes
+        let largest = p.rows[p.visible[i]].item.bytes
+        if largest > size && largest - size > size / 10 { continue }
+        while k > i { p.visible[k] = p.visible[k - 1]; k -= 1 }
+        p.visible[i] = row
+    }
+}
+
+/// The angles of both rings, which the drawing and the pointer share.
+pub fn arcs(p: Page) -> Vec<Arc> {
+    let out: Vec<Arc> = []
+    if p.total == 0 { return out }
+    let start: f32 = 0.0
+    for i: u64 in 0..std.num.min(p.rows.len(), 48) {
+        let row = p.rows[i]
+        let end = std.num.min(1.0, start + row.item.bytes.to_f32() / p.total.to_f32())
+        // Narrower than this, the rest of the sorted tail is one blank piece.
+        if end - start < 0.012 { break }
+        out.push(Arc { target: Target { row: i }, start, end })
+        let at = start
+        for j: u64 in 0..row.children.len() {
+            let next = std.num.min(end, at + row.children[j].bytes.to_f32() / p.total.to_f32())
+            if next - at < 0.007 { break }
+            out.push(Arc { target: Target { row: i, child: .Some(j) }, start: at, end: next })
+            at = next
+        }
+        start = end
+    }
+    out
+}
+
+priv fn number(f: str) -> u64 { std.num.parse_u64(f) ?? 0 }
+
+/// Takes a scan's lines for this page and ticket. `measuring` is what a running scan reports instead of rows.
+pub fn Page.accept(mut p: Page, ticket: u64, raw: str, query: str) -> bool {
+    if ticket == 0 || raw.len() == 0 { return false }
+    let lines = std.text.split(raw, "\n")
+    let fields = std.text.split(lines[0], "\t")
+    if fields.len() < 7 || fields.len() > 9 || number(fields[0]) != ticket { return false }
+    let status: Status = match fields[1] {
+        "done" => .Ready,
+        "scan" => .Scanning,
+        _ => .Failed,
+    }
+    let scanning = status == Status.Scanning
+    let denied: u64 = 0
+    let unreadable: u64 = 0
+    let deep: u64 = 0
+    if fields.len() >= 8 {
+        let parts = std.text.split(fields[7], ":")
+        if parts.len() == 3 { denied = number(parts[0]); unreadable = number(parts[1]); deep = number(parts[2]) }
+    }
+    let warm = p.rows.len() > 0 && !p.live_ranks
+    if scanning && (warm || lines.len() < 2 || !lines[1].starts_with("row\t")) {
+        // The sizes of the level above stay while the new one fills in.
+        if p.rows.len() == 0 { p.total = number(fields[2]) }
+        p.visited = number(fields[3])
+        p.skipped = number(fields[4])
+        p.skip_denied = denied
+        p.skip_unreadable = unreadable
+        p.skip_deep = deep
+        p.free = number(fields[5])
+        p.measuring = unescape(fields[6])
+        return true
+    }
+    let raw_at: i64 = if !scanning && fields.len() == 9 { std.num.parse_i64(fields[8]) ?? 0 } else { 0 }
+    let next = Page {
+        path: p.path.clone(), title: p.title.clone(), status,
+        total: number(fields[2]), visited: number(fields[3]), skipped: number(fields[4]),
+        skip_denied: denied, skip_unreadable: unreadable, skip_deep: deep,
+        free: number(fields[5]),
+        count: if scanning { 0 } else { number(fields[6]) },
+        scanned_at_s: if raw_at > 0 { raw_at } else { 0 },
+        measuring: if scanning { unescape(fields[6]) } else { "" },
+        live_ranks: scanning,
+    }
+    if status != Status.Failed {
+        for i: u64 in 1..lines.len() {
+            let f = std.text.split(lines[i], "\t")
+            if (f.len() != 4 && f.len() != 7) || (f[2] != "1" && f[2] != "0") { continue }
+            let name = unescape(f[3])
+            if !component(name) { continue }
+            let bytes = std.num.parse_u64(f[1]) ?? continue
+            let item = Part { name, bytes, folder: f[2] == "1" }
+            if f.len() == 7 {
+                item.device = number(f[4])
+                item.inode = number(f[5])
+                item.born = number(f[6])
+            }
+            if f[0] == "row" {
+                if next.rows.len() >= ROW_LIMIT { break }
+                next.rows.push(Row { item, color: next.rows.len() })
+            } else {
+                let parent = std.num.parse_u64(f[0]) ?? continue
+                if parent < next.rows.len() && next.rows[parent].item.folder && next.rows[parent].children.len() < 12 {
+                    next.rows[parent].children.push(item)
+                }
+            }
+        }
+        assign_colors(mut next, p)
+        next.arcs = arcs(next)
+        next.filter(query)
+        next.hold_near_ties(p)
+    }
+    p = next
+    true
+}

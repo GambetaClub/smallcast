@@ -3,6 +3,8 @@ namespace launcher
 pub enum View {
     Palette
     CreateSnippet
+    /// The same form with its text filled in.
+    SaveAsSnippet { text: str }
     CreateQuicklink
     EditSnippet { snippet: store.Snippet }
     EditQuicklink { quicklink: store.Quicklink }
@@ -11,9 +13,15 @@ pub enum View {
     Preferences
     Help
     Analytics
+    Monitor
+    Processes
 }
 
-pub struct PendingDelete { pub id: str, pub name: str, priv snippet: bool, priv until: u64 }
+/// What a second press ends for good.
+@derive(Eq)
+pub enum Doomed { Snippet { id: str }, Quicklink { id: str }, File { path: str, mark: FileMark }, App { process: Process } }
+
+pub struct Pending { pub what: Doomed, pub name: str, priv until: u64 }
 
 priv const EMPTY_WAIT_MS: u64 = 600
 priv const DELETE_WAIT_MS: u64 = 4000
@@ -56,9 +64,10 @@ pub struct Launcher {
     pub recents: rank.Recents
     pub message: str = ""
     pub error: str = ""
-    pub pending_delete: Option<PendingDelete> = .None
-    /// The path a file row's menu would copy.
-    pub menu: Option<str> = .None
+    pub pending: Option<Pending> = .None
+    pub open_apps: Vec<OpenApp> = []
+    pub open_in: actions.OpenWith = actions.OpenWith {}
+    priv opening: str = ""
     priv results: rank.Results = rank.Results.new()
     priv listings: Vec<Listing> = []
     priv ranking: u64 = 1
@@ -121,7 +130,7 @@ pub fn Launcher.row(l: Launcher, row: u64, now_ms: u64) -> Option<Row> {
 
 /// When `step` wants a `Tick` at the latest.
 pub fn Launcher.next_tick(l: Launcher) -> Option<u64> {
-    let next: Option<u64> = if l.pending_delete is .Some(p) { .Some(p.until) } else { .None }
+    let next: Option<u64> = if l.pending is .Some(p) { .Some(p.until) } else { .None }
     for at in [l.message_until, l.paste_at, l.empty_at, if l.error_unseen { .None } else { l.error_until }] {
         if at is .Some(t) { next = .Some(std.num.min(t, next ?? t)) }
     }
@@ -147,21 +156,13 @@ pub fn Launcher.step(mut l: Launcher, move input: Input, now_ms: u64, mut out: V
         }
         .Query { text } => l.set_query(text, now_ms, mut out),
         .Key { key, mods } => l.press(key, mods, now_ms, mut out),
-        .Clicked { row } => {
-            l.menu = .None
-            if l.item(row) is .Some(item) { l.run(item, now_ms, mut out) }
-        }
+        .Clicked { row } => if l.item(row) is .Some(item) { l.run(item, now_ms, mut out) }
         .Pointed { row } => if row < l.len() { l.select(row) }
-        .RightClicked { row } => {
-            l.menu = .None
-            if l.item(row) is .Some(item) && item is .File(at) { l.menu = .Some(l.lists.files[at].path.clone()) }
+        .Act { id, key } => l.act_on(id, key, now_ms, mut out),
+        .OpenInCard { msg } => if l.open_in.update(move msg) is .OpenWith { path: app } {
+            out.push(.OpenFileIn { number: l.start(Running { number: 0, next: .Hide }), path: l.opening.clone(), app })
         }
-        .MenuCopyPath => if std.mem.take(mut l.menu) is .Some(path) { l.copy_path(path, mut out) }
-        .MenuClosed => l.menu = .None,
-        .ChipClosed => {
-            l.menu = .None
-            l.enter(.All, now_ms, mut out)
-        }
+        .ChipClosed => l.enter(.All, now_ms, mut out),
         .ErrorClosed => l.clear_error(),
         .Answered { text } => l.answer(move text, mut out),
         .Back => {
@@ -233,6 +234,20 @@ pub fn Launcher.step(mut l: Launcher, move input: Input, now_ms: u64, mut out: V
             l.succeed(move run, now_ms, mut out)
         }
         .Failed { number, why } => l.fail(number, why, now_ms, mut out),
+        .AppsOpen { apps } => l.open_apps = apps,
+        .Openers { number, path, apps } => if l.take_running(number).is_some() && l.shows_rows() {
+            let name = std.path.file_name(path) ?? path.clone()
+            if apps.is_empty() {
+                l.show_error("No apps can open $name", now_ms)
+            } else {
+                l.opening = path
+                l.open_in.open_for(name, move apps)
+            }
+        }
+        .LookedAt { number, path, mark } => if l.take_running(number).is_some() && l.shows_rows() {
+            let name = std.path.file_name(path) ?? path.clone()
+            l.wait_for_yes(.File { path, mark }, name, now_ms)
+        }
     }
 }
 
@@ -266,8 +281,8 @@ fn Launcher.change_view(mut l: Launcher, move view: View, now_ms: u64, mut out: 
 
 fn Launcher.reset(mut l: Launcher, now_ms: u64, mut out: Vec<Request>) needs { rank.Libm } {
     l.query = ""
-    l.menu = .None
-    l.pending_delete = .None
+    l.pending = .None
+    l.open_in.close()
     l.enter(.All, now_ms, mut out)
 }
 
@@ -303,8 +318,8 @@ fn Launcher.enter(mut l: Launcher, mode: Mode, now_ms: u64, mut out: Vec<Request
 }
 
 fn Launcher.set_query(mut l: Launcher, text: str, now_ms: u64, mut out: Vec<Request>) needs { rank.Libm } {
-    l.menu = .None
     if text == l.query { return }
+    l.drop_new_question()
     l.query = text.clone()
     l.selected = 0
     l.moved = false
@@ -385,9 +400,15 @@ priv fn same<T>(a: Vec<T>, b: Vec<T>, eq: (T, T) -> bool) -> bool {
     true
 }
 
+fn Launcher.shows_rows(l: Launcher) -> bool { l.visible && l.view is .Palette }
+
 fn Launcher.shows_lists(l: Launcher) -> bool { l.mode is .All | .Snippets | .Quicklinks }
 
+/// A question about a file or an app ends when the user turns to something else.
+fn Launcher.drop_new_question(mut l: Launcher) { if l.pending is .Some(p) && p.what is .File { .. } | .App { .. } { l.pending = .None } }
+
 fn Launcher.select(mut l: Launcher, row: u64) {
+    if row != l.selected { l.drop_new_question() }
     l.selected = row
     l.moved = true
 }
@@ -395,20 +416,13 @@ fn Launcher.select(mut l: Launcher, row: u64) {
 // Once someone has chosen a row, a list that changes under it keeps that row chosen; the first row stays the best match.
 fn Launcher.kept(l: Launcher) -> Option<str> {
     if !l.moved { return .None }
-    .Some(l.lists.entry(l.item(l.selected)?).key())
+    .Some(l.key(l.item(l.selected)?))
 }
 
 fn Launcher.show(mut l: Launcher, kept: Option<str>, now_ms: u64) needs { rank.Libm } {
     let count = l.len()
     l.rank()
-    if kept is .Some(key) {
-        for row in 0..l.len() {
-            if l.item(row) is .Some(item) && l.lists.entry(item).key() == key {
-                l.selected = row
-                break
-            }
-        }
-    }
+    if kept is .Some(key) && l.row_of(key) is .Some(row) { l.selected = row }
     if l.len() != count { l.watch_empty(now_ms) }
 }
 
@@ -430,7 +444,7 @@ fn Launcher.expire(mut l: Launcher, now_ms: u64, mut out: Vec<Request>) {
         l.message_until = .None
     }
     if !l.error_unseen && is_due(l.error_until, now_ms) { l.clear_error() }
-    if l.pending_delete is .Some(p) && p.until <= now_ms { l.pending_delete = .None }
+    if l.pending is .Some(p) && p.until <= now_ms { l.pending = .None }
     if is_due(l.empty_at, now_ms) {
         l.empty_at = .None
         l.empty_logged = rank.trim(l.query).to_owned()

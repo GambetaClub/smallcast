@@ -1,0 +1,106 @@
+namespace texttools;
+
+priv fn web_scheme(s: str) -> u64 {
+    if starts_fold(s, "https://") { 8 } else if starts_fold(s, "http://") { 7 } else { 0 }
+}
+
+priv fn inspectable_url(s: str) -> bool {
+    if s.len() < 10 { return false }
+    let after = web_scheme(s)
+    if after == 0 || after >= s.len() { return false }
+    let h = s.byte(after)
+    if h == '/' || h == '?' || h == '#' { return false }
+    let marked = false
+    for i: u64 in 0..s.len() {
+        let b = s.byte(i)
+        if std.text.is_ascii_space(b) { return false }
+        if b == '?' || b == '#' { marked = true }
+    }
+    marked
+}
+
+priv fn url_host(url: str) -> str {
+    let start = web_scheme(url)
+    if start == 0 { return "" }
+    let end = url.len()
+    for i: u64 in start..url.len() {
+        let b = url.byte(i)
+        if b == '/' || b == '?' || b == '#' {
+            end = i
+            break ()
+        }
+    }
+    if end <= start { return "" }
+    let authority: view str = url[start..end]
+    if authority.contains("@") { return "" }
+    std.text.lower(authority[0..index_of(authority, ':', 0)])
+}
+
+priv fn x_host(host: str) -> bool {
+    match host {
+        "x.com" | "www.x.com" | "mobile.x.com" | "m.x.com"
+        | "twitter.com" | "www.twitter.com" | "mobile.twitter.com" | "m.twitter.com" => true,
+        _ => false,
+    }
+}
+
+priv fn tracking_name(host: str, key: str) -> bool {
+    key.starts_with("utm_")
+        || key == "fbclid" || key == "gclid" || key == "dclid" || key == "msclkid"
+        || key == "twclid" || key == "mc_cid" || key == "mc_eid" || key == "igsh" || key == "igshid"
+        || key == "si" || key == "_hsenc" || key == "_hsmi" || key == "ref_src" || key == "ref_url"
+        || (x_host(host) && (key == "s" || key == "t"))
+}
+
+priv fn tracking_param(host: str, pair: str) -> bool {
+    let eq = index_of(pair, '=', 0)
+    let key = percent_decode(pair[0..eq], true)
+    tracking_name(host, std.text.lower(key))
+}
+
+priv fn next_tracking(query: str, from: u64, host: str) -> bool {
+    let start = from
+    while start < query.len() {
+        let end = index_of(query, '&', start)
+        if end > start && tracking_param(host, query[start..end]) { return true }
+        start = end + 1
+    }
+    false
+}
+
+priv fn query_span(s: str) -> Option<(u64, u64)> {
+    if web_scheme(s) == 0 { return .None }
+    let hash = index_of(s, '#', 0)
+    let q = index_of(s, '?', 0)
+    if q >= hash { return .None }
+    .Some((q, hash))
+}
+
+priv fn has_tracking(raw: str) -> bool {
+    let s: view str = std.text.trim_view(raw)
+    let (q, hash) = query_span(s) ?? return false
+    next_tracking(s[(q + 1)..hash], 0, url_host(s))
+}
+
+pub fn strip_tracking(raw: str) -> Option<str> {
+    let s: view str = std.text.trim_view(raw)
+    let (q, hash) = query_span(s) ?? return .None
+    let host = url_host(s)
+    let query: view str = s[(q + 1)..hash]
+    if !next_tracking(query, 0, host) { return .None }
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    out.push_str(s[0..q])
+    let kept: u64 = 0
+    let start: u64 = 0
+    while start < query.len() {
+        let end = index_of(query, '&', start)
+        if end > start && !tracking_param(host, query[start..end]) {
+            out.push_byte(if kept == 0 { '?' } else { '&' })
+            out.push_str(query[start..end])
+            kept += 1
+        }
+        start = end + 1
+    }
+    out.push_str(s[hash..s.len()])
+    .Some(into_str(move out))
+}

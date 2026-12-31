@@ -4,26 +4,29 @@ pub struct Command { pub id: str, pub name: str, pub subtitle: str, pub keyword:
 
 priv const PANE: str = "settings:"
 
-priv const BUILT_IN: [(str, str, str); 19] = [
-    ("create.snippet", "Create Snippet", "New snippet"),
-    ("create.quicklink", "Create Quicklink", "New quicklink"),
-    ("search.snippets", "Search Snippets", "Only snippets"),
-    ("search.quicklinks", "Search Quicklinks", "Only quicklinks"),
-    ("show.clipboard", "Show Clipboard History", "Copy history"),
-    ("files.find", "Find Files", "Files, or / for folders"),
-    ("files.screenshots", "Find Screenshots", "Latest screenshots"),
-    ("skills.search", "Search Skills", "Claude Code skills"),
-    ("system.lock", "Lock Screen", "Lock the Mac"),
-    ("system.sleep", "Sleep", "Sleep the Mac"),
-    ("system.empty_trash", "Empty Trash", "Empty the Trash"),
-    ("system.restart", "Restart", "Restart the Mac"),
-    ("system.shut_down", "Shut Down", "Shut down the Mac"),
-    ("system.log_out", "Log Out", "Log out"),
-    ("open.preferences", "Open Preferences", "Settings"),
-    ("help.show", "Show Help", "Commands and shortcuts"),
-    ("show.analytics", "Show Analytics", "Your usage"),
-    ("app.check_updates", "Check for Updates", "Update smallcast"),
-    ("screenshots.copy_latest_path", "Copy Latest Screenshot Path", "Copy newest screenshot"),
+// Id, name, what it does, search words.
+priv const BUILT_IN: [(str, str, str, str); 21] = [
+    ("create.snippet", "Create Snippet", "New snippet", ""),
+    ("create.quicklink", "Create Quicklink", "New quicklink", ""),
+    ("search.snippets", "Search Snippets", "Only snippets", ""),
+    ("search.quicklinks", "Search Quicklinks", "Only quicklinks", ""),
+    ("show.clipboard", "Show Clipboard History", "Copy history", ""),
+    ("files.find", "Find Files", "Files, or / for folders", ""),
+    ("files.screenshots", "Find Screenshots", "Latest screenshots", ""),
+    ("skills.search", "Search Skills", "Claude Code skills", ""),
+    ("system.lock", "Lock Screen", "Lock the Mac", ""),
+    ("system.sleep", "Sleep", "Sleep the Mac", ""),
+    ("system.empty_trash", "Empty Trash", "Empty the Trash", ""),
+    ("system.restart", "Restart", "Restart the Mac", ""),
+    ("system.shut_down", "Shut Down", "Shut down the Mac", ""),
+    ("system.log_out", "Log Out", "Log out", ""),
+    ("open.preferences", "Open Preferences", "Settings", ""),
+    ("help.show", "Show Help", "Commands and shortcuts", ""),
+    ("show.analytics", "Show Analytics", "Your usage", ""),
+    ("app.check_updates", "Check for Updates", "Update smallcast", ""),
+    ("screenshots.copy_latest_path", "Copy Latest Screenshot Path", "Copy newest screenshot", ""),
+    ("show.monitor", "System Monitor", "CPU, memory, disk, battery & network", "system monitor activity stats usage cpu load memory ram pressure disk storage battery network bandwidth top processes htop"),
+    ("show.processes", "Processes", "Inspect processes & listening ports", "process processes kill force quit port pid cpu memory lsof"),
 ]
 
 // Hand-picked macOS 26 panes, ids from /System/Library/ExtensionKit/Extensions: id, name, search words.
@@ -73,7 +76,7 @@ priv const PANES: [(str, str, str); 41] = [
 
 pub fn commands() -> Vec<Command> {
     let out: Vec<Command> = []
-    for c in BUILT_IN { out.push(Command { id: c.0.clone(), name: c.1.clone(), subtitle: c.2.clone(), keyword: "" }) }
+    for c in BUILT_IN { out.push(Command { id: c.0.clone(), name: c.1.clone(), subtitle: c.2.clone(), keyword: c.3.clone() }) }
     for p in PANES {
         out.push(Command { id: "$PANE${p.0}", name: p.1.clone(), subtitle: "System Settings", keyword: p.2.clone() })
     }

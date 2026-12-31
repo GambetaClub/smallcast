@@ -1,0 +1,31 @@
+namespace online.parity
+
+priv fn once(op: str, a: str, rates: online.Rates, now_s: i64) {
+    match op {
+        "forecast" => { let _ = online.parse_forecast(a, "Paris", .Metric, now_s) }
+        "quote" => { let _ = online.parse_quote(a, "ACME", .Day, now_s) }
+        "fiat" => {
+            let r = online.Rates.new()
+            if online.parse_fiat(a) is .Some(f) { r.put_fiat(move f, now_s, false) }
+        }
+        "convert" => {
+            if online.understand(a, rates, "USD") is .Some(sum) { let _ = online.work_out(sum, rates, now_s) }
+        }
+        "google" => { let _ = online.parse_translation(a) }
+        _ => ()
+    }
+}
+
+/// Each sample is the mean of 20 runs, in nanoseconds, with the allocations of one.
+priv fn time(op: str, a: str, rates: online.Rates, now_s: i64) -> str needs { std.sys.Clock } {
+    for _ in 0..5u64 { once(op, a, rates, now_s) }
+    let out = ""
+    for _ in 0..30u64 {
+        let before = std.sys.Clock.now()
+        for _ in 0..20u64 { once(op, a, rates, now_s) }
+        out.push("${(std.sys.Clock.now() - before) / 20},")
+    }
+    let count = std.perf.heap_allocs()
+    once(op, a, rates, now_s)
+    "$out ${std.perf.heap_allocs() - count}"
+}

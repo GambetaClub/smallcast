@@ -2,6 +2,7 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { gunzipSync } from 'node:zlib'
 import { session, KEY } from '../../../site/demo/session.js'
 
 const [program, made, worldPath] = process.argv.slice(2)
@@ -30,7 +31,7 @@ const native = spawnSync(program, [join(made, 'home'), String(made_ms), ...apps.
 if (native.status !== 0) { console.error(native.stderr); process.exit(1) }
 const expected = native.stdout.trim().split('\n').map(line => JSON.parse(line))
 
-const wasm = new WebAssembly.Module(readFileSync(new URL('../../../site/demo/smallcast.wasm', import.meta.url)))
+const wasm = new WebAssembly.Module(gunzipSync(readFileSync(new URL('../../../site/demo/smallcast.wasm.gz', import.meta.url))))
 const keys = { '<down>': KEY.ArrowDown, '<up>': KEY.ArrowUp, '<enter>': KEY.Enter }
 const actual = []
 for (const steps of cases) {
@@ -40,7 +41,8 @@ for (const steps of cases) {
     actual.push([[s.query, s.label, s.message, String(s.selected)], ...s.rows.map(r => r.slice(0, 4))])
   }
   say()
-  for (const step of steps) { keys[step] ? app.key(keys[step]) : app.query(step); say() }
+  // A key goes to what is drawn, as in the window of the Mac.
+  for (const step of steps) { app.frame(); keys[step] ? app.key(keys[step]) : app.query(step); say() }
 }
 
 let failed = expected.length === actual.length ? 0 : 1, rows = 0

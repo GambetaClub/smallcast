@@ -49,7 +49,10 @@ const REMOVED = ["show.agents", "show.vite", "show.docker", "show.stats"];
 // Its filter leaves together with the panel, so Escape only closes.
 const RENAMED = { "Clear filter / close": "Close" };
 // Only in the new app, right after Open Preferences.
-const ADDED = ["Theme", "Preferences → General. Simple follows the light or dark look of macOS. Blood is always dark, with red."];
+const ADDED = ["Theme", "Preferences → General. System follows the light or dark look of macOS. Light and Dark stay that way. Blood is always dark, with red."];
+
+// Decided in docs/adr/0004: two commands that the old app never had, right after Log Out.
+const ADDED_COMMANDS = [["System Monitor", "show.monitor"], ["Processes", "show.processes"]];
 
 // Decided: the sentences of Help are the new app's own, so there only the place of a sentence is compared.
 function inOwnWords(old, ours) {
@@ -60,6 +63,11 @@ function inOwnWords(old, ours) {
     assert.ok(at > 0, `the old Help has no ${id}`);
     texts = texts.toSpliced(at - 1, 3);
   }
+  const edit = texts.findIndex((t) => t.text === "Edit selected");
+  // Only in the new app, right before Edit selected.
+  if (edit > 0) texts = texts.toSpliced(edit, 0, { text: "Actions" }, { text: "⌘K" }, { text: "", isSentence: true });
+  const last = texts.findIndex((t) => t.text === "system.log_out");
+  if (last > 0) texts = texts.toSpliced(last + 2, 0, ...ADDED_COMMANDS.flatMap(([name, id]) => [{ text: name }, { text: id }, { text: "", isSentence: true }]));
   const at = texts.findIndex((t) => t.text === "open.preferences");
   if (at > 0) texts = texts.toSpliced(at + 2, 0, ...ADDED.map((text) => ({ text, isSentence: false })));
   texts = texts.map(({ text, isSentence }, i) => {
@@ -107,8 +115,7 @@ const letters = (texts) => texts.join("").replace(/\s+/g, "").toUpperCase();
 
 function sameDrawing({ texts, marks }, drawn) {
   assert.equal(letters(drawn.texts), letters(texts));
-  const bars = marks.filter(Array.isArray).map(([percent, what]) =>
-    / opens?$/.test(what) ? [Math.max(percent, (4 / 47) * 100), "spark"] : [percent, "accent"]);
+  const bars = marks.filter(Array.isArray).map(([percent, what]) => [percent, what || "accent"]);
   assert.equal(drawn.marks.length, bars.length);
   bars.forEach(([percent, what], i) => {
     assert.equal(drawn.marks[i][1], what);

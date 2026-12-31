@@ -13,9 +13,16 @@ pub fn Launcher.empty(l: Launcher) -> Empty {
     }
 }
 
-pub fn Launcher.delete_question(l: Launcher) -> str {
-    let .Some(p) = l.pending_delete else { return "" }
-    "Delete ${p.name}? Press ⌘⌫ again to confirm, esc to cancel."
+/// The message is about something that is still under way.
+pub fn Launcher.is_waiting(l: Launcher) -> bool { l.running.any { r => r.waiting } }
+
+pub fn Launcher.question(l: Launcher) -> str {
+    let .Some(p) = l.pending else { return "" }
+    match p.what {
+        .Snippet { .. } | .Quicklink { .. } => "Delete ${p.name}? Press ⌘⌫ again to confirm, esc to cancel."
+        .File { .. } => "Move ${p.name} to the Trash? Press ⌘⌫ to confirm, esc to cancel."
+        .App { .. } => "Force quit ${p.name}? Unsaved work is lost. Press ⌘⌫ to confirm, esc to cancel."
+    }
 }
 
 /// The pane beside the list of screenshots and of skills. The app loads the picture or the text at `path`.

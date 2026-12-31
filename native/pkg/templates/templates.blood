@@ -1,0 +1,221 @@
+namespace templates
+
+priv const MAX_ARGUMENTS: u64 = 3
+
+pub struct Field {
+    pub name: str
+    pub default_value: str = ""
+    pub has_default: bool = false
+    pub required: bool = true
+    priv explicit: bool = true
+}
+
+pub struct Needs {
+    pub fields: Vec<Field> = []
+    pub overflow: bool = false
+    pub clipboard: bool = false
+    pub selection: bool = false
+    pub query: bool = false
+}
+
+pub struct Inputs {
+    pub now_s: i64 = 0
+    pub tz_offset_s: i64 = 0
+    pub clipboard: str = ""
+    pub selection: str = ""
+    pub query: str = ""
+    pub answers: Map<str, str> = Map.new()
+}
+
+/// `cursor_back` counts grapheme clusters from the end of `text`; 0 means the end.
+pub struct Filled { pub text: str, pub cursor_back: u64 }
+
+pub struct Template {
+    priv source: str
+    priv parts: Vec<Part>
+    pub needs: Needs
+}
+
+priv struct Part { start: u64, end: u64, token: Token }
+
+priv enum Token {
+    Clipboard { trim: bool },
+    Selection,
+    Cursor,
+    Date { format: str, offset_secs: i64, offset_months: i64 },
+    Query { encode: bool },
+    Answer { field: u64, trim: bool, encode: bool },
+}
+
+priv struct Collected { needs: Needs = Needs {}, arguments: u64 = 0 }
+
+pub fn parse_snippet(move text: str) -> Template {
+    let bytes: [u8] = text
+    let at = std.bytes.find_byte(bytes, 0, bytes.len(), '{')
+    if at >= bytes.len() { return Template { source: move text, parts: [], needs: Needs {} } }
+    let parts: Vec<Part> = Vec.with_capacity<Part>(8)
+    let found = Collected {}
+    loop {
+        let open = std.bytes.find_byte(bytes, at, bytes.len(), '{')
+        if open >= bytes.len() { break }
+        if builtin_at(text, open) is .Some(b) {
+            let Builtin { token, end } = move b
+            match token {
+                .Clipboard { .. } => found.needs.clipboard = true,
+                .Selection => found.needs.selection = true,
+                _ => {}
+            }
+            parts.push(Part { start: open, end, token: move token })
+            at = end
+        } else if argument_at(text, open) is .Some(a) {
+            at = a.end
+            if found.argument(a) is .Some(field) {
+                parts.push(Part { start: open, end: at, token: .Answer { field, trim: false, encode: false } })
+            }
+        } else {
+            at = open + 1
+        }
+    }
+    let Collected { needs, .. } = move found
+    Template { source: move text, parts, needs }
+}
+
+/// Besides `{query}` and `{argument …}`, any other `{word}` is a required question, as smallcast's quicklinks had it.
+pub fn parse_quicklink(move url: str) -> Template {
+    let bytes: [u8] = url
+    let at = std.bytes.find_byte(bytes, 0, bytes.len(), '{')
+    if at >= bytes.len() { return Template { source: move url, parts: [], needs: Needs {} } }
+    let parts: Vec<Part> = Vec.with_capacity<Part>(8)
+    let found = Collected {}
+    let encode = !is_path(url)
+    let gap: u64 = 0
+    let in_query = false
+    loop {
+        let open = std.bytes.find_byte(bytes, at, bytes.len(), '{')
+        if open >= bytes.len() { break }
+        let token: Option<Token> = .None
+        let end = open + 1
+        if is_at(bytes, open, "{query}") {
+            end = open + 7
+            found.needs.query = true
+            token = .Some(.Query { encode })
+        } else if argument_at(url, open) is .Some(a) {
+            end = a.end
+            if found.argument(a) is .Some(field) { token = .Some(.Answer { field, trim: true, encode }) }
+        } else if word_end(bytes, open) is .Some(close) {
+            end = close + 1
+            let field = found.word(url[open + 1..close].clone())
+            in_query = in_query || has_query_mark(bytes[gap..open])
+            token = .Some(.Answer { field, trim: false, encode: encode && in_query })
+        }
+        if token is .Some(t) {
+            in_query = in_query || has_query_mark(bytes[gap..open])
+            gap = end
+            parts.push(Part { start: open, end, token: move t })
+        }
+        at = end
+    }
+    let Collected { needs, .. } = move found
+    Template { source: move url, parts, needs }
+}
+
+/// One level: nothing put in is read again. A field without an answer stays as written.
+pub fn Template.fill(t: Template, inputs: Inputs) -> Filled {
+    if t.parts.is_empty() { return Filled { text: t.source.clone(), cursor_back: 0 } }
+    let out = std.bytes.Bytes.with_capacity(t.room(inputs))
+    let source: str = t.source
+    let at: u64 = 0
+    let cursor: Option<u64> = .None
+    for i in 0..t.parts.len() {
+        let start = t.parts[i].start
+        let end = t.parts[i].end
+        out.push_str(source[at..start])
+        at = end
+        match t.parts[i].token {
+            .Clipboard { trim } => {
+                if trim { out.push_str(std.text.trim_view(inputs.clipboard)) } else { out.push_str(inputs.clipboard) }
+            }
+            .Selection => out.push_str(inputs.selection),
+            .Cursor => if cursor.is_none() { cursor = .Some(out.len()) },
+            .Date { format, offset_secs, offset_months } => {
+                push_date(mut out, shifted(inputs.now_s + inputs.tz_offset_s, offset_secs, offset_months), format)
+            }
+            .Query { encode } => push_answer(mut out, std.text.trim_view(inputs.query), encode),
+            .Answer { field, trim, encode } => {
+                if inputs.answers.get_view(t.needs.fields[field].name) is .Some(answer) {
+                    if trim { push_answer(mut out, std.text.trim_view(answer), encode) } else { push_answer(mut out, answer, encode) }
+                } else {
+                    out.push_str(source[start..end])
+                }
+            }
+        }
+    }
+    out.push_str(source[at..source.len()])
+    let text = (move out).into_str_lossy()
+    let cursor_back: u64 = 0
+    if cursor is .Some(c) && c < text.len() { cursor_back = std.text.grapheme_count(text[c..text.len()]) }
+    Filled { text, cursor_back }
+}
+
+priv fn Template.room(t: Template, inputs: Inputs) -> u64 {
+    let n = t.source.len()
+    for i in 0..t.parts.len() {
+        n += match t.parts[i].token {
+            .Clipboard { .. } => inputs.clipboard.len(),
+            .Selection => inputs.selection.len(),
+            .Cursor => 0,
+            .Date { format, .. } => 3 * format.len() + 16,
+            .Query { encode } => inputs.query.len() * (if encode { 3 } else { 1 }),
+            .Answer { field, encode, .. } => {
+                let size: u64 = 0
+                if inputs.answers.get_view(t.needs.fields[field].name) is .Some(answer) { size = answer.len() }
+                size * (if encode { 3 } else { 1 })
+            }
+        }
+    }
+    n
+}
+
+// A repeated name takes the first later `default` and the first later explicit `optional` or `required`.
+priv fn Collected.argument(mut c: Collected, move a: Argument) -> Option<u64> {
+    let Argument { name, default_value, has_default, has_required, required, .. } = move a
+    for k in 0..c.needs.fields.len() {
+        if c.needs.fields[k].name != name { continue }
+        if has_default && !c.needs.fields[k].has_default {
+            c.needs.fields[k].default_value = move default_value
+            c.needs.fields[k].has_default = true
+            if !c.needs.fields[k].explicit && !has_required { c.needs.fields[k].required = false }
+        }
+        if has_required && !c.needs.fields[k].explicit {
+            c.needs.fields[k].explicit = true
+            c.needs.fields[k].required = required
+        }
+        return .Some(k)
+    }
+    if c.arguments == MAX_ARGUMENTS {
+        c.needs.overflow = true
+        return .None
+    }
+    c.arguments += 1
+    c.needs.fields.push(Field { name: move name, default_value: move default_value, has_default, required, explicit: has_required })
+    .Some(c.needs.fields.len() - 1)
+}
+
+priv fn Collected.word(mut c: Collected, move name: str) -> u64 {
+    for k in 0..c.needs.fields.len() {
+        if c.needs.fields[k].name != name { continue }
+        c.needs.fields[k].required = true
+        c.needs.fields[k].explicit = true
+        return k
+    }
+    c.needs.fields.push(Field { name: move name })
+    c.needs.fields.len() - 1
+}
+
+priv fn word_end(b: [u8], open: u64) -> Option<u64> {
+    let close = std.bytes.find_byte2(b, open + 1, b.len(), '{', '}')
+    if close >= b.len() || close == open + 1 || b[close] != '}' { return .None }
+    .Some(close)
+}
+
+priv fn has_query_mark(b: [u8]) -> bool { std.bytes.find_byte2(b, 0, b.len(), '?', '#') < b.len() }

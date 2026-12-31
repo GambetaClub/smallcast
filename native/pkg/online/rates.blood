@@ -1,0 +1,220 @@
+namespace online
+
+priv const FIAT: [str; 18] = ["USD", "EUR", "GBP", "JPY", "CAD", "AUD", "CHF", "CNY", "KRW", "INR", "MXN", "SEK", "SGD", "HKD", "IDR", "HUF", "BRL", "NGN"]
+
+/// USD for one unit, used until real rates were asked for.
+priv const FIAT_REFERENCE: [f64; 18] = [1.0, 1.08, 1.27, 0.0065, 0.72, 0.65, 1.13, 0.138, 0.00072, 0.0118, 0.050, 0.094, 0.74, 0.128, 0.000054, 0.0029, 0.18, 0.00065]
+
+priv const COINS: [str; 14] = ["BTC", "ETH", "SOL", "XRP", "BNB", "ADA", "DOGE", "AVAX", "DOT", "LINK", "LTC", "BCH", "USDC", "USDT"]
+priv const COIN_NAMES: [str; 14] = [
+    "Bitcoin", "Ethereum", "Solana", "XRP", "BNB", "Cardano", "Dogecoin",
+    "Avalanche", "Polkadot", "Chainlink", "Litecoin", "Bitcoin Cash", "USD Coin", "Tether",
+]
+priv const GECKO_IDS: [str; 14] = [
+    "bitcoin", "ethereum", "solana", "ripple", "binancecoin", "cardano", "dogecoin",
+    "avalanche-2", "polkadot", "chainlink", "litecoin", "bitcoin-cash", "usd-coin", "tether",
+]
+
+const FIAT_MAX: u64 = 256
+
+pub const FIAT_URL: str = "https://open.er-api.com/v6/latest/USD"
+pub const FIAT_BACKUP_URL: str = "https://api.frankfurter.app/latest?from=USD"
+pub const COIN_URL: str = "https://api.coinbase.com/v2/exchange-rates?currency=USD"
+pub const COIN_BACKUP_URL: str = "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana,ripple,binancecoin,cardano,dogecoin,avalanche-2,polkadot,chainlink,litecoin,bitcoin-cash,usd-coin,tether&vs_currencies=usd"
+
+/// USD for one unit of a currency or coin.
+pub struct Rate { pub code: str, pub usd: f64 }
+
+pub struct FiatRates {
+    /// The day the service dates them, `YYYY-MM-DD`.
+    pub day: str,
+    /// Every currency but USD, in code order.
+    pub rates: Vec<Rate>,
+}
+
+priv fn usable(v: std.json.Value) -> Option<f64> {
+    let n = match v {
+        .Str { value } => std.num.parse_f64(value) ?? return .None
+        _ => number_of(v) ?? return .None
+    }
+    if n <= 0.0 || !n.is_finite() { return .None }
+    let inverse = 1.0 / n
+    if inverse > 0.0 && inverse.is_finite() { .Some(n) } else { .None }
+}
+
+priv fn currency_code(code: str) -> bool {
+    if code.len() != 3 || code == "XXX" || code == "XTS" { return false }
+    for i in 0..3u64 { if !std.text.is_ascii_upper(code.byte(i)) { return false } }
+    true
+}
+
+priv fn fiat_rates(table: std.json.Value, day: str) -> Option<FiatRates> {
+    if day.is_empty() || day.len() > 32 || clean(day, 32) != day { return .None }
+    let out: Vec<Rate> = []
+    if table is .Object { keys, values } {
+        for i in 0..std.num.min(keys.len(), values.len()) {
+            let code = keys[i].clone()
+            if code == "USD" || !currency_code(code) || out.len() >= FIAT_MAX - 1 { continue }
+            let units = usable(values[i].clone()) ?? continue
+            let known = false
+            for r in mut out {
+                if r.code == code {
+                    r.usd = 1.0 / units
+                    known = true
+                }
+            }
+            if !known { out.push(Rate { code, usd: 1.0 / units }) }
+        }
+    }
+    if out.is_empty() { return .None }
+    out.sort_by(|a: Rate, b: Rate| -> std.Ordering { std.Ord.cmp(a.code, b.code) })
+    .Some(FiatRates { day: day.clone(), rates: move out })
+}
+
+/// An answer of open.er-api.com.
+pub fn parse_fiat(raw: str) -> Option<FiatRates> {
+    let root = parse_json(raw) ?? return .None
+    if string(root, "result") != "success" { return .None }
+    let updated = whole_seconds(root, "time_last_update_unix") ?? return .None
+    if updated <= 0 || updated > 250_000_000_000 { return .None }
+    let table = field(root, "rates") ?? return .None
+    fiat_rates(table, ymd(updated))
+}
+
+priv fn whole_seconds(v: std.json.Value, key: str) -> Option<i64> {
+    let text = match field(v, key) {
+        .Some(found) => match found {
+            .Number { value } => value.text.clone()
+            _ => std.text.trim(text_of(found))
+        }
+        .None => return .None
+    }
+    let n = std.num.parse_i64(text) ?? return .None
+    .Some(n)
+}
+
+/// An answer of api.frankfurter.app.
+pub fn parse_fiat_backup(raw: str) -> Option<FiatRates> {
+    let root = parse_json(raw) ?? return .None
+    let table = field(root, "rates") ?? return .None
+    fiat_rates(table, string(root, "date"))
+}
+
+/// An answer of Coinbase, which says how many coins one USD buys.
+pub fn parse_coins(raw: str) -> Option<Vec<Rate>> {
+    let root = parse_json(raw) ?? return .None
+    let data = field(root, "data") ?? return .None
+    let table = field(data, "rates") ?? return .None
+    let out: Vec<Rate> = []
+    for i in 0..COINS.len() {
+        let v = field(table, COINS[i]) ?? continue
+        let coins = usable(v) ?? continue
+        out.push(Rate { code: COINS[i].clone(), usd: 1.0 / coins })
+    }
+    if out.is_empty() { .None } else { .Some(move out) }
+}
+
+/// An answer of CoinGecko.
+pub fn parse_coins_backup(raw: str) -> Option<Vec<Rate>> {
+    let root = parse_json(raw) ?? return .None
+    let out: Vec<Rate> = []
+    for i in 0..COINS.len() {
+        let entry = field(root, GECKO_IDS[i]) ?? continue
+        let v = field(entry, "usd") ?? continue
+        let usd = usable(v) ?? continue
+        out.push(Rate { code: COINS[i].clone(), usd })
+    }
+    if out.is_empty() { .None } else { .Some(move out) }
+}
+
+priv struct Coin { code: str, usd: f64, at: i64, gecko: bool }
+
+/// What is known of the rates, and when it was fetched.
+pub struct Rates {
+    priv day: str = "",
+    priv fiat_at: i64 = 0,
+    priv frankfurter: bool = false,
+    priv fiat: Vec<Rate> = [],
+    priv coins: Vec<Coin> = [],
+}
+
+pub fn Rates.new() -> Rates { Rates {} }
+
+pub fn Rates.put_fiat(mut r: Rates, move f: FiatRates, at: i64, frankfurter: bool) {
+    r.frankfurter = frankfurter
+    r.day = f.day.clone()
+    r.fiat = f.rates.clone()
+    r.fiat_at = at
+}
+
+/// Coins that the answer lacks keep their price and their age.
+pub fn Rates.put_coins(mut r: Rates, coins: Vec<Rate>, at: i64, gecko: bool) {
+    for fresh in coins {
+        let known = false
+        for c in mut r.coins {
+            if c.code == fresh.code {
+                c.usd = fresh.usd
+                c.at = at
+                c.gecko = gecko
+                known = true
+            }
+        }
+        if !known { r.coins.push(Coin { code: fresh.code.clone(), usd: fresh.usd, at, gecko }) }
+    }
+}
+
+priv fn fiat_index(code: str) -> Option<u64> {
+    for i in 0..FIAT.len() { if FIAT[i] == code { return .Some(i) } }
+    .None
+}
+
+priv fn fiat_usd(r: Rates, code: str) -> Option<f64> {
+    if code == "USD" { return .Some(1.0) }
+    for x in r.fiat { if x.code == code { return .Some(x.usd) } }
+    let i = fiat_index(code) ?? return .None
+    .Some(FIAT_REFERENCE[i])
+}
+
+priv fn coin_of(r: Rates, code: str) -> Option<Coin> {
+    for c in r.coins { if c.code == code { return .Some(Coin { code: c.code.clone(), usd: c.usd, at: c.at, gecko: c.gecko }) } }
+    .None
+}
+
+priv fn exact(v: f64) -> str {
+    let out = ""
+    std.text.push_f64_shortest(mut out, v)
+    out
+}
+
+/// The rates as their own file keeps them between starts.
+pub fn Rates.to_text(r: Rates) -> str {
+    let out = "rates\t1\n"
+    if r.fiat_at > 0 { out.push("day\t${r.day}\t${r.fiat_at}\t${if r.frankfurter { "frankfurter" } else { "er" }}\n") }
+    for x in r.fiat { out.push("fiat\t${x.code}\t${exact(x.usd)}\n") }
+    for c in r.coins { out.push("coin\t${c.code}\t${exact(c.usd)}\t${c.at}\t${if c.gecko { "gecko" } else { "coinbase" }}\n") }
+    out
+}
+
+pub fn Rates.from_text(raw: str) -> Rates {
+    let r = Rates {}
+    for line in raw.split("\n") {
+        let c = line.split("\t")
+        if c.len() < 3 || r.fiat.len() >= FIAT_MAX { continue }
+        if c[0] == "day" {
+            r.day = clean(c[1], 32)
+            r.fiat_at = std.num.parse_i64(c[2]) ?? 0
+            r.frankfurter = c.len() >= 4 && c[3] == "frankfurter"
+            continue
+        }
+        let usd = std.num.parse_f64(c[2]) ?? continue
+        if usd <= 0.0 || !usd.is_finite() || !(currency_code(c[1]) || coin_index(c[1]).is_some()) { continue }
+        if c[0] == "fiat" { r.fiat.push(Rate { code: c[1].clone(), usd }) }
+        if c[0] == "coin" && c.len() >= 4 && r.coins.len() < COINS.len() { r.coins.push(Coin { code: c[1].clone(), usd, at: std.num.parse_i64(c[3]) ?? 0, gecko: c.len() >= 5 && c[4] == "gecko" }) }
+    }
+    r
+}
+
+priv fn coin_index(code: str) -> Option<u64> {
+    for i in 0..COINS.len() { if COINS[i] == code { return .Some(i) } }
+    .None
+}

@@ -1,0 +1,35 @@
+namespace storage
+
+/// Readers of one scan. More added nothing when measured, and each one is work the Mac feels.
+pub const READERS: u32 = 4
+
+priv const PACE_MS: u32 = 200
+priv const FIRST_MS: u32 = 90
+priv const BUFFER: u64 = 524288
+
+/// Scans in the calling lane until done or cancelled, handing on each report.
+pub fn scan(path: str, home: str, ticket: u64, readers: u32, report: |str| -> ()) needs { Disk } {
+    if Disk.start(path, home, ticket, readers) == 0 {
+        report("$ticket\terror\t0\t0\t0\t0\t0")
+        return
+    }
+    let buf = scratch(BUFFER)
+    let wait = FIRST_MS
+    loop {
+        let n = Disk.wait(ticket, wait, mut buf)
+        wait = PACE_MS
+        if n < 0 { break }
+        if n > 0 { report(text_of(buf, n.to_u64())) }
+    }
+    Disk.free(ticket)
+}
+
+/// The path as the guard wants it, and the identity it must still have.
+pub fn move_to_trash(records: Vec<Record>, home: str) -> Vec<i32> needs { Disk } {
+    let out: Vec<i32> = []
+    for r in records {
+        let shown: [u64; 4] = [r.device, r.inode, r.born, if r.folder { KIND_FOLDER } else { KIND_FILE }]
+        out.push(Disk.trash(STORAGE_POLICY, local_path(r.path), home, "", shown))
+    }
+    out
+}

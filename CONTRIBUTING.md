@@ -43,7 +43,7 @@ This downloads the Blood packages that smallcast uses, which the checks need too
 | `native/pkg/shortcuts` | `run.sh` of `launcher`, `preferences` and `reports` |
 | Only text | Nothing |
 
-A comparison, `parity/run.sh`, gives the old Tauri app and this one the same input and fails when the answers differ. The first run downloads the old app's code from [smallcast-tauri](https://github.com/GambetaClub/smallcast-tauri) into `desktop/`, which git ignores. If your change makes smallcast differ from the old app on purpose, say so in the pull request.
+A comparison, `parity/run.sh`, gives the same input to smallcast and to the code it follows, and fails when the answers differ for no known reason. That code is the old Tauri app for some packages and [Switchblade](https://github.com/anomalyco/switchblade) for others; `CLAUDE.md` says which. The first run downloads it: the old app's code from [smallcast-tauri](https://github.com/GambetaClub/smallcast-tauri) into `desktop/`, which git ignores, or Switchblade into a temporary folder. If your change makes smallcast differ on purpose, say so in the pull request.
 
 For `backup`, `live`, `migrate` and `store`, name your Python if `python3` is older than 3.10:
 

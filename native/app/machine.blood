@@ -1,0 +1,93 @@
+namespace smallcast
+
+pub const PREVIEW_ENDED: u32 = 0x500C
+
+/// What came of asking an app to quit.
+@derive(Copy, Eq)
+pub enum Asked { Gone, Refused, Waiting }
+
+/// What the Mac is doing, and what can be done to its apps, processes and files.
+/// The checks put made-up answers in its place, so that they never read, end or move anything real.
+pub shareable service Machine {
+    fn system() -> Option<monitor.Reading>
+    fn processes() -> Option<monitor.Listing>
+    fn quit(pid: u64, started: u64, force: bool) -> bool
+    fn open_apps() -> Vec<launcher.OpenApp>
+    fn is_running(process: launcher.Process) -> bool
+    fn hide_app(process: launcher.Process) -> bool
+    /// Asks as the Quit menu does, so the app can offer to save. Does not wait.
+    fn ask_to_quit(process: launcher.Process) -> Asked
+    fn openers(path: str) -> Vec<actions.AppChoice>
+    /// The file, or the number of why it may not go to the Trash.
+    fn look_at(path: str, home: str) -> Result<launcher.FileMark, i32>
+    /// 0 once it is in the Trash.
+    fn trash(path: str, home: str, mark: launcher.FileMark) -> i32
+    /// Only on the main thread. A `PREVIEW_ENDED` event follows; its `a` is 1 when the user went to another app.
+    fn preview(host: u64, path: str) -> bool
+    fn is_previewing() -> bool
+}
+
+const APPS_BYTES: u64 = 65_536
+
+pub layer Machine.Real: Machine needs { NativeSys, storage.Disk } {
+    fn system() -> Option<monitor.Reading> {
+        let out = std.buf.filled<u8>(monitor.SYSTEM_BYTES, 0)
+        let n = NativeSys.monitor_system(mut std.buf.slice_mut<u8>(mut out, 0, monitor.SYSTEM_BYTES))
+        monitor.Reading.parse(std.buf.slice<u8>(out, 0, n))
+    }
+    fn processes() -> Option<monitor.Listing> {
+        let out = std.buf.filled<u8>(monitor.PROCESS_BYTES, 0)
+        let n = NativeSys.monitor_processes(mut std.buf.slice_mut<u8>(mut out, 0, monitor.PROCESS_BYTES))
+        monitor.Listing.parse(std.buf.slice<u8>(out, 0, n))
+    }
+    fn quit(pid: u64, started: u64, force: bool) -> bool { NativeSys.monitor_kill(pid, started, if force { 1 } else { 0 }) == 1 }
+    fn open_apps() -> Vec<launcher.OpenApp> {
+        let out = storage.scratch(APPS_BYTES)
+        let n = NativeSys.open_apps(mut out)
+        let apps: Vec<launcher.OpenApp> = []
+        for line in storage.text_of(out, n).lines() {
+            let parts = line.split("\t")
+            if parts.len() != 3 { continue }
+            apps.push(launcher.OpenApp { path: parts[2].clone(), process: launcher.Process { pid: std.num.parse_u64(parts[0]) ?? 0, started: std.num.parse_u64(parts[1]) ?? 0 } })
+        }
+        apps
+    }
+    fn is_running(process: launcher.Process) -> bool { process.started > 0 && NativeSys.started(process.pid) == process.started }
+    fn hide_app(process: launcher.Process) -> bool { NativeSys.started(process.pid) == process.started && NativeSys.hide_app(process.pid) == 1 }
+    fn ask_to_quit(process: launcher.Process) -> Asked {
+        if NativeSys.started(process.pid) != process.started { return .Gone }
+        match storage.Disk.quit(process.pid.to_i32(), 0) { 0 => .Gone, 1 => .Refused, _ => .Waiting }
+    }
+    fn openers(path: str) -> Vec<actions.AppChoice> {
+        let out = storage.scratch(APPS_BYTES)
+        let n = NativeSys.openers(std.bytes.of_str(path), mut out)
+        let apps: Vec<actions.AppChoice> = []
+        for line in storage.text_of(out, n).lines() {
+            let parts = line.split("\t")
+            if parts.len() == 3 { apps.push(actions.AppChoice { name: parts[1].clone(), path: parts[2].clone(), is_default: parts[0] == "1" }) }
+        }
+        apps
+    }
+    fn look_at(path: str, home: str) -> Result<launcher.FileMark, i32> {
+        let why = storage.Disk.guard(storage.STORAGE_POLICY, std.bytes.of_str(path), std.bytes.of_str(home), [])
+        if why != storage.ALLOWED { return .Err(why) }
+        match storage.stat(path) {
+            .Some(s) => .Ok(launcher.FileMark { folder: s.kind == storage.KIND_FOLDER, device: s.dev, inode: s.ino, born: s.born })
+            .None => .Err(storage.CHANGED)
+        }
+    }
+    fn trash(path: str, home: str, mark: launcher.FileMark) -> i32 {
+        storage.move_to_trash([storage.Record { path: path.clone(), folder: mark.folder, device: mark.device, inode: mark.inode, born: mark.born }], home)[0]
+    }
+    fn preview(host: u64, path: str) -> bool { NativeSys.preview(host, PREVIEW_ENDED.to_u64(), std.bytes.of_str(path)) == 1 }
+    fn is_previewing() -> bool { NativeSys.is_previewing() == 1 }
+}
+
+/// Why a file stays where it is, for a number of the guard.
+pub fn not_trashed(name: str, why: i32) -> str {
+    match why {
+        storage.CHANGED => "$name is no longer what it was, so it stays"
+        storage.DENIED => "macOS does not let smallcast move $name to the Trash"
+        _ => "$name is protected, so smallcast does not move it to the Trash"
+    }
+}

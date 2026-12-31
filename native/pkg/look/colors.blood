@@ -2,15 +2,22 @@ namespace look
 
 /// What the user chose in Preferences.
 @derive(Copy, Eq)
-pub enum Theme { Simple, Blood }
+pub enum Theme { System, Light, Dark, Blood }
 
-pub const THEMES: [Theme; 2] = [Theme.Simple, Theme.Blood]
-pub const THEME_NAMES: [str; 2] = ["Simple", "Blood"]
+pub const THEMES: [Theme; 4] = [Theme.System, Theme.Light, Theme.Dark, Theme.Blood]
+pub const THEME_NAMES: [str; 4] = ["System", "Light", "Dark", "Blood"]
 
-pub fn Theme.to_text(t: Theme) -> str { match t { .Simple => "simple", .Blood => "blood" } }
+pub fn Theme.to_text(t: Theme) -> str { match t { .System => "simple", .Light => "light", .Dark => "dark", .Blood => "blood" } }
 
-/// Settings without a theme, or with one of a later version, are Simple.
-pub fn Theme.from_text(saved: Option<str>) -> Theme { if saved == .Some("blood") { .Blood } else { .Simple } }
+/// Settings without a theme, or with one of a later version, are System.
+pub fn Theme.from_text(saved: Option<str>) -> Theme {
+    match saved {
+        .Some("light") => .Light
+        .Some("dark") => .Dark
+        .Some("blood") => .Blood
+        _ => .System
+    }
+}
 
 /// What a theme comes to while macOS is light or dark.
 @derive(Copy, Eq)
@@ -18,7 +25,9 @@ pub enum Shade { Light, Dark, Blood }
 
 pub fn Theme.shade(t: Theme, light: bool) -> Shade {
     match t {
-        .Simple => if light { .Light } else { .Dark }
+        .System => if light { .Light } else { .Dark }
+        .Light => .Light
+        .Dark => .Dark
         .Blood => .Blood
     }
 }
@@ -26,21 +35,54 @@ pub fn Theme.shade(t: Theme, light: bool) -> Shade {
 @derive(Copy)
 pub struct Shine { pub surface: ui.Gradient, pub edge: ui.Color }
 
+/// In Light and Dark the fills, lines and rims are a little of one ink, so the glass shows through them as through `sheet`.
 pub struct Colors {
     pub back: ui.Color,
+    /// The window's own fill, over the blurred desktop.
+    pub sheet: ui.Color,
+    pub rim_outer: ui.Color,
+    pub rim_inner: ui.Color,
+    /// How dark the shadow of what floats over the window is.
+    pub shadow: f32,
+    /// The selected row.
     pub active: ui.Color,
+    pub active_rim: ui.Color,
     /// Drawn on the selected row in place of `active`.
     pub shine: Option<Shine> = .None,
+    pub hover: ui.Color,
+    pub title: ui.Color,
+    pub title_selected: ui.Color,
     pub ink: ui.Color,
+    pub ink_selected: ui.Color,
     pub dim: ui.Color,
+    pub dim_selected: ui.Color,
     pub faint: ui.Color,
+    pub faint_selected: ui.Color,
+    pub hairline: ui.Color,
     pub line: ui.Color,
     pub line_strong: ui.Color,
+    pub chip_rim: ui.Color,
     pub fill_1: ui.Color,
     pub fill_2: ui.Color,
     pub fill_3: ui.Color,
     pub fill_4: ui.Color,
+    pub card_active: ui.Color,
+    pub scrollbar: ui.Color,
+    pub popover: ui.Color,
+    pub popover_active: ui.Color,
+    pub popover_rim: ui.Color,
+    pub popover_rule: ui.Color,
+    /// Accent as text. `accent_fill` is the one to paint with.
     pub accent: ui.Color,
+    pub accent_fill: ui.Color,
+    pub accent_rim: ui.Color,
+    pub accent_soft: ui.Color,
+    pub on_accent: ui.Color,
+    pub tint: ui.Color,
+    pub tint_rim: ui.Color,
+    pub selection: ui.Color,
+    pub knob_on: ui.Color,
+    pub knob_off: ui.Color,
     pub caret: ui.Color,
     /// Says that all is well.
     pub good: ui.Color,
@@ -52,10 +94,29 @@ pub struct Colors {
 
 priv fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
 
-// The GPU blends in linear light, CSS does not: mixed here, a faint line is as faint as in the old app.
+priv const LIGHT_INK: u32 = 0x050505
+priv const DARK_INK: u32 = 0xf4f7fd
+
+// The GPU blends in linear light: mixed here, a faint line of Blood stays as faint as it was.
 priv fn mix(back: ui.Color, ink: ui.Color, strength: f32) -> ui.Color { ui.Color.over_srgb(back, ink, strength) }
 
+/// What shows of `color` on the opaque `back`.
+pub fn Colors.on_back(c: Colors, color: ui.Color) -> ui.Color {
+    let rest = 1.0 - color.a
+    ui.Color { r: color.r * color.a + c.back.r * rest, g: color.g * color.a + c.back.g * rest, b: color.b * color.a + c.back.b * rest, a: 1.0 }
+}
+
 pub fn Colors.tint(c: Colors, ink: ui.Color, strength: f32) -> ui.Color { mix(c.back, ink, strength) }
+
+/// The blurred desktop under the window. macOS tints nothing without its own glass, so `sheet` carries the tint.
+pub fn glass(shade: Shade) -> ui.GlassKnobs {
+    ui.GlassKnobs {
+        frost_opacity: 1.0
+        corner_radius: RADIUS
+        appearance: if shade == .Light { .Light } else { .Dark }
+        ..ui.GlassKnobs.off()
+    }
+}
 
 /// As an SVG writes it.
 pub fn hex(c: ui.Color) -> str {
@@ -69,43 +130,69 @@ pub fn hex(c: ui.Color) -> str {
 
 pub fn colors(shade: Shade) -> Colors {
     match shade {
-        .Light => {
-            let back = rgb(0xffffff)
-            let ink = rgb(0x17181a)
-            Colors {
-                back, active: rgb(0xf1f1f0), ink, dim: rgb(0x6f6e68), faint: rgb(0x85847e),
-                line: mix(back, ink, 0.10), line_strong: mix(back, ink, 0.22),
-                fill_1: mix(back, ink, 0.03), fill_2: mix(back, ink, 0.05),
-                fill_3: mix(back, ink, 0.07), fill_4: mix(back, ink, 0.10),
-                accent: rgb(0x2f6fed), caret: ink, good: rgb(0x2f6fed), warn: rgb(0xb8431c),
-                danger: rgb(0xe11d48), danger_ink: rgb(0x9f1239), danger_back: rgb(0xfff1f2),
-            }
+        .Light => Colors {
+            back: rgb(0xeaeaea), sheet: ui.Color.from_rgb(0xeeeeee, 0.952),
+            rim_outer: ui.Color.from_rgb(0x202020, 0.167), rim_inner: ui.Color.from_rgb(0xf3f7fc, 0.374), shadow: 0.28,
+            active: ui.Color.from_rgb(LIGHT_INK, 0.12), active_rim: ui.Color.from_rgb(LIGHT_INK, 0.06), hover: ui.Color.from_rgb(LIGHT_INK, 0.0165),
+            title: rgb(0x14191f), title_selected: rgb(0x0a0f14), ink: rgb(0x1a2026), ink_selected: rgb(0x10151c), dim: rgb(0x4d535a), dim_selected: rgb(0x41474e),
+            faint: rgb(0x727880), faint_selected: rgb(0x656b73),
+            hairline: ui.Color.from_rgb(LIGHT_INK, 0.045), line: ui.Color.from_rgb(LIGHT_INK, 0.096), line_strong: ui.Color.from_rgb(LIGHT_INK, 0.36), chip_rim: ui.Color.from_rgb(LIGHT_INK, 0.18),
+            fill_1: ui.Color.from_rgb(LIGHT_INK, 0.036), fill_2: ui.Color.from_rgb(LIGHT_INK, 0.054), fill_3: ui.Color.from_rgb(LIGHT_INK, 0.108), fill_4: ui.Color.from_rgb(LIGHT_INK, 0.225),
+            card_active: ui.Color.from_rgb(LIGHT_INK, 0.072), scrollbar: ui.Color.from_rgb(LIGHT_INK, 0.144),
+            popover: rgb(0xf8fafc), popover_active: ui.Color.from_rgb(LIGHT_INK, 0.12), popover_rim: rgb(0xc4c4c4), popover_rule: rgb(0xd1d1d1),
+            accent: rgb(0x0057b4), accent_fill: rgb(0x2c60d3), accent_rim: rgb(0xbabfd7), accent_soft: rgb(0x005196),
+            on_accent: rgb(0xf8fafd), tint: rgb(0xd6d9e9), tint_rim: rgb(0xc7cde8), selection: rgb(0xd6d9e9),
+            knob_on: rgb(0xf3f6fc), knob_off: rgb(0x919496), caret: rgb(0x346ae4),
+            good: rgb(0x006943), warn: rgb(0x844800),
+            danger: rgb(0x782129), danger_ink: rgb(0x782129), danger_back: rgb(0xf8fafc),
         }
-        .Dark => {
-            let back = rgb(0x171717)
-            let white = rgb(0xffffff)
-            Colors {
-                back, active: rgb(0x262626), ink: rgb(0xf5f5f5), dim: rgb(0xa3a3a3), faint: rgb(0x8a8a8a),
-                line: mix(back, white, 0.10), line_strong: mix(back, white, 0.24),
-                fill_1: mix(back, white, 0.03), fill_2: mix(back, white, 0.06),
-                fill_3: mix(back, white, 0.09), fill_4: mix(back, white, 0.12),
-                accent: rgb(0x6b9bf7), caret: rgb(0xf5f5f5), good: rgb(0x6b9bf7), warn: rgb(0xf0a070),
-                danger: rgb(0xfb7185), danger_ink: rgb(0xfecdd3), danger_back: rgb(0x3b0d17),
-            }
+        .Dark => Colors {
+            back: rgb(0x0e0e0e), sheet: ui.Color.from_rgb(0x0d0d0d, 0.904),
+            rim_outer: ui.Color.from_rgb(0x090b0f, 0.40), rim_inner: ui.Color.from_rgb(0xf2f2f2, 0.012), shadow: 0.46,
+            active: ui.Color.from_rgb(DARK_INK, 0.015), active_rim: ui.Color.clear(), hover: ui.Color.from_rgb(DARK_INK, 0.0055),
+            title: rgb(0xe4e8ec), title_selected: rgb(0xf3f7fb), ink: rgb(0xdee3e9), ink_selected: rgb(0xedf2f9), dim: rgb(0xb4bbc3), dim_selected: rgb(0xc2c9d2),
+            faint: rgb(0x838a91), faint_selected: rgb(0x9197a0),
+            hairline: ui.Color.from_rgb(DARK_INK, 0.015), line: ui.Color.from_rgb(DARK_INK, 0.032), line_strong: ui.Color.from_rgb(DARK_INK, 0.12), chip_rim: ui.Color.from_rgb(DARK_INK, 0.06),
+            fill_1: ui.Color.from_rgb(DARK_INK, 0.012), fill_2: ui.Color.from_rgb(DARK_INK, 0.018), fill_3: ui.Color.from_rgb(DARK_INK, 0.036), fill_4: ui.Color.from_rgb(DARK_INK, 0.075),
+            card_active: ui.Color.from_rgb(DARK_INK, 0.024), scrollbar: ui.Color.from_rgb(DARK_INK, 0.048),
+            popover: rgb(0x2b2b2b), popover_active: rgb(0x494949), popover_rim: rgb(0x5a5c5e), popover_rule: rgb(0x4c4d4f),
+            accent: rgb(0x69b5ff), accent_fill: rgb(0x005fe6), accent_rim: rgb(0x5787c7), accent_soft: rgb(0xbee0ff),
+            on_accent: rgb(0xf8fafd), tint: rgb(0x01358e), tint_rim: rgb(0x4373b2), selection: rgb(0x07296d),
+            knob_on: rgb(0xf3f6fc), knob_off: rgb(0x9aa1a7), caret: rgb(0x2985fc),
+            good: rgb(0x6aebb4), warn: rgb(0xffbb37),
+            danger: rgb(0xff8c7c), danger_ink: rgb(0xff8c7c), danger_back: rgb(0x121519),
         }
-        .Blood => {
-            let back = rgb(0x0c0a0a)
-            let glow = rgb(0xffd9d6)
-            Colors {
-                back, active: rgb(0x3a0c11),
-                shine: .Some(Shine { surface: ui.Gradient { from: rgb(0x5a121b), to: rgb(0x2a070b), vertical: true }, edge: rgb(0xb02f3b) }),
-                ink: rgb(0xf6f1f0), dim: rgb(0xb3a6a4), faint: rgb(0x978987),
-                line: mix(back, glow, 0.12), line_strong: mix(back, glow, 0.26),
-                fill_1: mix(back, glow, 0.03), fill_2: mix(back, glow, 0.06),
-                fill_3: mix(back, glow, 0.09), fill_4: mix(back, glow, 0.14),
-                accent: rgb(0xf0444a), caret: rgb(0xf0444a), good: rgb(0xd8cfcd), warn: rgb(0xf2c14e),
-                danger: rgb(0xff9b45), danger_ink: rgb(0xffdcb8), danger_back: rgb(0x33200a),
-            }
-        }
+        .Blood => blood(),
+    }
+}
+
+priv fn blood() -> Colors {
+    let back = rgb(0x0c0a0a)
+    let glow = rgb(0xffd9d6)
+    let ink = rgb(0xf6f1f0)
+    let dim = rgb(0xb3a6a4)
+    let faint = rgb(0x978987)
+    let accent = rgb(0xf0444a)
+    let edge = rgb(0xb02f3b)
+    let line = mix(back, glow, 0.12)
+    let line_strong = mix(back, glow, 0.26)
+    let fill_2 = mix(back, glow, 0.06)
+    let danger = rgb(0xff9b45)
+    Colors {
+        back, sheet: ui.Color.from_rgb(0x0c0a0a, 0.904),
+        rim_outer: ui.Color.from_rgb(0x090b0f, 0.40), rim_inner: ui.Color.from_rgb(0xffd9d6, 0.012), shadow: 0.46,
+        active: rgb(0x3a0c11), active_rim: edge,
+        shine: .Some(Shine { surface: ui.Gradient { from: rgb(0x5a121b), to: rgb(0x2a070b), vertical: true }, edge }),
+        hover: mix(back, glow, 0.04),
+        title: ink, title_selected: ink, ink, ink_selected: ink, dim, dim_selected: dim, faint, faint_selected: faint,
+        hairline: line, line, line_strong, chip_rim: line,
+        fill_1: mix(back, glow, 0.03), fill_2, fill_3: mix(back, glow, 0.09), fill_4: mix(back, glow, 0.14),
+        card_active: fill_2, scrollbar: mix(back, glow, 0.18),
+        popover: fill_2, popover_active: rgb(0x3a0c11), popover_rim: line_strong, popover_rule: line,
+        accent, accent_fill: accent, accent_rim: accent, accent_soft: ink,
+        on_accent: back, tint: mix(back, accent, 0.20), tint_rim: mix(back, accent, 0.40), selection: mix(back, accent, 0.32),
+        knob_on: rgb(0xffffff), knob_off: dim, caret: accent,
+        good: rgb(0xd8cfcd), warn: rgb(0xf2c14e),
+        danger, danger_ink: rgb(0xffdcb8), danger_back: rgb(0x33200a),
     }
 }

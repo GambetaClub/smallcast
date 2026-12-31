@@ -1,0 +1,117 @@
+namespace texttools;
+
+priv struct Jwt {
+    header_end: u64
+    payload_raw: str
+    payload: std.json.Value
+    signature_start: u64
+    ident: str
+}
+
+priv fn json_parse(raw: str) -> Option<std.json.Value> {
+    (try std.json.decode<std.json.Value>(raw)).ok()
+}
+
+priv fn json_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    (try v.get(key)).ok()
+}
+
+priv fn json_string(v: std.json.Value, key: str) -> str {
+    match json_get(v, key) {
+        .Some(std.json.Value.Str { value }) => value.clone()
+        _ => ""
+    }
+}
+
+priv fn jwt_parts(s: str) -> Option<Jwt> {
+    if s.len() < 20 || !s.starts_with("eyJ") { return .None }
+    let a = index_of(s, '.', 0)
+    if a >= s.len() { return .None }
+    let b = index_of(s, '.', a + 1)
+    if b >= s.len() || index_of(s, '.', b + 1) != s.len() || b - a - 1 < 4 { return .None }
+    let payload_raw = base64_decode(s[(a + 1)..b]) ?? return .None
+    if payload_raw.len() == 0 || payload_raw.byte(0) != '{' { return .None }
+    let payload = json_parse(payload_raw) ?? return .None
+    if !(payload is std.json.Value.Object { .. }) { return .None }
+    let email = json_string(payload, "email")
+    let ident = if email.len() > 0 { email } else { json_string(payload, "sub") }
+    .Some(Jwt { header_end: a, payload_raw, payload, signature_start: b + 1, ident })
+}
+
+priv fn numeric_date(raw: str) -> Option<i64> {
+    if raw.len() == 0 { return .None }
+    let i: u64 = 0
+    let neg = raw.byte(0) == '-'
+    if neg { i = 1 }
+    let int_start = i
+    i = json_digits_end(raw, i)
+    let int_len = (i - int_start).to_i64()
+    if int_len == 0 { return .None }
+    let digits = std.bytes.Bytes.with_capacity(raw.len())
+    digits.push_str(raw[int_start..i])
+    if i < raw.len() && raw.byte(i) == '.' {
+        let end = json_digits_end(raw, i + 1)
+        if end == i + 1 { return .None }
+        digits.push_str(raw[(i + 1)..end])
+        i = end
+    }
+    let exp: i64 = 0
+    if i < raw.len() && (raw.byte(i) == 'e' || raw.byte(i) == 'E') {
+        i += 1
+        let exp_neg = false
+        if i < raw.len() && (raw.byte(i) == '+' || raw.byte(i) == '-') {
+            exp_neg = raw.byte(i) == '-'
+            i += 1
+        }
+        let start = i
+        let v: i64 = 0
+        while i < raw.len() && std.text.is_ascii_digit(raw.byte(i)) {
+            if v < 1_000_000 { v = v * 10 + (raw.byte(i) - '0').to_i64() }
+            i += 1
+        }
+        if i == start { return .None }
+        exp = if exp_neg { -v } else { v }
+    }
+    if i != raw.len() { return .None }
+    let ds = into_str(move digits)
+    let first: u64 = 0
+    while first < ds.len() && ds.byte(first) == '0' { first += 1 }
+    if first == ds.len() { return .Some(0i64) }
+    if neg { return .None }
+    let dot = int_len + exp
+    if dot <= first.to_i64() { return .Some(0i64) }
+    let whole = dot - first.to_i64()
+    if whole > 19 { return .None }
+    let max: u64 = 9_223_372_036_854_775_807
+    let val: u64 = 0
+    for k: u64 in 0..whole.to_u64() {
+        let at = first + k
+        let d: u64 = if at < ds.len() { (ds.byte(at) - '0').to_u64() } else { 0 }
+        if val > (max - d) / 10 { return .None }
+        val = val * 10 + d
+    }
+    .Some(val.to_i64())
+}
+
+priv fn claim_date(v: std.json.Value, key: str) -> Option<i64> {
+    match json_get(v, key) {
+        .Some(std.json.Value.Number { value: n }) => numeric_date(n.text)
+        .Some(std.json.Value.Str { value: s }) => numeric_date(s)
+        _ => .None
+    }
+}
+
+priv fn delta_short(secs: i64) -> str {
+    let a = std.num.max(secs, -9_223_372_036_854_775_807).abs()
+    if a < 60 { "${a}s" }
+    else if a < 3600 { "${a / 60}m" }
+    else if a < 86400 {
+        let h = a / 3600
+        let m = (a % 3600) / 60
+        if m > 0 { "${h}h ${m}m" } else { "${h}h" }
+    } else {
+        let d = a / 86400
+        let h = (a % 86400) / 3600
+        if h > 0 { "${d}d ${h}h" } else { "${d}d" }
+    }
+}

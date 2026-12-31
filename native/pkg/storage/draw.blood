@@ -1,0 +1,324 @@
+namespace storage
+
+priv const BODY_H: f32 = look.HEIGHT - look.FOOTER_H - look.BORDER
+priv const LIST_W: f32 = 370.0
+priv const LIST_Y: f32 = 94.0
+priv const LINE_H: f32 = 35.0
+priv const REVIEW_Y: f32 = 75.0
+priv const REVIEW_LINE_H: f32 = 48.0
+priv const PILL_X: f32 = look.INSET
+priv const HOME_X: f32 = 634.0
+priv const SEGMENT_W: f32 = 51.0
+priv const REVIEW_PILL_X: f32 = 528.0
+
+/// Text at a place, in points from the corner of the group being built. `align` is where it stays in `w`.
+fn words<Msg>(mut v: ui.View<Msg>, text: str, x: f32, y: f32, w: f32, size: f32, face: u8, color: ui.Color, align: ui.TextAlign) {
+    let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new(x, y, w, size + 7.0), color, font: ui.Font.aligned(size, face, align) })
+}
+
+fn plate<Msg>(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, radius: f32, fill: ui.Color) {
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, w, h), fill, radius })
+}
+
+/// `text`, cut short with an ellipsis where it would not fit.
+fn fit<Msg>(mut v: ui.View<Msg>, text: str, w: f32, size: f32, face: u8) -> str {
+    let font = ui.Font.sized(size, face)
+    if v.measure_text(text, font) <= w { return text.clone() }
+    let low: u64 = 0
+    let high = text.len()
+    while low < high {
+        let mid = (low + high + 1) / 2
+        let end = text.floor_char_boundary(mid)
+        if end > 0 && v.measure_text("${text[0..end]}…", font) <= w { low = mid }
+        else { high = mid - 1 }
+    }
+    "${text[0..text.floor_char_boundary(low)]}…"
+}
+
+/// A header with a title in place of the search field, and beside it what the list adds up to.
+fn titled<Msg>(mut v: ui.View<Msg>, title: str, sum: str, size: f32, face: u8, c: look.Colors, move close: Msg) {
+    v.row("header", look.header_box()) { mut v =>
+        look.back(mut v, c, move close)
+        let name = look.text_style(mut v, size, face, c.title_selected)
+        let quiet = look.text_style(mut v, look.TYPE_UI, ui.FACE_REGULAR, c.dim)
+        v.text_box("title", title, .Fill, .Hug, name)
+        v.text_box("sum", sum, .Hug, .Hug, quiet)
+    }
+}
+
+/// An invisible control over the group, which names it for a screen reader and takes the pointer.
+fn control<Msg>(mut v: ui.View<Msg>, name: str, move msg: Msg) {
+    let unseen = v.style(ui.Style { font: ui.Font.sized(0.0, ui.FACE_REGULAR), bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
+    v.button_box("control", name, .Fill, .Fill, unseen, move msg)
+}
+
+/// A group of a fixed size at a fixed place inside a stack.
+@inline
+fn at<Msg>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, h: f32, body: |mut ui.View<Msg>| -> ()) {
+    v.col("at $key", ui.Box { pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v => body(mut v) }
+    }
+}
+
+/// The Storage screen. `now_s` is the time of day in seconds, for the age of the sizes.
+pub fn Storage.draw(s: Storage, mut v: ui.View<Input>, shade: look.Shade, now_s: i64) {
+    let c = look.colors(shade)
+    let outer = look.frame_box(mut v, c)
+    let inner = look.rim_box(mut v, c)
+    v.col("storage", outer) { mut v => v.col("rim", inner) { mut v =>
+        if s.marks.reviewing { s.draw_review(mut v, c) }
+        else { s.draw_map(mut v, c, shade == look.Shade.Light, now_s) }
+    } }
+}
+
+priv fn Storage.bind(s: Storage, mut v: ui.View<Input>) {
+    v.key(.Up, ui.Mods {}, Input.Step { by: -1 })
+    v.key(.Down, ui.Mods {}, Input.Step { by: 1 })
+    v.key(.PageUp, ui.Mods {}, Input.Step { by: -(LIST_ROWS.to_i64()) })
+    v.key(.PageDown, ui.Mods {}, Input.Step { by: LIST_ROWS.to_i64() })
+    v.key(.Escape, ui.Mods {}, if s.query.len() > 0 && !s.marks.reviewing { Input.Typed { text: "" } } else { Input.Back })
+}
+
+priv fn Storage.draw_map(s: Storage, mut v: ui.View<Input>, c: look.Colors, light: bool, now_s: i64) {
+    let p = s.page
+    s.bind(mut v)
+    v.key(.Enter, ui.Mods {}, Input.Explore)
+    v.key(.Enter, ui.Mods { cmd: true }, Input.Reveal)
+    v.key(.Char('d'), ui.Mods { cmd: true }, Input.Mark { at: .None })
+    v.key(.Char('l'), ui.Mods { cmd: true }, Input.Review)
+    v.key(.Char('r'), ui.Mods { cmd: true }, Input.Refresh)
+    v.key(.Char('c'), ui.Mods { cmd: true, shift: true }, Input.CopyPath)
+    v.stack("body", ui.Box { h: .Fixed(BODY_H) }) { mut v =>
+        v.row("header", look.header_box()) { mut v =>
+            look.back(mut v, c, Input.Back)
+            let spec = look.search_spec(mut v, s.query.is_empty(), c)
+            v.field("query", "Filter files and folders…", s.query, spec) { move text => Input.Typed { text } }
+            look.no_ring(mut v, "query")
+            v.spacer("pills", .Fixed(look.WIDTH - REVIEW_PILL_X - look.SPINE_X), .Fixed(1.0))
+        }
+        let title = fit(mut v, if p.path == s.home { "Home" } else { p.title }, LIST_W - 22.0, look.TYPE_HERO, ui.FACE_SEMIBOLD)
+        words(mut v, title, look.SPINE_X, 62.0, LIST_W - 22.0, look.TYPE_HERO, ui.FACE_SEMIBOLD, c.title, .Left)
+        if p.visible.len() == 0 {
+            words(mut v, p.empty_note(s.query), look.SPINE_X, LIST_Y, LIST_W - 20.0, look.TYPE_LABEL, ui.FACE_REGULAR, c.dim, .Left)
+        }
+        s.draw_ring(mut v, c, light)
+        s.draw_header(mut v, c)
+        for i: u64 in 0..std.num.min(LIST_ROWS, p.visible.len() - std.num.min(s.top, p.visible.len())) {
+            s.draw_row(mut v, c, light, s.top + i, i)
+        }
+        if p.visible.len() > LIST_ROWS { scrollbar(mut v, c, LIST_Y, LINE_H * LIST_ROWS.to_f32(), PILL_X + LIST_W + 4.0, s.top, LIST_ROWS, p.visible.len()) }
+    }
+    s.draw_footer(mut v, c, now_s)
+}
+
+fn scrollbar<Msg>(mut v: ui.View<Msg>, c: look.Colors, y: f32, h: f32, x: f32, top: u64, shown: u64, count: u64) {
+    let thumb = std.num.max(look.SCROLLBAR_MIN_H, h * shown.to_f32() / count.to_f32())
+    let down = (h - thumb) * top.to_f32() / (count - shown).to_f32()
+    at(mut v, "scrollbar", x, y + down, look.SCROLLBAR_W, thumb) { mut v =>
+        plate(mut v, 0.0, 0.0, look.SCROLLBAR_W, thumb, look.SCROLLBAR_W * 0.5, c.scrollbar)
+    }
+}
+
+priv fn Storage.draw_header(s: Storage, mut v: ui.View<Input>, c: look.Colors) {
+    let disk = is_disk_path(s.page.path)
+    let count = s.marks.all.len()
+    if count > 0 {
+        at(mut v, "review", REVIEW_PILL_X, 14.0, 98.0, look.PILL_H) { mut v =>
+            plate(mut v, 0.0, 0.0, 98.0, look.PILL_H, look.PILL_RADIUS, c.fill_2)
+            words(mut v, "Review $count  ⌘L", 0.0, 4.0, 98.0, look.TYPE_CHIP, look.WEIGHT_PILL, c.ink, .Center)
+            control(mut v, "Review $count marked", Input.Review)
+        }
+    }
+    at(mut v, "roots", HOME_X, 14.0, SEGMENT_W * 2.0 + 2.0, look.PILL_H) { mut v =>
+        plate(mut v, 0.0, 0.0, SEGMENT_W * 2.0 + 2.0, look.PILL_H, look.PILL_RADIUS, c.fill_2)
+        plate(mut v, if disk { SEGMENT_W } else { 2.0 }, 2.0, SEGMENT_W, look.PILL_H - 4.0, look.PILL_RADIUS - 2.0, c.fill_4)
+    }
+    at(mut v, "home", HOME_X, 14.0, SEGMENT_W, look.PILL_H) { mut v =>
+        words(mut v, "Home", 0.0, 5.0, SEGMENT_W, look.TYPE_CHIP, look.WEIGHT_PILL, if disk { c.faint } else { c.title }, .Center)
+        control(mut v, "Home", Input.Root { disk: false })
+        v.describe(if disk { ui.SELECTABLE } else { ui.SELECTABLE | ui.SELECTED }, "")
+    }
+    at(mut v, "disk", HOME_X + SEGMENT_W, 14.0, SEGMENT_W, look.PILL_H) { mut v =>
+        words(mut v, "Disk", 0.0, 5.0, SEGMENT_W, look.TYPE_CHIP, look.WEIGHT_PILL, if disk { c.title } else { c.faint }, .Center)
+        control(mut v, "Disk", Input.Root { disk: true })
+        v.describe(if disk { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+    }
+}
+
+/// The row the pointer is on: a row of the list, or the one whose piece of the ring it is on.
+priv fn Storage.hovered(s: Storage) -> Option<u64> {
+    let t = s.hover ?? return .None
+    s.page.visible.find_index { i => i == t.row }
+}
+
+priv fn Storage.draw_row(s: Storage, mut v: ui.View<Input>, c: look.Colors, light: bool, index: u64, slot: u64) {
+    let p = s.page
+    let row = p.visible[index]
+    let chosen = index == s.selected
+    let name = p.rows[row].item.name.clone()
+    let folder = p.rows[row].item.folder
+    let size = size_label(p.rows[row].item.bytes)
+    let marked = s.marked(name)
+    at(mut v, "row $slot", PILL_X, LIST_Y + LINE_H * slot.to_f32(), LIST_W, LINE_H) { mut v =>
+        if chosen { plate(mut v, 0.0, 0.0, LIST_W, LINE_H, look.ROW_RADIUS, c.active) }
+        else if s.hovered() == .Some(index) { plate(mut v, 0.0, 0.0, LIST_W, LINE_H, look.ROW_RADIUS, c.hover) }
+        if marked { words(mut v, "✓", 9.0, 7.0, 14.0, 13.0, ui.FACE_SEMIBOLD, c.accent, .Left) }
+        else { plate(mut v, 12.0, LINE_H * 0.5 - 4.0, 8.0, 8.0, 4.0, hue(p.rows[row].color, light)) }
+        let ink = if chosen { c.title } else { c.ink }
+        let label = fit(mut v, name, LIST_W - 144.0, look.TYPE_ROW, ui.FACE_MEDIUM)
+        words(mut v, label, 31.0, 7.0, LIST_W - 144.0, look.TYPE_ROW, ui.FACE_MEDIUM, ink, .Left)
+        words(mut v, size, LIST_W - 115.0, 8.0, 86.0, look.TYPE_LABEL, ui.FACE_REGULAR, c.dim, .Right)
+        if folder { words(mut v, "›", LIST_W - 22.0, 6.0, 10.0, 15.0, ui.FACE_REGULAR, c.faint, .Left) }
+        control(mut v, "$name, $size${if folder { ", folder" } else { "" }}${if marked { ", marked" } else { "" }}", Input.Choose { at: index })
+        v.on_input { move e => match e.kind {
+            .Move => .Send(.PointRow { at: index }),
+            .Wheel { dy, .. } => .Send(.Scroll { rows: if dy > 0.0 { 1 } else { -1 } }),
+            _ => .Pass,
+        } }
+    }
+}
+
+priv fn ring_piece(mut canvas: ui.canvas.Ctx, inner: f32, edge: f32, start: f32, end: f32, ink: ui.Color) {
+    let span = end - start
+    let trim = gutter(span, inner) / (inner * TURN)
+    if span <= trim * 2.0 { return }
+    let style = ui.canvas.StrokeStyle { width: edge - inner, ink, ..ui.canvas.StrokeStyle.plain(ink) }
+    canvas.arc(ui.canvas.Pt.new(MAP_X, MAP_Y), (inner + edge) * 0.5, (start + trim - 0.25) * TURN, (end - trim - 0.25) * TURN, style)
+}
+
+/// What the hub and the thin arc inside it are about: the pointer's piece, else a row the person chose.
+pub fn Storage.reading(s: Storage) -> Option<Target> {
+    if s.hover.is_some() { return s.hover }
+    if s.page.track_selection || s.selected > 0 { return s.page.selected(s.selected) }
+    .None
+}
+
+priv fn Storage.draw_ring(s: Storage, mut v: ui.View<Input>, c: look.Colors, light: bool) {
+    let p = s.page
+    if p.status != Status.Failed {
+        let reading = s.reading()
+        let title: str = if p.path == s.home { "Home" } else { p.title.clone() }
+        let (bytes, name) = if s.hover_hub && s.can_go_back() { (p.total, "Go back") }
+            else if reading is .Some(t) { (p.part(t).bytes, p.part(t).name) }
+            else { (p.total, title) }
+        words(mut v, size_label(bytes), MAP_X - 62.0, MAP_Y - 20.0, 124.0, 19.0, ui.FACE_MEDIUM, c.title, .Center)
+        let label = fit(mut v, name, 112.0, look.TYPE_UI, ui.FACE_REGULAR)
+        words(mut v, label, MAP_X - 56.0, MAP_Y + 7.0, 112.0, look.TYPE_UI, ui.FACE_REGULAR, c.dim, .Center)
+        if p.visited > 0 || p.status == Status.Ready {
+            words(mut v, "${commas(p.visited)} items", MAP_X - 165.0, 390.0, 330.0, look.TYPE_UI, ui.FACE_REGULAR, c.dim, .Center)
+        }
+    }
+    let selected = p.selected(s.selected)
+    let marker: Option<Target> = if s.reading() is .Some(t) { .Some(t) } else { selected }
+    v.canvas("ring", ui.Size { w: look.WIDTH, h: BODY_H }) { mut canvas, _ =>
+        let painted: f32 = 0.0
+        for a in p.arcs {
+            let (inner, edge) = radii(a.target.child.is_some())
+            let base = hue(p.rows[a.target.row].color, light)
+            // Children alternate a little, so that neighbours can be told apart.
+            let ink = if a.target.child is .Some(j) { ui.Color.over_srgb(c.back, base, if j % 2 == 0 { 0.86 } else { 0.74 }) } else { base }
+            ring_piece(mut canvas, inner, edge, a.start, a.end, ink)
+            if a.target.child.is_none() { painted = a.end }
+            if marker is .Some(t) && t == a.target {
+                let style = ui.canvas.StrokeStyle { width: 2.25, ..ui.canvas.StrokeStyle.plain(base) }
+                canvas.arc(ui.canvas.Pt.new(MAP_X, MAP_Y), 60.75, (a.start - 0.25) * TURN, (a.end - 0.25) * TURN, style)
+            }
+        }
+        if p.total > 0 && painted < 0.991 {
+            let (inner, edge) = radii(false)
+            ring_piece(mut canvas, inner, edge, painted, 1.0, ui.Color.over_srgb(c.back, c.faint, 0.22))
+        }
+    }
+    v.on_input { move e => match e.kind {
+        .Move => .Send(.Point { target: hit(p.arcs.view_of(), e.x, e.y), hub: in_hub(e.x, e.y) }),
+        .Leave => .Send(.Point { target: .None, hub: false }),
+        .Down { .. } => if hit(p.arcs.view_of(), e.x, e.y) is .Some(t) { .Send(.Pick { target: t }) }
+            else if s.can_go_back() && in_hub(e.x, e.y) { .Send(.Back) }
+            else { .Pass },
+        _ => .Pass,
+    } }
+}
+
+/// What the footer says about the scan.
+pub fn Storage.caption(s: Storage, now_s: i64) -> str {
+    let p = s.page
+    if s.toast.len() > 0 { return s.toast.clone() }
+    let state = match p.status {
+        .Scanning => if p.measuring.len() > 0 { "Scanning ${p.measuring}" } else { "Scanning…" }
+        .Failed => "Scan failed"
+        .Ready => if p.skipped > 0 { skip_detail(p.skipped, p.skip_denied, p.skip_unreadable, p.skip_deep) } else { age_label(p.scanned_at_s, now_s) }
+    }
+    if p.free == 0 { return state }
+    if state.len() == 0 { return "${size_label(p.free)} free" }
+    "${size_label(p.free)} free  ·  $state"
+}
+
+priv fn Storage.draw_footer(s: Storage, mut v: ui.View<Input>, c: look.Colors, now_s: i64) {
+    let hints: Vec<look.Hint> = []
+    if s.page.selected(s.selected) is .Some(t) {
+        if s.page.rows[t.row].item.folder {
+            hints.push(look.Hint { keys: "↵", what: "Explore" })
+            hints.push(look.Hint { keys: "⌘↵", what: "Reveal" })
+        } else {
+            hints.push(look.Hint { keys: "↵", what: "Show in Finder" })
+        }
+        if s.markable() { hints.push(look.Hint { keys: "⌘D", what: if s.marked(s.page.rows[t.row].item.name) { "Unmark" } else { "Mark" } }) }
+    }
+    let status = fit(mut v, s.caption(now_s), 330.0, look.TYPE_UI, look.WEIGHT_HINT)
+    look.footer(mut v, c, hints.view_of(), "internaldrive", status)
+}
+
+/// A long path keeps its start and its last part.
+priv fn short_path<Msg>(mut v: ui.View<Msg>, path: str, w: f32) -> str {
+    let font = ui.Font.sized(look.TYPE_UI, ui.FACE_REGULAR)
+    if v.measure_text(path, font) <= w { return path.clone() }
+    let parts = path.split("/")
+    if parts.len() > 3 {
+        let mid = "${parts[0]}/${parts[1]}/…/${parts[parts.len() - 1]}"
+        if v.measure_text(mid, font) <= w { return mid }
+    }
+    fit(mut v, "…/${parts[parts.len() - 1]}", w, look.TYPE_UI, ui.FACE_REGULAR)
+}
+
+priv fn Storage.draw_review(s: Storage, mut v: ui.View<Input>, c: look.Colors) {
+    let m = s.marks
+    s.bind(mut v)
+    if !m.moving {
+        v.key(.Left, ui.Mods {}, Input.Back)
+        v.key(.Char('l'), ui.Mods { cmd: true }, Input.Back)
+        v.key(.Backspace, ui.Mods {}, Input.Unmark { at: .None })
+        v.key(.Char('d'), ui.Mods { cmd: true }, Input.Unmark { at: .None })
+        v.key(.Enter, ui.Mods { cmd: true }, Input.Confirm { review: s.review_number })
+    }
+    v.stack("body", ui.Box { h: .Fixed(BODY_H) }) { mut v =>
+        let title = if m.moving { "Moving to Trash…" } else if m.failed { "Couldn’t move these items" } else { "Review marked items" }
+        titled(mut v, title, "${m.label()} · ${size_label(m.total())}", look.TYPE_SEARCH, look.WEIGHT_SEARCH, c, Input.Back)
+        for slot: u64 in 0..std.num.min(REVIEW_ROWS, m.all.len() - std.num.min(s.top, m.all.len())) {
+            let index = s.top + slot
+            let x = m.all[index].clone()
+            let width = look.WIDTH - PILL_X * 2.0
+            at(mut v, "mark $slot", PILL_X, REVIEW_Y + REVIEW_LINE_H * slot.to_f32(), width, REVIEW_LINE_H) { mut v =>
+                if index == s.selected { plate(mut v, 0.0, 0.0, width, REVIEW_LINE_H, look.ROW_RADIUS, c.active) }
+                words(mut v, "✓", 12.0, 14.0, 16.0, 15.0, ui.FACE_SEMIBOLD, c.accent, .Left)
+                let name = fit(mut v, x.item.name, width - 160.0, look.TYPE_ROW, ui.FACE_MEDIUM)
+                words(mut v, name, 42.0, 5.0, width - 160.0, look.TYPE_ROW, ui.FACE_MEDIUM, if index == s.selected { c.title } else { c.ink }, .Left)
+                let path = if x.path.starts_with("${s.home}/") { "~${x.path[s.home.len()..x.path.len()]}" } else { x.path.clone() }
+                let shown = short_path(mut v, path, width - 162.0)
+                words(mut v, shown, 42.0, 25.0, width - 160.0, look.TYPE_UI, ui.FACE_REGULAR, c.dim, .Left)
+                words(mut v, size_label(x.item.bytes), width - 122.0, 14.0, 110.0, look.TYPE_LABEL, ui.FACE_REGULAR, c.dim, .Right)
+                if !m.moving { control(mut v, "Unmark ${x.path}", Input.Unmark { at: .Some(index) }) }
+            }
+        }
+        if m.all.len() > REVIEW_ROWS {
+            scrollbar(mut v, c, REVIEW_Y, REVIEW_LINE_H * REVIEW_ROWS.to_f32(), look.WIDTH - look.SCROLLBAR_INSET, s.top, REVIEW_ROWS, m.all.len())
+        }
+    }
+    let hints: Vec<look.Hint> = []
+    if !m.moving {
+        hints.push(look.Hint { keys: "esc", what: "Back" })
+        hints.push(look.Hint { keys: "⌘D", what: "Unmark" })
+        hints.push(look.Hint { keys: "⌘↵", what: "Move to Trash" })
+    }
+    let note = if s.toast.len() > 0 { s.toast.clone() } else if m.failed { "Check permissions or rescan changed items" } else { "Space is freed when you empty Trash" }
+    look.footer(mut v, c, hints.view_of(), "trash", note)
+}

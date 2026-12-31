@@ -28,6 +28,10 @@ priv fn help_groups() -> Vec<HelpGroup> {
                     description: "Moves up and down the list. The ⌃ keys do the same as the arrows."
                 }
                 Feature {
+                    name: "Actions", shortcut: [.Key("⌘K")]
+                    description: "Lists everything the chosen row can do, with the keys for it. Type to filter, ↵ does it and esc closes only the menu. A right click on a row opens the same menu. An app that is running can be hidden, restarted or quit, and a file or folder can go to the Trash. Force Quit and Move to Trash ask for a second ⌘⌫ first."
+                }
+                Feature {
                     name: "Edit selected", shortcut: [.Key("⌘E")]
                     description: "Changes the chosen snippet or quicklink in a form."
                 }
@@ -71,7 +75,7 @@ priv fn help_groups() -> Vec<HelpGroup> {
                 }
                 Feature {
                     name: "Find Files", command: "files.find"
-                    description: "Finds files in your home folder with fsearch, a separate program. Add :pdf or another ending, :img for pictures or :newest for the latest. Begin with / to find folders. ⌘C copies the path and ⌘R shows the file in Finder. A right click offers the path too, and a row can be dragged into another app."
+                    description: "Finds files in your home folder with fsearch, a separate program. Add :pdf or another ending, :img for pictures or :newest for the latest. Begin with / to find folders. ⌘C copies the path and ⌘R shows the file in Finder. ⌘Y shows it with Quick Look, ⌘O opens it in an app you choose, and a row can be dragged into another app."
                 }
                 Feature {
                     name: "Find Screenshots", command: "files.screenshots"
@@ -83,7 +87,7 @@ priv fn help_groups() -> Vec<HelpGroup> {
                 }
                 Feature {
                     name: "Show Clipboard History", shortcut: [.Key(shortcuts.CLIPBOARD.label)], command: "show.clipboard"
-                    description: "Lists the texts you copied. ↵ pastes one again and ⌘⌫ forgets it."
+                    description: "Lists the texts you copied. ↵ pastes one again and ⌘⌫ forgets it. Its Actions also paste it in capitals, in small letters or without spaces at its ends, or save it as a snippet."
                 }
             ]
         }
@@ -118,6 +122,14 @@ priv fn help_groups() -> Vec<HelpGroup> {
                     name: "Log Out", command: "system.log_out"
                     description: "Ends your macOS session after you say yes."
                 }
+                Feature {
+                    name: "System Monitor", command: "show.monitor"
+                    description: "Draws the processor, memory and network of the last minute, and shows the free disk space and the battery. It reads only while you look. ⌘C copies the figures and ⌘O lists the processes."
+                }
+                Feature {
+                    name: "Processes", command: "show.processes"
+                    description: "Lists what you are running, the busiest first. Type a name, a PID or a port such as :3000, and ⇥ sorts by memory. ↵ quits a process and ⌘↵ force quits it. One that listens on a port asks first, the others quit at once. ⌘⇧C copies the PID."
+                }
             ]
         }
         HelpGroup {
@@ -129,7 +141,7 @@ priv fn help_groups() -> Vec<HelpGroup> {
                 }
                 Feature {
                     name: "Theme"
-                    description: "Preferences → General. Simple follows the light or dark look of macOS. Blood is always dark, with red."
+                    description: "Preferences → General. System follows the light or dark look of macOS. Light and Dark stay that way. Blood is always dark, with red."
                 }
                 Feature {
                     name: "Show Help", command: "help.show"

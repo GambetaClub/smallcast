@@ -1,0 +1,4 @@
+Package {
+    name: "answers.tools"
+    deps: [Dep { name: "answers", source: .Path { path: ".." } }]
+}

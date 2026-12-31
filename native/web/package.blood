@@ -2,10 +2,16 @@ Package {
     name: "smallcast.web"
     deps: [
         Dep { name: "smallcast", source: .Path { path: "../app" }, allow_ffi: true, caps: [.Clock, .Fs, .Process, .Random, .Scheduler, .Stdio] }
+        Dep { name: "actions", source: .Path { path: "../pkg/actions" }, allow_ffi: true }
+        Dep { name: "backup", source: .Path { path: "../pkg/backup" } }
         Dep { name: "launcher", source: .Path { path: "../pkg/launcher" }, allow_ffi: true }
         Dep { name: "live", source: .Path { path: "../pkg/live" }, allow_ffi: true }
         Dep { name: "look", source: .Path { path: "../pkg/look" }, allow_ffi: true }
+        Dep { name: "monitor", source: .Path { path: "../pkg/monitor" }, allow_ffi: true }
+        Dep { name: "preferences", source: .Path { path: "../pkg/preferences" }, allow_ffi: true }
         Dep { name: "rank", source: .Path { path: "../pkg/rank" }, allow_ffi: true }
+        Dep { name: "reports", source: .Path { path: "../pkg/reports" }, allow_ffi: true }
+        Dep { name: "storage", source: .Path { path: "../pkg/storage" }, allow_ffi: true }
         Dep { name: "store", source: .Path { path: "../pkg/store" } }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
     ]

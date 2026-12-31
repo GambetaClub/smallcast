@@ -1,0 +1,251 @@
+namespace online
+
+/// Which answer a request wants. Each has its own limits and its own age at which it goes stale.
+@derive(Copy, Eq)
+pub enum Kind { Forecast, ForecastBackup, Places, PlaceByAddress, Fiat, Crypto, Quote, Translation }
+
+/// Whose answer it is. Closing a screen drops what it was waiting for.
+@derive(Copy, Eq)
+pub enum Screen { Weather, Search, Quote, Translate }
+
+@derive(Copy)
+pub struct Rules { pub timeout_ms: u64, pub max_bytes: u64, pub fresh_s: i64 }
+
+pub fn Kind.rules(k: Kind) -> Rules {
+    match k {
+        .Forecast => Rules { timeout_ms: 3_000, max_bytes: 524_288, fresh_s: 600 }
+        .ForecastBackup => Rules { timeout_ms: 5_000, max_bytes: 1_048_576, fresh_s: 600 }
+        .Places => Rules { timeout_ms: 4_000, max_bytes: 524_288, fresh_s: 3_600 }
+        .PlaceByAddress => Rules { timeout_ms: 3_000, max_bytes: 65_536, fresh_s: 3_600 }
+        .Fiat => Rules { timeout_ms: 10_000, max_bytes: 262_144, fresh_s: 43_200 }
+        .Crypto => Rules { timeout_ms: 10_000, max_bytes: 262_144, fresh_s: 60 }
+        .Quote => Rules { timeout_ms: 6_000, max_bytes: 524_288, fresh_s: 60 }
+        .Translation => Rules { timeout_ms: 8_000, max_bytes: 65_536, fresh_s: 3_600 }
+    }
+}
+
+pub struct Request {
+    pub id: u64,
+    pub url: str,
+    pub agent: str,
+    pub timeout_ms: u64,
+    pub max_bytes: u64,
+}
+
+/// `status` 0 is no answer at all. `complete` is false for a body that was cut off.
+pub struct Reply {
+    pub status: u16,
+    pub body: Vec<u8>,
+    pub complete: bool = true,
+}
+
+pub fn Reply.none() -> Reply { Reply { status: 0, body: [] } }
+
+pub const AGENT: str = "smallcast (https://github.com/GambetaClub/smallcast)"
+
+priv const PLACES: [str; 9] = [
+    "https://api.open-meteo.com/v1/forecast?",
+    "https://geocoding-api.open-meteo.com/v1/search?",
+    "https://api.met.no/weatherapi/locationforecast/2.0/compact?",
+    "https://ipwho.is/",
+    "https://get.geojs.io/v1/ip/geo.json",
+    "https://open.er-api.com/v6/latest/USD",
+    "https://api.frankfurter.app/latest?from=USD",
+    "https://api.coinbase.com/v2/exchange-rates?currency=USD",
+    "https://api.coingecko.com/api/v3/simple/price?",
+]
+
+priv const MORE_PLACES: [str; 3] = [
+    "https://query1.finance.yahoo.com/v8/finance/chart/",
+    "https://query2.finance.yahoo.com/v8/finance/chart/",
+    "https://translate.googleapis.com/translate_a/single?",
+]
+
+priv const MAX_URL: u64 = 16_384
+
+/// The only addresses that may be asked. Each entry ends inside the path, so no other host can start with it.
+pub fn allowed(url: str) -> bool {
+    if url.len() > MAX_URL { return false }
+    for i in 0..url.len() {
+        let b = url.byte(i)
+        if b <= ' ' || b >= 0x7f || b == '\\' || b == '#' { return false }
+    }
+    for i in 0..PLACES.len() { if url.starts_with(PLACES[i]) { return true } }
+    for i in 0..MORE_PLACES.len() { if url.starts_with(MORE_PLACES[i]) { return true } }
+    false
+}
+
+/// The one way out. `send` does the request; it must not follow a redirect to another host.
+pub fn carry_out(r: Request, send: |Request| -> Reply) -> Reply {
+    if !allowed(r.url) { return Reply.none() }
+    let got = send(r)
+    if got.body.len() > r.max_bytes { return Reply { status: got.status, body: [], complete: false } }
+    move got
+}
+
+priv struct Saved { url: str, body: str, at: i64 }
+
+priv struct Flight { id: u64, url: str, kind: Kind, screens: Vec<Screen> }
+
+priv struct Failure { host: str, count: u64, until: i64 }
+
+pub struct Old {
+    pub body: str,
+    pub age_s: i64,
+}
+
+pub enum Ask {
+    /// Young enough to show without asking again.
+    Fresh { old: Old }
+    /// Carry this out. `old` is what to show meanwhile.
+    Send { request: Request, old: Option<Old> }
+    /// The same thing is already on its way.
+    Wait { id: u64, old: Option<Old> }
+    /// Nothing is sent: the address is not allowed, or its host failed a moment ago.
+    Refused { retry_s: i64, old: Option<Old> }
+}
+
+/// An answer that somebody still waits for. Hand it to `Net.keep` once it parses, else to `Net.fail`.
+pub struct Done {
+    pub id: u64,
+    pub url: str,
+    pub kind: Kind,
+    pub screens: Vec<Screen>,
+    pub status: u16,
+    /// Empty unless the body is whole and is text.
+    pub body: str,
+}
+
+pub fn Done.ok(d: Done) -> bool { d.status >= 200 && d.status < 300 && !d.body.is_empty() }
+
+pub fn Done.is_for(d: Done, s: Screen) -> bool { d.screens.contains(s) }
+
+const CACHE_MAX: u64 = 48
+const BACKOFF_FIRST_S: i64 = 30
+const BACKOFF_MOST_S: i64 = 900
+
+pub struct Net {
+    priv saved: Vec<Saved> = [],
+    priv flights: Vec<Flight> = [],
+    priv failures: Vec<Failure> = [],
+    priv last_id: u64 = 0,
+}
+
+pub fn Net.new() -> Net { Net {} }
+
+priv fn host_of(url: str) -> str {
+    let start: u64 = if url.starts_with("https://") { 8 } else { 0 }
+    let end = start
+    while end < url.len() && url.byte(end) != '/' && url.byte(end) != '?' { end += 1 }
+    url[start..end].clone()
+}
+
+priv fn age(now_s: i64, at: i64) -> i64 {
+    if now_s <= at { 0 } else { now_s - at }
+}
+
+pub fn Net.old(n: Net, url: str, now_s: i64) -> Option<Old> {
+    for i in 0..n.saved.len() {
+        if n.saved[i].url == url { return .Some(Old { body: n.saved[i].body.clone(), age_s: age(now_s, n.saved[i].at) }) }
+    }
+    .None
+}
+
+priv fn Net.wait_s(n: Net, url: str, now_s: i64) -> i64 {
+    let host = host_of(url)
+    for i in 0..n.failures.len() {
+        if n.failures[i].host == host && n.failures[i].until > now_s { return n.failures[i].until - now_s }
+    }
+    0
+}
+
+pub fn Net.ask(mut n: Net, screen: Screen, kind: Kind, url: str, now_s: i64) -> Ask {
+    let rules = kind.rules()
+    let old = n.old(url, now_s)
+    if old is .Some(o) && o.age_s < rules.fresh_s { return .Fresh(Old { body: o.body.clone(), age_s: o.age_s }) }
+    for i in 0..n.flights.len() {
+        if n.flights[i].url == url {
+            if !n.flights[i].screens.contains(screen) { n.flights[i].screens.push(screen) }
+            return .Wait { id: n.flights[i].id, old }
+        }
+    }
+    if !allowed(url) { return .Refused { retry_s: 0, old } }
+    let wait = n.wait_s(url, now_s)
+    if wait > 0 { return .Refused { retry_s: wait, old } }
+    n.last_id += 1
+    let id = n.last_id
+    n.flights.push(Flight { id, url: url.clone(), kind, screens: [screen] })
+    .Send { request: Request { id, url: url.clone(), agent: AGENT, timeout_ms: rules.timeout_ms, max_bytes: rules.max_bytes }, old }
+}
+
+/// `.None` for a reply nobody waits for: its screen closed, or it was already answered.
+pub fn Net.answer(mut n: Net, id: u64, move reply: Reply) -> Option<Done> {
+    let at: u64 = 0
+    while at < n.flights.len() && n.flights[at].id != id { at += 1 }
+    if at == n.flights.len() { return .None }
+    let flight = std.Vec.remove(mut n.flights, at) ?? return .None
+    let fits = reply.complete && reply.body.len() <= flight.kind.rules().max_bytes
+    let body = if fits { std.text.from_utf8_slice(reply.body.view_of()) ?? "" } else { "" }
+    .Some(Done { id, url: flight.url.clone(), kind: flight.kind, screens: flight.screens.clone(), status: reply.status, body: move body })
+}
+
+/// Call when the body of `d` was understood.
+pub fn Net.keep(mut n: Net, d: Done, now_s: i64) {
+    let host = host_of(d.url)
+    n.failures.retain { f => f.host != host }
+    let url = d.url.clone()
+    n.saved.retain { s => s.url != url }
+    if n.saved.len() >= CACHE_MAX {
+        n.saved.reverse()
+        n.saved.truncate(CACHE_MAX - 1)
+        n.saved.reverse()
+    }
+    n.saved.push(Saved { url: move url, body: d.body.clone(), at: now_s })
+}
+
+/// Call when `d` was no use. The host is left alone for 30 seconds, then twice as long each time.
+pub fn Net.fail(mut n: Net, d: Done, now_s: i64) {
+    let host = host_of(d.url)
+    for i in 0..n.failures.len() {
+        if n.failures[i].host == host {
+            let count = std.num.min(n.failures[i].count + 1, 6)
+            n.failures[i].count = count
+            n.failures[i].until = now_s + backoff_s(count)
+            return
+        }
+    }
+    n.failures.push(Failure { host: move host, count: 1, until: now_s + backoff_s(1) })
+}
+
+priv fn backoff_s(count: u64) -> i64 {
+    let s = BACKOFF_FIRST_S
+    for _ in 1..count { s *= 2 }
+    std.num.min(s, BACKOFF_MOST_S)
+}
+
+/// The requests nobody waits for any more, to be cancelled.
+pub fn Net.close(mut n: Net, screen: Screen) -> Vec<u64> {
+    let dropped: Vec<u64> = []
+    let kept: Vec<Flight> = []
+    for f in move std.mem.take(mut n.flights) {
+        let screens: Vec<Screen> = [f.screens[i] for i in 0..f.screens.len() if f.screens[i] != screen]
+        if screens.is_empty() { dropped.push(f.id) } else { kept.push(Flight { screens: move screens, ..f }) }
+    }
+    n.flights = move kept
+    move dropped
+}
+
+pub enum Effect {
+    Send { request: Request }
+    Cancel { id: u64 }
+    Copy { text: str }
+    Open { url: str }
+    /// Write this text to the feature's own settings file, through the keeper.
+    Save { text: str }
+    /// Put the text into the app in front.
+    Paste { text: str }
+    /// Send the clipboard's text back as `TranslateMsg.Pasted`.
+    ReadClipboard
+    /// Send `TranslateMsg.Due { seq }` after this long.
+    Wake { after_ms: u64, seq: u64 }
+}

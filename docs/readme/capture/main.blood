@@ -17,6 +17,22 @@ priv layer smallcast.Typist.Still: smallcast.Typist needs { Kit } {
     fn paste() fails { smallcast.PasteError } { if Kit.paste() == 0 { fail .NotAllowed } }
 }
 
+/// No app runs, and nothing can be ended, opened or moved.
+priv layer smallcast.Machine.Idle: smallcast.Machine {
+    fn system() -> Option<monitor.Reading> { .None }
+    fn processes() -> Option<monitor.Listing> { .None }
+    fn quit(_pid: u64, _started: u64, _force: bool) -> bool { false }
+    fn open_apps() -> Vec<launcher.OpenApp> { [] }
+    fn is_running(_process: launcher.Process) -> bool { false }
+    fn hide_app(_process: launcher.Process) -> bool { false }
+    fn ask_to_quit(_process: launcher.Process) -> smallcast.Asked { .Gone }
+    fn openers(_path: str) -> Vec<actions.AppChoice> { [] }
+    fn look_at(_path: str, _home: str) -> Result<launcher.FileMark, i32> { .Err(1) }
+    fn trash(_path: str, _home: str, _mark: launcher.FileMark) -> i32 { 1 }
+    fn preview(_host: u64, _path: str) -> bool { false }
+    fn is_previewing() -> bool { false }
+}
+
 priv bundle App = { smallcast.Front, Kit, std.sys.Stdio }
 
 priv const F17: u32 = 64
@@ -129,7 +145,7 @@ priv fn film(mut r: Rig, desk: smallcast.Desk) needs { App } {
 }
 
 pub fn main() -> u8 {
-    let failed = provide { std.sys.Host, std.tasks.PoolTasks, std.sys.ProcSys, ui.WindowHost, smallcast.NativeSys, rank.Libm, Kit, smallcast.Typist.Still } {
+    let failed = provide { std.sys.Host, std.tasks.PoolTasks, std.sys.ProcSys, ui.WindowHost, smallcast.NativeSys, rank.Libm, Kit, smallcast.Typist.Still, smallcast.Machine.Idle } {
         let args = std.os.args()
         smallcast.NativeSys.make_app()
         Kit.guard()

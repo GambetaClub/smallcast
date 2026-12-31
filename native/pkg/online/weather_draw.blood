@@ -1,0 +1,316 @@
+namespace online
+
+const HERO_H: f32 = 78.0
+const HOURS_H: f32 = 74.0
+const HOUR_W: f32 = 60.0
+const HOURS_SHOWN: u64 = 8
+const DAYS_SHOWN: u64 = 5
+const DAY_H: f32 = 30.0
+const BAR_W: f32 = 240.0
+const BAR_H: f32 = 4.0
+const WASH_H: f32 = 190.0
+const SIDE: f32 = 19.0
+const LIST_H: f32 = look.HEIGHT - look.SEARCH_H - look.FOOTER_H
+const ASK_H: f32 = 190.0
+const SYMBOL: str = "cloud.sun"
+
+priv fn ink(mut v: ui.View<WeatherMsg>, size: f32, face: u8, color: ui.Color) -> ui.StyleId { look.text_style(mut v, size, face, color) }
+
+priv fn end_ink(mut v: ui.View<WeatherMsg>, size: f32, color: ui.Color) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font { align: .Right, ..ui.Font.sized(size, ui.FACE_REGULAR) }, color: .Some(color) })
+}
+
+priv fn mid_ink(mut v: ui.View<WeatherMsg>, size: f32, face: u8, color: ui.Color) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font { align: .Center, ..ui.Font.sized(size, face) }, color: .Some(color) })
+}
+
+priv fn icon_name(code: i64, day: bool) -> str {
+    match sky(code) {
+        .Clear => if day { "sun.max.fill" } else if code == 0 { "moon.stars.fill" } else { "moon.fill" }
+        .Partly => if day { "cloud.sun.fill" } else { "cloud.moon.fill" }
+        .Cloudy => "cloud.fill"
+        .Fog => "cloud.fog.fill"
+        .Drizzle => "cloud.drizzle.fill"
+        .Sleet => "cloud.sleet.fill"
+        .Rain => "cloud.rain.fill"
+        .Snow => "cloud.snow.fill"
+        .Showers => "cloud.heavyrain.fill"
+        .Storm => "cloud.bolt.rain.fill"
+        .Unknown => "thermometer.medium"
+    }
+}
+
+priv fn sky_ink(code: i64, day: bool, c: look.Colors) -> ui.Color {
+    match sky(code) {
+        .Clear | .Partly => if day { c.warn } else { c.accent }
+        .Cloudy | .Fog | .Unknown => c.dim
+        .Drizzle | .Sleet => c.accent_soft
+        .Rain | .Showers => c.accent
+        .Snow => c.title
+        .Storm => c.warn
+    }
+}
+
+priv fn symbol(mut v: ui.View<WeatherMsg>, key: str, name: str, side: f32, color: ui.Color) {
+    let style = v.style(ui.Style { color: .Some(color) })
+    v.icon_styled(key, name, ui.Size { w: side, h: side }, ui.IconSpec {}, style)
+}
+
+priv fn degrees(tenths_value: i64) -> str {
+    let d = tenths(tenths_value)
+    if d < 0 { "−${d.abs()}°" } else { "$d°" }
+}
+
+/// The faint colour of the sky behind the top of the view.
+priv fn wash(w: Weather, mut v: ui.View<WeatherMsg>, c: look.Colors) {
+    let .Some(f) = w.forecast else { return }
+    let r = reading(f, w.hour)
+    let grey = match sky(r.code) { .Cloudy | .Fog | .Rain | .Showers | .Storm | .Snow => true, _ => false }
+    let top = c.tint(if grey { c.dim } else { c.accent }, if r.day { 0.09 } else { 0.05 })
+    let style = v.style(ui.Style { gradient: .Some(ui.Gradient { from: top, to: c.back, vertical: true }) })
+    v.rect("sky", ui.Box { w: .Fixed(look.WIDTH), h: .Fixed(WASH_H), style })
+}
+
+priv fn keys(w: Weather, mut v: ui.View<WeatherMsg>) {
+    let plain = ui.Mods {}
+    let cmd = ui.Mods { cmd: true }
+    v.key(.Escape, plain, if w.input.value.is_empty() { .Close } else { .Dismiss })
+    v.key(.Enter, plain, .Submit)
+    v.key(.Up, plain, .Up)
+    v.key(.Down, plain, .Down)
+    if w.input.value.is_empty() {
+        v.key(.Left, plain, .Earlier)
+        v.key(.Right, plain, .Later)
+        v.key(.Char('c'), cmd, .Copy)
+    }
+    v.key(.Char('u'), cmd, .ToggleUnits)
+    v.key(.Char('r'), cmd, .Refresh)
+}
+
+priv fn header(w: Weather, mut v: ui.View<WeatherMsg>, c: look.Colors) {
+    v.row("header", look.header_box()) { mut v =>
+        look.back(mut v, c, .Close)
+        look.search_field(mut v, "city", "Search for a city…", w.input, c) { move change => .Typed { change: move change } }
+        look.no_ring(mut v, "city")
+        if !w.prefs.city.is_empty() {
+            let quiet = v.style(ui.Style { font: ui.Font.sized(look.TYPE_CHIP, ui.FACE_REGULAR), color: .Some(c.dim), bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(6.0, 4.0) })
+            v.button_box("here", "Use my location", .Hug, .Hug, quiet, .UseAddress)
+        }
+        look.choice(mut v, "units", ["°F", "°C"], if w.units == .Imperial { 0 } else { 1 }, c) { _ => .ToggleUnits }
+    }
+}
+
+priv fn fact(mut v: ui.View<WeatherMsg>, name: str, value: str, c: look.Colors) {
+    v.row(name, ui.Box { h: .Fixed(21.0), align: .Center }) { mut v =>
+        let quiet = ink(mut v, look.TYPE_LABEL, ui.FACE_REGULAR, c.dim)
+        let strong = end_ink(mut v, look.TYPE_LABEL, c.ink)
+        v.text_box("name", name, .Fixed(72.0), .Hug, quiet)
+        v.text_box("value", value, .Fill, .Hug, strong)
+    }
+}
+
+priv fn hero(w: Weather, f: Forecast, mut v: ui.View<WeatherMsg>, now_s: i64, c: look.Colors) {
+    let r = reading(f, w.hour)
+    v.row("hero", ui.Box { h: .Fixed(HERO_H), gap: 20.0, align: .Start, pad: ui.Insets { left: SIDE, top: 6.0, right: SIDE, bottom: 0.0 } }) { mut v =>
+        let big = ink(mut v, 60.0, ui.FACE_LIGHT, c.title)
+        v.text_box("temp", degrees(convert_temp(r.temp, f.units, w.units)), .Hug, .Hug, big)
+        v.col("where", ui.Box { pad: ui.Insets { left: 0.0, top: 7.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            let city = ink(mut v, 15.0, ui.FACE_SEMIBOLD, c.title)
+            let plain = ink(mut v, look.TYPE_LABEL, ui.FACE_REGULAR, c.ink)
+            let quiet = ink(mut v, look.TYPE_LABEL, ui.FACE_REGULAR, c.dim)
+            let comma = f.place.find(",") ?? f.place.len()
+            v.text_box("city", f.place[0..comma], .Hug, .Fixed(21.0), city)
+            v.text_box("condition", condition(r.code, r.day), .Hug, .Fixed(21.0), plain)
+            if !f.days.is_empty() {
+                v.text_box("range", "H ${degrees(convert_temp(f.days[0].high, f.units, w.units))}  L ${degrees(convert_temp(f.days[0].low, f.units, w.units))}", .Hug, .Fixed(21.0), quiet)
+            }
+        }
+        v.spacer("space", .Fill, .Fixed(1.0))
+        v.col("facts", ui.Box { w: .Fixed(180.0), pad: ui.Insets { left: 0.0, top: 7.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            if r.feels is .Some(value) { fact(mut v, "Feels like", degrees(convert_temp(value, f.units, w.units)), c) } else { fact(mut v, "Precipitation", "${r.rain}%", c) }
+            if r.humidity is .Some(value) { fact(mut v, "Humidity", "$value%", c) }
+            if r.wind is .Some(value) {
+                let speed = if w.units == .Imperial { "mph" } else { "km/h" }
+                fact(mut v, "Wind", "${tenths(convert_wind(value, f.units, w.units))} $speed ${cardinal(r.direction)}", c)
+            }
+        }
+    }
+    let age = if now_s > f.fetched_s { now_s - f.fetched_s } else { 0 }
+    let old = age >= Kind.Forecast.rules().fresh_s
+    v.row("age", ui.Box { h: .Fixed(14.0), gap: 8.0, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
+        if old || !w.failed.is_empty() {
+            let warn = ink(mut v, look.TYPE_MICRO, ui.FACE_REGULAR, c.warn)
+            let why = if w.failed.is_empty() { "" } else { "${w.failed} · " }
+            v.text_box("text", "${why}Updated ${age_text(age)}", .Hug, .Hug, warn)
+        }
+        v.spacer("space", .Fill, .Fixed(1.0))
+        let link = v.style(ui.Style { font: ui.Font.sized(10.0, ui.FACE_REGULAR), color: .Some(c.faint), hover_color: .Some(c.accent), bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
+        let words = if f.source == "MET Norway" { "Weather data: MET Norway (CC BY 4.0)" } else { "Weather data by Open-Meteo.com (CC BY 4.0)" }
+        v.button_box("credit", words, .Hug, .Hug, link, .Credit)
+    }
+}
+
+priv fn rule_line(mut v: ui.View<WeatherMsg>, key: str, c: look.Colors) {
+    v.col(key, ui.Box { pad: ui.Insets.xy(SIDE, 0.0) }) { mut v => look.rule(mut v, "line", c) }
+}
+
+priv fn hours(w: Weather, f: Forecast, mut v: ui.View<WeatherMsg>, c: look.Colors) {
+    let shown = std.num.min(f.hours.len(), HOURS_SHOWN)
+    let gap = (look.WIDTH - 2.0 * SIDE - HOUR_W * HOURS_SHOWN.to_f32()) / (HOURS_SHOWN - 1).to_f32()
+    v.row("hours", ui.Box { h: .Fixed(HOURS_H + 22.0), gap, pad: ui.Insets.xy(SIDE, 11.0) }) { mut v =>
+        for i in 0..shown {
+            let h = f.hours[i]
+            let picked = i == w.hour
+            let r = reading(f, i)
+            let back = v.style(ui.Style {
+                bg: .Some(if picked { c.fill_3 } else { ui.Color.clear() }), radius: 11.0, border_w: 0.5,
+                border: .Some(if picked { c.line } else { ui.Color.clear() }), pad: ui.Insets.zero(),
+                font: ui.Font.sized(0.0, ui.FACE_REGULAR),
+            })
+            v.stack_ix(i, ui.Box { w: .Fixed(HOUR_W), h: .Fixed(HOURS_H) }) { mut v =>
+                v.button_box("pick", hour_label(h.time, i), .Fill, .Fill, back, .Hour { at: i })
+                v.col("words", ui.Box { h: .Fill, align: .Center, gap: 5.0, pad: ui.Insets.xy(0.0, 8.0) }) { mut v =>
+                    let time = mid_ink(mut v, look.TYPE_UI, if picked { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, if picked { c.title } else { c.dim })
+                    let temp = mid_ink(mut v, 14.0, if picked { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }, c.title)
+                    v.text_box("time", hour_label(h.time, i), .Fill, .Fixed(16.0), time)
+                    symbol(mut v, "sky", icon_name(r.code, r.day), 18.0, sky_ink(r.code, r.day, c))
+                    v.text_box("temp", degrees(convert_temp(r.temp, f.units, w.units)), .Fill, .Fixed(18.0), temp)
+                }
+            }
+        }
+    }
+}
+
+/// Cold to hot, in tenths of a degree Celsius.
+priv fn band(celsius: i64, c: look.Colors) -> ui.Color {
+    let ink = if celsius < 111 { c.accent_soft } else if celsius < 167 { c.accent } else if celsius < 256 { c.warn } else { c.danger }
+    c.tint(ink, 0.65)
+}
+
+priv fn days(w: Weather, f: Forecast, mut v: ui.View<WeatherMsg>, c: look.Colors) {
+    let shown = std.num.min(f.days.len(), DAYS_SHOWN)
+    // Bars are placed on the Celsius grid, so switching units cannot move them.
+    let low = 9_999
+    let high = -9_999
+    for i in 0..shown {
+        low = std.num.min(low, convert_temp(f.days[i].low, f.units, .Metric))
+        high = std.num.max(high, convert_temp(f.days[i].high, f.units, .Metric))
+    }
+    let span = if high > low { (high - low).to_f32() } else { 100.0 }
+    v.col("days", ui.Box { pad: ui.Insets.xy(SIDE, 4.0) }) { mut v =>
+        for i in 0..shown {
+            let d = f.days[i]
+            v.row_ix(i, ui.Box { h: .Fixed(DAY_H), gap: 10.0, align: .Center }) { mut v =>
+                let name = ink(mut v, look.TYPE_LABEL, if i == 0 { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, c.title)
+                let quiet = ink(mut v, look.TYPE_UI, ui.FACE_REGULAR, c.dim)
+                let chance = end_ink(mut v, look.TYPE_UI, c.accent_soft)
+                let cold = end_ink(mut v, look.TYPE_LABEL, c.dim)
+                let warm = end_ink(mut v, look.TYPE_LABEL, c.title)
+                v.text_box("day", day_label(d.date, i), .Fixed(56.0), .Hug, name)
+                symbol(mut v, "sky", icon_name(d.code, true), 16.0, sky_ink(d.code, true, c))
+                v.text_box("condition", condition(d.code, true), .Fill, .Hug, quiet)
+                v.text_box("rain", if d.rain >= 20 { "${d.rain}%" } else { "" }, .Fixed(40.0), .Hug, chance)
+                v.text_box("low", degrees(convert_temp(d.low, f.units, w.units)), .Fixed(40.0), .Hug, cold)
+                let from = (convert_temp(d.low, f.units, .Metric) - low).to_f32() / span
+                let to = (convert_temp(d.high, f.units, .Metric) - low).to_f32() / span
+                let width = std.num.min(std.num.max((to - from) * BAR_W, 8.0), BAR_W)
+                let left = std.num.min(std.num.max(from * BAR_W, 0.0), BAR_W - width)
+                v.stack("bar", ui.Box { w: .Fixed(BAR_W), h: .Fixed(8.0) }) { mut v =>
+                    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 2.0, BAR_W, BAR_H), fill: c.fill_3, radius: BAR_H / 2.0 })
+                    let paint = v.style(ui.Style {
+                        gradient: .Some(ui.Gradient { from: band(convert_temp(d.low, f.units, .Metric), c), to: band(convert_temp(d.high, f.units, .Metric), c) }),
+                        radius: BAR_H / 2.0,
+                    })
+                    v.row("fill", ui.Box { pad: ui.Insets { left: 0.0, top: 2.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                        v.spacer("before", .Fixed(left), .Fixed(1.0))
+                        v.rect("range", ui.Box { w: .Fixed(width), h: .Fixed(BAR_H), style: paint })
+                    }
+                    if i == 0 {
+                        let now = std.num.clamp((convert_temp(f.temp, f.units, .Metric) - low).to_f32() / span, 0.0, 1.0) * BAR_W
+                        let dot = v.style(ui.Style { bg: .Some(c.title), radius: 4.0, border_w: 1.5, border: .Some(c.back) })
+                        v.row("now", ui.Box {}) { mut v =>
+                            v.spacer("before", .Fixed(std.num.max(now - 4.0, 0.0)), .Fixed(1.0))
+                            v.rect("dot", ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: dot })
+                        }
+                    }
+                }
+                v.text_box("high", degrees(convert_temp(d.high, f.units, w.units)), .Fixed(34.0), .Hug, warm)
+            }
+        }
+    }
+}
+
+priv fn nothing_yet(w: Weather, mut v: ui.View<WeatherMsg>, c: look.Colors) {
+    v.col("empty", ui.Box { h: .Fill, gap: look.EMPTY_GAP, align: .Center }) { mut v =>
+        if w.loading {
+            look.empty(mut v, "loading", SYMBOL, "Fetching forecast…", "Checking current conditions and hourly outlook", LIST_H, c)
+        } else if !w.failed.is_empty() {
+            look.empty(mut v, "failed", SYMBOL, w.failed, "Type a city and ↵, or ⌘R to retry", LIST_H, c)
+        } else {
+            v.col("ask", ui.Box { h: .Fixed(ASK_H) }) { mut v =>
+                look.empty(mut v, "start", SYMBOL, "Which city?", "Type it and press ↵. Nothing is asked over the network before that.", LIST_H - look.BUTTON_H - 2.0 * look.EMPTY_LINE_H, c)
+            }
+            look.button(mut v, "address", "Use my location", .Normal, true, c, .UseAddress)
+            look.note(mut v, "how", "Sends this Mac's internet address to ipwho.is, now and each time Weather opens.", c)
+        }
+    }
+}
+
+priv fn suggestions(w: Weather, mut v: ui.View<WeatherMsg>, c: look.Colors) {
+    if w.found.is_empty() { return }
+    let sheet = v.style(ui.Style { bg: .Some(c.popover), radius: look.POPOVER_RADIUS, border_w: 1.0, border: .Some(c.popover_rim), shadow_blur: 16.0, shadow_dy: 6.0, shadow_alpha: 0.3 })
+    v.col("drop", ui.Box { h: .Fill, pad: ui.Insets { left: look.HEADER_INSET, top: look.SEARCH_H + 4.0, right: 230.0, bottom: 0.0 } }) { mut v =>
+        v.col("places", ui.Box { style: sheet, pad: ui.Insets.all(look.POPOVER_PAD) }) { mut v =>
+            for i in 0..w.found.len() {
+                let p = w.found[i]
+                let back = v.style(ui.Style { font: ui.Font.sized(0.0, ui.FACE_REGULAR), pad: ui.Insets.zero(), ..look.row_style(c, i == w.selected) })
+                v.stack_ix(i, ui.Box { h: .Fixed(34.0) }) { mut v =>
+                    v.button_box("pick", p.label(), .Fill, .Fill, back, .Pick { at: i })
+                    v.row("words", ui.Box { h: .Fill, gap: 10.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+                        let name = ink(mut v, look.TYPE_LABEL, ui.FACE_MEDIUM, c.ink)
+                        let more = end_ink(mut v, look.TYPE_UI, c.dim)
+                        symbol(mut v, "pin", "mappin", 13.0, c.dim)
+                        v.text_box("name", p.name, .Hug, .Hug, name)
+                        v.text_box("detail", p.detail(), .Fill, .Hug, more)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn footer(w: Weather, mut v: ui.View<WeatherMsg>, c: look.Colors) {
+    let hints = if w.input.value.is_empty() {
+        [look.Hint { keys: "⌘R", what: "Refresh" }]
+    } else if !w.found.is_empty() {
+        [look.Hint { keys: "↵", what: "Select City" }]
+    } else {
+        [look.Hint { keys: "↵", what: "Search City" }]
+    }
+    look.footer(mut v, c, hints, SYMBOL, "Weather")
+}
+
+/// The whole view at the panel's size. `now_s` only says how old the numbers are.
+pub fn draw_weather(w: Weather, now_s: i64, mut v: ui.View<WeatherMsg>, c: look.Colors) {
+    keys(w, mut v)
+    let outer = look.frame_box(mut v, c)
+    let inner = look.rim_box(mut v, c)
+    v.col("weather", outer) { mut v => v.stack("rim", inner) { mut v =>
+        v.col("back", ui.Box { h: .Fill }) { mut v => wash(w, mut v, c) }
+        v.col("front", ui.Box { h: .Fill }) { mut v =>
+            header(w, mut v, c)
+            match w.forecast {
+                .Some(f) => v.col("forecast", ui.Box { h: .Fill }) { mut v =>
+                    hero(w, f, mut v, now_s, c)
+                    rule_line(mut v, "over hours", c)
+                    hours(w, f, mut v, c)
+                    rule_line(mut v, "over days", c)
+                    days(w, f, mut v, c)
+                }
+                .None => nothing_yet(w, mut v, c)
+            }
+            footer(w, mut v, c)
+        }
+        suggestions(w, mut v, c)
+    } }
+}

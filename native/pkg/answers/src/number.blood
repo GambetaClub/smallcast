@@ -1,0 +1,301 @@
+namespace answers
+
+@derive(Copy)
+struct Digits { end: u64, point: u64, grouped: bool }
+
+priv fn three_digits(s: [u8], at: u64) -> bool {
+    at + 2 < s.len() && is_digit(s[at]) && is_digit(s[at + 1]) && is_digit(s[at + 2]) && (at + 3 >= s.len() || !is_digit(s[at + 3]))
+}
+
+priv fn digit_run(s: [u8], from: u64, underscores: bool) -> u64 {
+    let at = from
+    while at < s.len() && (is_digit(s[at]) || (underscores && s[at] == '_' && at > from && at + 1 < s.len() && is_digit(s[at + 1]))) { at += 1 }
+    at
+}
+
+priv fn dotted_groups(s: [u8], start: u64, first: u64, underscores: bool) -> Option<Digits> {
+    if s[start] == '0' || first - start > 3 || skip_digits(s, start) != first { return .None }
+    let point = first
+    while point < s.len() && s[point] == '.' && three_digits(s, point + 1) { point += 4 }
+    if point == first || point >= s.len() || s[point] != ',' { return .None }
+    let end = digit_run(s, point + 1, underscores)
+    if end == point + 1 || (end < s.len() && (s[end] == ',' || s[end] == '.')) { return .None }
+    .Some(Digits { end, point, grouped: true })
+}
+
+fn scan_digits(s: [u8], start: u64, underscores: bool, commas: bool) -> Option<Digits> {
+    if start >= s.len() || !(is_digit(s[start]) || s[start] == '.') { return .None }
+    let at = digit_run(s, start, underscores)
+    let whole = at - start
+    let grouped = false
+    if at < s.len() && commas && whole > 0 {
+        if s[at] == '.' && dotted_groups(s, start, at, underscores) is .Some(d) { return .Some(d) }
+        if s[at] == ',' && at + 1 < s.len() && is_digit(s[at + 1]) {
+            if s[start] == '0' || whole > 3 || !three_digits(s, at + 1) || skip_digits(s, start) != at {
+                return .Some(Digits { end: digit_run(s, at + 1, underscores), point: at, grouped: true })
+            }
+            while at < s.len() && s[at] == ',' && three_digits(s, at + 1) { at += 4 }
+            grouped = true
+        }
+    }
+    if at < s.len() && s[at] == '.' {
+        let end = digit_run(s, at + 1, underscores)
+        if whole == 0 && end == at + 1 { return .None }
+        return .Some(Digits { end, point: at, grouped })
+    }
+    if whole == 0 { return .None }
+    .Some(Digits { end: at, point: at, grouped })
+}
+
+const TENS: [u64; 20] = [
+    1, 10, 100, 1_000, 10_000, 100_000, 1_000_000, 10_000_000, 100_000_000, 1_000_000_000, 10_000_000_000, 100_000_000_000,
+    1_000_000_000_000, 10_000_000_000_000, 100_000_000_000_000, 1_000_000_000_000_000, 10_000_000_000_000_000,
+    100_000_000_000_000_000, 1_000_000_000_000_000_000, 10_000_000_000_000_000_000,
+]
+priv const EXACT_INTEGER: u64 = 9_007_199_254_740_992
+
+// A decimal that is exact while `exact` holds: sign * mantissa * 10^power.
+@derive(Copy)
+struct Decimal { negative: bool = false, mantissa: u64 = 0, power: i64 = 0, exact: bool = false }
+
+priv const DECIMAL_MAX: u64 = 1_000_000_000_000_000_000
+
+fn read_decimal(s: [u8], start: u64, d: Digits) -> Decimal {
+    let mantissa: u64 = 0
+    let power: i64 = 0
+    for i in start..d.end {
+        if is_digit(s[i]) {
+            if mantissa >= DECIMAL_MAX { return Decimal {} }
+            mantissa = mantissa * 10 + (s[i] - '0').to_u64()
+            if i > d.point { power -= 1 }
+        }
+    }
+    Decimal { mantissa, power, exact: true }
+}
+
+// Both factors are exact in binary64 inside these limits, so one operation rounds correctly.
+fn Decimal.value(d: Decimal) -> Option<f64> {
+    if !d.exact || d.mantissa > EXACT_INTEGER || d.power < -19 || d.power > 19 { return .None }
+    let m = d.mantissa.to_f64()
+    let v = if d.power < 0 { m / TENS[(0 - d.power).to_u64()].to_f64() } else { m * TENS[d.power.to_u64()].to_f64() }
+    .Some(if d.negative { -v } else { v })
+}
+
+priv fn parse_plain(s: [u8], start: u64, d: Digits, places: u64) -> f64 {
+    let text = "0"
+    for i in start..d.end { if is_digit(s[i]) { std.text.push_u64(mut text, (s[i] - '0').to_u64()) } else if i == d.point { text.push(".") } }
+    if d.point == d.end { text.push(".") }
+    text.push("0e")
+    std.text.push_u64(mut text, places)
+    std.num.parse_f64(text) catch { std.Malformed { .. } => 0.0 }
+}
+
+fn read_number(s: [u8], start: u64, d: Digits, places: u64) -> (f64, Decimal) {
+    let exact = read_decimal(s, start, d)
+    exact.power += places.to_i64()
+    (exact.value() ?? parse_plain(s, start, d, places), exact)
+}
+
+fn Decimal.trimmed(d: Decimal) -> Decimal {
+    if d.mantissa == 0 { return Decimal { exact: d.exact } }
+    let t = d
+    while t.mantissa % 10 == 0 {
+        t.mantissa = t.mantissa / 10
+        t.power += 1
+    }
+    t
+}
+
+fn Decimal.minus(d: Decimal) -> Decimal { Decimal { negative: !d.negative && d.mantissa != 0, ..d } }
+
+priv fn Decimal.lowered(d: Decimal, power: i64) -> Decimal {
+    let steps = (d.power - power).to_u64()
+    if steps > 18 || d.mantissa > DECIMAL_MAX / TENS[steps] { return Decimal {} }
+    Decimal { mantissa: d.mantissa * TENS[steps], power, ..d }
+}
+
+fn Decimal.plus(x: Decimal, y: Decimal) -> Decimal {
+    if !x.exact || !y.exact { return Decimal {} }
+    if x.mantissa == 0 { return y }
+    if y.mantissa == 0 { return x }
+    let power = std.num.min(x.power, y.power)
+    let a = x.lowered(power)
+    let b = y.lowered(power)
+    if !a.exact || !b.exact { return Decimal {} }
+    let sum = if a.negative == b.negative { Decimal { mantissa: a.mantissa + b.mantissa, ..a } }
+        else if a.mantissa >= b.mantissa { Decimal { mantissa: a.mantissa - b.mantissa, ..a } }
+        else { Decimal { mantissa: b.mantissa - a.mantissa, ..b } }
+    sum.trimmed()
+}
+
+fn Decimal.times(x: Decimal, y: Decimal) -> Decimal {
+    if !x.exact || !y.exact { return Decimal {} }
+    if x.mantissa == 0 || y.mantissa == 0 { return Decimal { exact: true } }
+    let wide = std.u64.mul_wide(x.mantissa, y.mantissa)
+    if wide.hi != 0 || wide.lo > DECIMAL_MAX { return Decimal {} }
+    let product = Decimal { negative: x.negative != y.negative, mantissa: wide.lo, power: x.power + y.power, exact: true }
+    product.trimmed()
+}
+
+fn Decimal.over(x: Decimal, y: Decimal) -> Decimal {
+    if !x.exact || !y.exact || y.mantissa == 0 { return Decimal {} }
+    let top = x
+    let bottom = y.mantissa
+    for pair in [(2u64, 5u64), (5u64, 2u64)] {
+        while bottom % pair.0 == 0 {
+            bottom = bottom / pair.0
+            if top.mantissa % pair.0 == 0 {
+                top.mantissa = top.mantissa / pair.0
+            } else {
+                if top.mantissa > DECIMAL_MAX / 5 { return Decimal {} }
+                top.mantissa = top.mantissa * pair.1
+                top.power -= 1
+            }
+        }
+    }
+    if top.mantissa % bottom != 0 { return Decimal {} }
+    let quotient = Decimal { negative: x.negative != y.negative, mantissa: top.mantissa / bottom, power: top.power - y.power, exact: true }
+    quotient.trimmed()
+}
+
+fn push_exact(mut out: Line, d: Decimal, places: u64) {
+    let mantissa = d.mantissa
+    let point: u64 = if d.power < 0 { (0 - d.power).to_u64() } else { 0 }
+    if point > places {
+        let dropped = point - places
+        mantissa = if dropped > 19 { 0 } else { mantissa / TENS[dropped] + (if mantissa % TENS[dropped] >= TENS[dropped] - TENS[dropped] / 2 { 1 } else { 0 }) }
+        point = places
+    }
+    if d.negative && mantissa > 0 { out.push("-") }
+    if point > 19 {
+        out.push("0")
+        push_fraction(mut out, mantissa, point)
+        return
+    }
+    out.push_u64(mantissa / TENS[point])
+    if mantissa % TENS[point] > 0 { push_fraction(mut out, mantissa % TENS[point], point) }
+    if mantissa > 0 && d.power > 0 { for _ in 0..d.power { out.push("0") } }
+}
+
+fn push_pair(mut out: Line, n: u64) {
+    if n < 10 { out.push("0") }
+    out.push_u64(n)
+}
+
+priv fn push_fraction(mut out: Line, fraction: u64, places: u64) {
+    let n = fraction
+    let width = places
+    while n % 10 == 0 {
+        n = n / 10
+        width -= 1
+    }
+    out.push(".")
+    let pad = width
+    let rest = n
+    while rest > 0 {
+        rest = rest / 10
+        pad -= 1
+    }
+    for _ in 0..pad { out.push("0") }
+    out.push_u64(n)
+}
+
+priv const TWO_TO_63: f64 = 9223372036854775808.0
+
+// Rounds the exact binary value half away from zero, as `std.text.push_f64` does.
+@overflow(wrap)
+priv fn round_places(part: f64, places: u64) -> u64 {
+    let bits = part.to_bits()
+    let shift = 1075 - ((bits >> 52) & 2047)
+    if part == 0.0 || shift > 100 { return 0 }
+    let wide = std.u64.mul_wide((bits & 0x000f_ffff_ffff_ffff) | 0x0010_0000_0000_0000, TENS[places])
+    let before = shift - 1
+    let kept = if before < 64 { (wide.lo >> before) | (wide.hi << (64 - before)) } else { wide.hi >> (before - 64) }
+    (kept + 1) >> 1
+}
+
+fn push_trimmed(mut out: Line, v: f64, places: u64) {
+    let size = v.abs()
+    if !(size < TWO_TO_63) {
+        let wide = ""
+        std.text.push_f64(mut wide, v, 0)
+        out.push(wide)
+        return
+    }
+    let whole = size.to_u64()
+    let fraction = round_places(size - whole.to_f64(), places)
+    if fraction == TENS[places] {
+        whole += 1
+        fraction = 0
+    }
+    if v < 0.0 && (whole > 0 || fraction > 0) { out.push("-") }
+    out.push_u64(whole)
+    if fraction > 0 { push_fraction(mut out, fraction, places) }
+}
+
+fn push_scientific(mut out: Line, v: f64, places: u64) {
+    let m = v.abs()
+    let power: i64 = 0
+    while m >= 10.0 {
+        m = m * 0.1
+        power += 1
+    }
+    while m < 1.0 {
+        m = m * 10.0
+        power -= 1
+    }
+    if v < 0.0 { out.push("-") }
+    if round_places(m - m.to_u64().to_f64(), places) == TENS[places] && m >= 9.0 {
+        out.push("1")
+        power += 1
+    } else {
+        push_trimmed(mut out, m, places)
+    }
+    out.push("e")
+    push_int(mut out, power)
+}
+
+priv fn digits_in(n: u64) -> u64 {
+    let digits: u64 = 1
+    while digits < 19 && n >= TENS[digits] { digits += 1 }
+    digits
+}
+
+fn push_exact_scientific(mut out: Line, d: Decimal) {
+    let kept = d
+    let digits = digits_in(d.mantissa)
+    if digits > 4 {
+        kept.mantissa = (d.mantissa + TENS[digits - 4] / 2) / TENS[digits - 4]
+        kept.power += (digits - 4).to_i64()
+    }
+    kept = kept.trimmed()
+    let after = (digits_in(kept.mantissa) - 1).to_i64()
+    push_exact(mut out, Decimal { power: 0 - after, ..kept }, 3)
+    out.push("e")
+    push_int(mut out, kept.power + after)
+}
+
+fn push_grouped(mut out: Line, s: [u8], numbers: Numbers) {
+    let (separator, point) = match numbers {
+        .CommaDot => (",", "."),
+        .DotComma => (".", ","),
+        .SpaceComma => (" ", ","),
+        .ApostropheDot => ("'", "."),
+    }
+    let start: u64 = if s.len() > 0 && s[0] == '-' { 1 } else { 0 }
+    let whole = skip_digits(s, start)
+    let is_plain = whole > start && (whole == s.len() || (s[whole] == '.' && whole + 1 < s.len() && skip_digits(s, whole + 1) == s.len()))
+    if !is_plain || (point == "." && whole - start <= 3) {
+        out.push(s)
+        return
+    }
+    if start == 1 { out.push("-") }
+    for i in start..whole {
+        if i > start && (whole - i) % 3 == 0 { out.push(separator) }
+        out.push_byte(s[i])
+    }
+    if whole < s.len() {
+        out.push(point)
+        out.push(s[whole + 1..s.len()])
+    }
+}

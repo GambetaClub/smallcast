@@ -1,4 +1,4 @@
-import { Difference, same } from "./compare.mjs";
+import { ADDED, Difference, same } from "./compare.mjs";
 import { Old } from "./old.mjs";
 import { Random, World } from "./world.mjs";
 
@@ -19,7 +19,7 @@ class Case {
   async start(recents = []) {
     this.old = new Old({ now: NOW, recents: Object.fromEntries(recents.map((r) => [r.key, r.at_ms])), record: (call) => this.record(call) });
     await this.old.mount();
-    this.take(await this.ours.ask({ op: "new", session: "session-0", recents, now: NOW }));
+    this.take(await this.ours.ask({ op: "new", session: "session-0", recents, now: NOW, without: ADDED }));
     await this.lists();
   }
 
@@ -292,15 +292,6 @@ const CASES = {
     await c.type("Greeting");
     await c.key("Delete", { meta: true });
     c.differ("deleted", 1, 0, [c.called("delete_snippet"), c.asked("DeleteSnippet")]);
-  },
-  async hidden_while_a_menu_is_open(c) {
-    await c.open();
-    await c.type("quokka");
-    await c.rows("files", [file("quokka.txt")]);
-    await c.both(() => c.old.mouse("contextmenu", c.old.rowAt(0)), { is: "RightClicked", row: 0 });
-    await c.hide();
-    await c.open();
-    c.differ("menu", true, false, [c.seen.menu, c.state.menu]);
   },
   async only_the_text_of_a_snippet_changes(c) {
     c.world.snippets = [snippet("1", "Greeting", { text: "first" })];

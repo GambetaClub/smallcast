@@ -12,67 +12,132 @@ priv fn object(members: Vec<(str, std.json.Value)>) -> std.json.Value {
     o.finish()
 }
 
-fn Session.describe(s: Session) -> std.json.Value {
-    let l = s.launcher
-    let empty = l.empty()
-    let footer = l.mode.footer()
+priv fn decimal(n: f64) -> std.json.Value { std.json.Value.from_f64(n) }
+
+priv fn place(r: ui.Rect) -> std.json.Value { list([decimal(x.to_f64()) for x in [r.x, r.y, r.w, r.h]]) }
+
+/// The field that has the keyboard, for the real one that the page lays over it.
+struct Field { at: ui.Rect, text: str, name: str, size: f32, pad: f32 }
+
+fn Session.field(s: Session) -> Option<Field> {
+    let focus = s.scene.eph.focus
+    let decl = s.scene.slab.v.decl
+    for f in s.scene.slab.v.fields {
+        if f.id != focus { continue }
+        let node = f.node.to_u64()
+        let from = decl.text_at[node].to_u64()
+        let text = std.text.from_utf8_lossy(decl.bytes.view_of()[from..from + f.value_len.to_u64()])
+        let name = if s.scene.a11y.node(focus) is .Some(sem) { s.said(sem.label_at, sem.label_len) } else { "" }
+        let at = s.scene.slab.shown.presented[node]
+        let (size, pad): (f32, f32) = if s.palette.menu.open { (look.TYPE_BODY, 0.0) } else if s.palette.launcher.open_in.open { (look.TYPE_UI, 0.0) }
+            else if at.h >= look.SEARCH_FIELD_H { (look.TYPE_SEARCH, 0.0) } else { (look.TYPE_LABEL, look.FIELD_PAD_X) }
+        return .Some(Field { at, text, name, size, pad })
+    }
+    .None
+}
+
+priv fn Session.said(s: Session, at: u32, len: u32) -> str { std.text.from_utf8_lossy(s.scene.a11y.curr.bytes.view_of()[at.to_u64()..(at + len).to_u64()]) }
+
+/// What a screen reader finds on a screen that is no list: role, name, value, state and place.
+priv fn Session.nodes(s: Session) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    let shown = s.scene.slab.shown
+    for i in 0..s.scene.slab.v.decl.len() {
+        let .Some(sem) = s.scene.a11y.node(shown.id[i]) else { continue }
+        if sem.label_len == 0 || shown.alpha[i] <= 0.0 { continue }
+        let at = ui.engine.clip_to(shown.clip[i], shown.presented[i])
+        if at.w <= 0.0 || at.h <= 0.0 { continue }
+        out.push(list([number(sem.role.raw().to_u64()), string(s.said(sem.label_at, sem.label_len)), string(s.said(sem.value_at, sem.value_len)), number(sem.flags.to_u64()), place(at)]))
+    }
+    list(move out)
+}
+
+/// The Actions menu or the card that picks an app, when one is open: its name, the chosen entry, and the name, keys and place of each.
+priv fn Session.menu(s: Session) -> std.json.Value {
+    let m = s.palette.menu
+    let o = s.palette.launcher.open_in
+    if !s.palette.is_covered() { return .Null }
+    let entries: Vec<(str, str)> = if m.open {
+        [(m.actions[m.index(i)].title.clone(), m.actions[m.index(i)].shortcut.clone()) for i in 0..m.count()]
+    } else { [(o.apps[at.to_u64()].name.clone(), if o.apps[at.to_u64()].is_default { "Default" } else { "" }) for at in o.found] }
+    let first = if m.open { m.scroll } else { 0 }
+    let places = s.last_choices(std.num.min(entries.len() - first, if m.open { actions.PAGE } else { entries.len() }))
+    let rows: Vec<std.json.Value> = []
+    for i in 0..entries.len() {
+        let at: std.json.Value = if i >= first && i - first < places.len() { place(places[i - first]) } else { .Null }
+        rows.push(list([string(entries[i].0), string(entries[i].1), at]))
+    }
     object([
-        ("query", string(l.query)), ("selected", number(l.selected)), ("label", string(l.mode.label())), ("placeholder", string(l.mode.placeholder()))
-        ("rows", list([if l.row(i, s.now) is .Some(r) { row(r) } else { .Null } for i in 0..l.len()]))
-        ("title", string(empty.title)), ("hint", string(empty.hint)), ("left", hints(footer.left)), ("right", hints(footer.right))
-        ("message", string(l.message)), ("question", string(l.delete_question())), ("outcome", string(s.outcome)), ("hidden", .Bool { value: s.hidden })
-        ("tick", if l.next_tick() is .Some(at) { number(at.saturating_sub(s.world.made_ms)) } else { .Null })
-        ("preview", preview(l.preview(s.now)))
+        ("name", string(if m.open { "Actions for ${s.subject()}" } else { "Open ${o.file_name} in" })), ("filter", string(if m.open { "Filter actions" } else { "Filter apps" }))
+        ("selected", number(if m.open { m.selected } else { o.selected })), ("rows", list(move rows))
     ])
 }
 
-priv fn row(r: launcher.Row) -> std.json.Value {
-    let (kind, of) = match r.icon {
-        .App { path } => ("app", path.clone())
-        .File { path } => ("file", std.path.extension(path) ?? "")
-        .Picture { path, .. } => ("picture", path.clone())
-        .Folder => ("shape", "folder")
-        .Command { id } => ("shape", smallcast.command_shape(id))
-        .Kind { mark } => ("tile", name_of(mark))
-    }
-    list([string(r.title), string(r.subtitle), string(r.badge), string(r.keyword), string(smallcast.kind_shape(r.mark)), string(kind), string(of)])
-}
-
-priv fn hints(all: Vec<launcher.Hint>) -> std.json.Value { list([list([string(h.keys), string(h.label)]) for h in all]) }
-
-priv fn preview(p: Option<launcher.Preview>) -> std.json.Value {
-    match p {
-        .None => .Null
-        .Some(.Screenshot { path, name, parent, facts }) => list([string(path), string(name), string(parent), string(facts)])
-        .Some(_) => list([])
+/// What the menu was opened for. Nothing else can be chosen while it is open.
+priv fn Session.subject(s: Session) -> str {
+    let l = s.palette.launcher
+    let m = s.palette.monitor
+    match m.screen {
+        .Monitor => "System Monitor"
+        .Processes => if m.selected < m.rows.len() { m.processes[m.rows[m.selected]].name.clone() } else { "Processes" }
+        .None => if l.row(l.selected, s.now) is .Some(r) { r.title } else { l.mode.label() }
     }
 }
 
-/// The app's own drawings and colours, as an SVG and as CSS write them.
-priv fn look_of_all() -> std.json.Value {
-    let tiles: Vec<(str, std.json.Value)> = []
-    for mark in [launcher.Mark.Snippet, .Sensitive, .Quicklink, .Clipboard, .Skill, .Calc, .Image] {
-        let (glyph, from, to) = smallcast.tile(mark)
-        tiles.push((name_of(mark), list([string(glyph), string(css(from)), string(css(to))])))
+/// Where the last `count` things to choose stand. What lies over a screen is drawn after it.
+priv fn Session.last_choices(s: Session, count: u64) -> Vec<ui.Rect> {
+    let shown = s.scene.slab.shown
+    let out: Vec<ui.Rect> = []
+    for i in 0..s.scene.slab.v.decl.len() {
+        if s.scene.a11y.node(shown.id[i]) is .Some(sem) && sem.flags & ui.SELECTABLE != 0 { out.push(shown.presented[i]) }
     }
+    if out.len() < count { return [] }
+    [out[i] for i in out.len() - count..out.len()]
+}
+
+priv fn view_name(v: launcher.View) -> str {
+    match v { .Palette => "list", .Placeholder { .. } => "question", .Preferences => "preferences", .Help => "help", .Monitor => "monitor", .Processes => "processes", _ => "" }
+}
+
+/// What the page needs beside the picture. What has happened is told once.
+fn Session.describe(mut s: Session) -> std.json.Value {
+    let news: Vec<std.json.Value> = []
+    for (what, of) in std.mem.take(mut s.news) { news.push(list([string(what), string(of)])) }
+    let outcome = std.mem.take(mut s.outcome)
+    let p = s.palette
+    let l = p.launcher
+    let listed = l.view is .Palette
+    let empty = l.empty()
     object([
-        ("shapes", object([(name.clone(), string(svg)) for (name, svg) in smallcast.SHAPES])), ("tiles", object(tiles))
+        ("view", string(view_name(l.view))), ("mode", string(std.text.show(l.mode).replace("Mode.", ""))), ("shade", string(std.text.lower(p.shade.name())))
+        ("query", string(l.query)), ("selected", number(l.selected)), ("label", string(l.mode.label()))
+        ("rows", if listed { list([if l.row(i, s.now) is .Some(r) { row(p, i, r) } else { .Null } for i in 0..l.len()]) } else { list([]) })
+        ("title", string(empty.title)), ("hint", string(empty.hint))
+        ("message", string(if l.message.is_empty() { p.monitor.toast } else { l.message })), ("question", string(l.question())), ("error", string(l.error)), ("outcome", string(outcome)), ("news", list(move news))
+        ("tick", if s.next_tick() is .Some(at) { decimal(at) } else { .Null }), ("offset", decimal(p.offset.to_f64()))
+        ("field", if s.field() is .Some(f) { list([string(f.text), string(f.name), place(f.at), decimal(f.size.to_f64()), decimal(f.pad.to_f64())]) } else { .Null })
+        ("nodes", if listed { list([]) } else { s.nodes() }), ("menu", s.menu())
+    ])
+}
+
+priv fn look.Shade.name(s: look.Shade) -> str { match s { .Light => "light", .Dark => "dark", .Blood => "blood" } }
+
+/// The last three are the name of the section that begins here, and where the row stands in the list.
+priv fn row(p: smallcast.Palette, at: u64, r: launcher.Row) -> std.json.Value {
+    list([string(r.title), string(r.subtitle), string(r.badge), string(r.keyword), string(p.section(at) ?? ""), decimal(p.row_top(at).to_f64()), decimal((if r.mark == .Calc { smallcast.SUM_H } else { p.row_h() }).to_f64())])
+}
+
+/// The app's own drawings and measures. An image of the display list is the drawing of this number, or a picture of the world after them.
+priv fn look_of_all() -> std.json.Value {
+    let measures: [(str, f32); 4] = [("width", look.WIDTH), ("height", look.HEIGHT), ("radius", look.RADIUS), ("search", look.SEARCH_H)]
+    object([
+        ("shapes", list([list([string(name), string(svg)]) for (name, svg) in smallcast.SHAPES])), ("measures", object([(name.clone(), decimal(n.to_f64())) for (name, n) in measures]))
         ("light", shade(.Light)), ("dark", shade(.Dark)), ("blood", shade(.Blood))
     ])
 }
 
-priv fn name_of(mark: launcher.Mark) -> str { std.text.show(mark).replace("Mark.", "") }
-
-priv fn css(rgb: u32) -> str { look.hex(ui.Color.from_rgb(rgb, 1.0)) }
-
 priv fn shade(s: look.Shade) -> std.json.Value {
     let c = look.colors(s)
-    let (from, to, edge) = if c.shine is .Some(shine) { (shine.surface.from, shine.surface.to, shine.edge) } else { (c.active, c.active, c.active) }
-    let named: [(str, ui.Color); 20] = [
-        ("back", c.back), ("ink", c.ink), ("dim", c.dim), ("line", c.line), ("fill-2", c.fill_2), ("fill-3", c.fill_3), ("accent", c.accent), ("caret", c.caret)
-        ("chip", c.tint(c.accent, 0.10)), ("chip-over", c.tint(c.accent, 0.16)), ("chip-line", c.tint(c.accent, 0.30)), ("good", c.good), ("good-line", c.tint(c.good, 0.30))
-        ("danger", c.tint(c.danger, 0.10)), ("danger-line", c.tint(c.danger, 0.45)), ("danger-ink", c.danger_ink)
-        ("row-from", from), ("row-to", to), ("row-line", edge), ("faint", c.faint)
-    ]
-    object([(name.clone(), string(look.hex(color))) for (name, color) in named])
+    let named: [(str, ui.Color); 3] = [("back", c.back), ("ink", c.ink), ("caret", c.caret)]
+    object([(name.clone(), string(look.hex(c.on_back(color)))) for (name, color) in named])
 }

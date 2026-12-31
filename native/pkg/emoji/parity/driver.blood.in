@@ -1,0 +1,225 @@
+namespace switchblade
+
+priv fn say(line: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out(std.bytes.of_str("$line\n")) catch { std.sys.IoError { .. } => {} }
+}
+
+priv fn unescape(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '\\' && i + 1 < s.len() {
+            let c = s.byte(i + 1)
+            out.push_byte(if c == 't' { '\t' } else if c == 'n' { '\n' } else if c == 'r' { '\r' } else { c })
+            i = i + 2
+        } else {
+            out.push_byte(b)
+            i = i + 1
+        }
+    }
+    out.to_str() catch { std.Malformed { .. } => "" }
+}
+
+priv fn number(s: str) -> u64 { std.num.parse_u64(s) catch { _ => 0 } }
+
+priv fn signed(s: str) -> i64 { std.num.parse_i64(s) catch { _ => 0 } }
+
+priv fn yes(b: bool) -> str { if b { "true" } else { "false" } }
+
+struct World {
+    cat: Vec<EmojiEntry>,
+    usage: UsageStore,
+    favs: EmojiFavoriteStore,
+    combos: EmojiComboStore,
+    draft: EmojiDraftState,
+    tone: EmojiSkinTone,
+}
+
+priv fn catalog(fixes: str) -> Vec<EmojiEntry> {
+    let out: Vec<EmojiEntry> = []
+    let changes: Vec<str> = std.text.split(fixes, "\n")
+    for e in builtin_emojis() {
+        let glyph = e.glyph.clone()
+        let kept = true
+        for line in changes {
+            let f: Vec<str> = std.text.split(line, "\t")
+            if f.len() < 2 || f[1] != glyph { continue }
+            if f[0] == "drop" { kept = false } else { glyph = f[2].clone() }
+        }
+        if !kept { continue }
+        out.push(EmojiEntry {
+            id: EmojiId { raw: out.len().to_u32() },
+            glyph: glyph.clone(),
+            name: e.name.clone(),
+            name_lower: e.name_lower.clone(),
+            name_compact: e.name_compact.clone(),
+            keywords: e.keywords.clone(),
+            vibes: e.vibes.clone(),
+            usage_key: emoji_usage_key(glyph),
+            search_mask: e.search_mask,
+            bi0: e.bi0,
+            bi1: e.bi1,
+            bi2: e.bi2,
+            bi3: e.bi3,
+            category: e.category,
+            curated: e.curated,
+        })
+    }
+    out
+}
+
+priv fn world(fixes: str) -> World {
+    let cat = catalog(fixes)
+    let combos = EmojiComboStore.starter()
+    emoji_catalog_set_combos(mut cat, combos)
+    World { cat, usage: UsageStore.new(), favs: EmojiFavoriteStore {}, combos, draft: EmojiDraftState {}, tone: EmojiSkinTone.Default }
+}
+
+priv fn listed(w: World, hits: Vec<EmojiHit>) -> str {
+    let out = ""
+    for h in hits { out.push("${w.cat[h.emoji_idx].glyph}=${h.score} ") }
+    out
+}
+
+priv fn favorites(w: World) -> str {
+    let out = ""
+    for f in w.favs.items { out.push("$f ") }
+    out
+}
+
+priv fn combos(w: World) -> str {
+    let out = ""
+    for c in w.combos.items { out.push("${c.glyphs}=${c.name};") }
+    out
+}
+
+priv fn drafted(d: EmojiDraftState) -> str {
+    let out = ""
+    for c in d.items { out.push("$c ") }
+    "${yes(d.active)} $out| ${d.glyphs()} ${d.remaining()} ${yes(d.can_save())}"
+}
+
+priv fn answer(mut w: World, fixes: str, c: Vec<str>) -> str {
+    match c[0] {
+        "reset" => {
+            w = world(fixes)
+            "ok"
+        },
+        "reload" => "ok",
+        "bench" => {
+            let now = signed(c[3])
+            let before = std.perf.heap_allocs()
+            let start = std.perf.now_ns()
+            let found = if c[1] == "grid" {
+                let hits = search_emojis(w.cat, c[2], w.usage, now, w.cat.len())
+                let (ordered, _) = emoji_apply_favorites(w.cat, move hits, w.favs)
+                ordered.len()
+            } else {
+                search_emojis(w.cat, c[2], w.usage, now, 200).len()
+            }
+            let took = std.perf.now_ns() - start
+            "$took ${std.perf.heap_allocs() - before} $found"
+        },
+        "start" => {
+            let before = std.perf.heap_allocs()
+            let start = std.perf.now_ns()
+            let cat = builtin_emojis()
+            let took = std.perf.now_ns() - start
+            "$took ${std.perf.heap_allocs() - before} ${cat.len()}"
+        },
+        "search" => listed(w, search_emojis(w.cat, c[1], w.usage, signed(c[2]), number(c[3]))),
+        "grid" => {
+            let trimmed = std.text.trim(c[1])
+            let limit: u64 = if trimmed.len() == 0 { w.cat.len() } else { 200 }
+            let hits = search_emojis(w.cat, c[1], w.usage, signed(c[2]), limit)
+            if trimmed.len() == 0 {
+                let (ordered, count) = emoji_apply_favorites(w.cat, move hits, w.favs)
+                "$count ${listed(w, ordered)}"
+            } else {
+                "0 ${listed(w, hits)}"
+            }
+        },
+        "record" => {
+            UsageStore.record_launch(mut w.usage, emoji_usage_key(c[1]), c[2], signed(c[3]))
+            "ok"
+        },
+        "tone" => {
+            w.tone = EmojiSkinTone.from_ix(number(c[1]))
+            "ok"
+        },
+        "toned" => emoji_apply_skin_tone(c[1], EmojiSkinTone.from_ix(number(c[2]))),
+        "shown" => {
+            let out = ""
+            for i in 0..w.cat.len() { out.push("${emoji_entry_glyph(w.cat[i], w.tone)} ") }
+            out
+        },
+        "names" => {
+            let out = ""
+            for i in 0..w.cat.len() { out.push("${w.cat[i].glyph}/${w.cat[i].name}/${emoji_category_name(w.cat[i].category)};") }
+            out
+        },
+        "fav_add" => "${yes(EmojiFavoriteStore.add(mut w.favs, c[1]))} ${favorites(w)}",
+        "fav_remove" => "${yes(EmojiFavoriteStore.remove(mut w.favs, c[1]))} ${favorites(w)}",
+        "fav_toggle" => "${yes(emoji_toggle_favorite_entry(mut w.favs, w.cat, c[1]))} ${favorites(w)}",
+        "is_fav" => yes(emoji_is_favorite_entry(w.favs, w.cat, c[1])),
+        "run" => emoji_combo_run(c[1]),
+        "clusters" => {
+            let out = ""
+            for p in emoji_clusters(c[1]) { out.push("[$p]${yes(emoji_is_cluster(p))}") }
+            out
+        },
+        "combo_put" => {
+            let run = emoji_combo_run(c[1])
+            if run.len() > 0 && std.text.trim(c[2]).len() > 0 {
+                EmojiComboStore.put(mut w.combos, run, c[2])
+                emoji_catalog_set_combos(mut w.cat, w.combos)
+            }
+            combos(w)
+        },
+        "combo_remove" => {
+            let removed = EmojiComboStore.remove(mut w.combos, c[1])
+            emoji_catalog_set_combos(mut w.cat, w.combos)
+            "${yes(removed)} ${combos(w)}"
+        },
+        "verdict" => match emoji_combo_verdict(w.combos, c[1], c[2]) {
+            .Save { name } => "save $name",
+            .NeedName => "need",
+            .Unchanged => "unchanged",
+            .Taken { glyphs } => "taken $glyphs",
+        },
+        "name_append" => emoji_combo_draft_append(c[1], c[2]),
+        "draft_append" => {
+            let added = match EmojiDraftState.append(mut w.draft, c[1]) { .Added => "added", .Full => "full", .Empty => "empty" }
+            "$added ${drafted(w.draft)}"
+        },
+        "draft_can" => yes(EmojiDraftState.can_append_run(w.draft, c[1])),
+        "draft_start" => {
+            EmojiDraftState.start(mut w.draft)
+            drafted(w.draft)
+        },
+        "draft_pop" => "${yes(EmojiDraftState.pop(mut w.draft))} ${drafted(w.draft)}",
+        "draft_remove" => "${yes(EmojiDraftState.remove_at(mut w.draft, number(c[1])))} ${drafted(w.draft)}",
+        "draft_clear" => {
+            EmojiDraftState.clear(mut w.draft)
+            drafted(w.draft)
+        },
+        "shortcode" => yes(is_emoji_shortcode_query(c[1])),
+        "move" => "${emoji_grid_move_sectioned(number(c[1]), number(c[2]), number(c[3]), signed(c[4]), signed(c[5]))}",
+        _ => "?",
+    }
+}
+
+fn main() {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let script = std.sys.Fs.read_text(args[0]) catch { _ => "" }
+        let fixes = std.sys.Fs.read_text(args[1]) catch { _ => "" }
+        let w = world(fixes)
+        for line in std.text.split(script, "\n") {
+            if line.len() == 0 { continue }
+            let parts = std.text.split(line, "\t")
+            say(answer(mut w, fixes, [unescape(p) for p in parts]))
+        }
+    }
+}

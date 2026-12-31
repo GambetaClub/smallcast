@@ -1,0 +1,75 @@
+namespace clips
+
+pub struct Source { pub app: str = "", pub bundle: str = "" }
+
+pub struct Entry {
+    pub id: str
+    pub copied_at_s: i64
+    pub pinned: bool = false
+    /// Bytes kept beside the text, such as rich text or cached art, which count against the size limit.
+    pub side_bytes: u64 = 0
+    priv kind: Kind
+    priv text: str
+    priv words: str
+    priv marks: Signature = Signature { bits: [0; 8] }
+    priv chars: u64 = 0
+    priv lines: u64 = 0
+    priv app: str = ""
+    priv bundle: str = ""
+    priv app_low: str = ""
+    priv bundle_low: str = ""
+    priv width: u32 = 0
+    priv height: u32 = 0
+    priv picture_bytes: u64 = 0
+    priv seen: str = ""
+}
+
+pub fn Entry.from_text(id: str, text: str, copied_at_s: i64, source: Source) -> Entry {
+    let kind = classify(text)
+    let n = counts(text)
+    let e = Entry {
+        id: id.clone(), copied_at_s, kind, text: text.clone(),
+        words: if kind == .Link { link_search_text(text) } else { std.text.lower(text) },
+        chars: n.chars, lines: n.lines,
+    }
+    e.marks = signature_of(e.words)
+    e.set_source(source)
+    e
+}
+
+pub fn Entry.from_image(id: str, path: str, width: u32, height: u32, bytes: u64, seen: str, copied_at_s: i64, source: Source) -> Entry {
+    let e = Entry {
+        id: id.clone(), copied_at_s, kind: .Image, text: path.clone(), words: "",
+        width, height, picture_bytes: bytes, seen: seen.clone(),
+    }
+    e.index_picture()
+    e.set_source(source)
+    e
+}
+
+fn Entry.index_picture(mut e: Entry) {
+    e.words = std.text.lower(if e.seen.is_empty() { "image ${e.width}x${e.height}" } else { "image ${e.width}x${e.height} ${e.seen}" })
+    e.marks = signature_of(e.words)
+}
+
+fn Entry.set_source(mut e: Entry, source: Source) {
+    e.app = source.app.clone()
+    e.bundle = source.bundle.clone()
+    e.app_low = std.text.lower(source.app)
+    e.bundle_low = std.text.lower(source.bundle)
+}
+
+pub fn Entry.kind(e: Entry) -> Kind { e.kind }
+
+pub fn Entry.text(e: Entry) -> str { e.text.clone() }
+
+pub fn Entry.source(e: Entry) -> Source { Source { app: e.app.clone(), bundle: e.bundle.clone() } }
+
+pub fn Entry.chars(e: Entry) -> u64 { e.chars }
+
+pub fn Entry.lines(e: Entry) -> u64 { e.lines }
+
+fn Entry.bytes(e: Entry) -> u64 {
+    let path = if e.kind == .Image { e.text.len() } else { 0 }
+    std.u64.saturating_add(std.u64.saturating_add(e.text.len() + e.seen.len() + path, e.picture_bytes), e.side_bytes)
+}

@@ -1,0 +1,73 @@
+namespace monitor
+
+// A minute of samples gives at most 61 spans of at most 11 pieces each.
+const PIECES: u64 = 660
+const PIECES_MOST: u64 = 11
+
+/// One short quadratic of the curve, in the box's own points.
+@derive(Copy)
+pub struct Piece { pub x0: f32 = 0.0, pub y0: f32 = 0.0, pub cx: f32 = 0.0, pub cy: f32 = 0.0, pub x1: f32 = 0.0, pub y1: f32 = 0.0 }
+
+pub struct Curve { pub pieces: [Piece; 660], pub count: u64 = 0 }
+
+pub fn Curve.new() -> Curve { Curve { pieces: [Piece {}; 660] } }
+
+fn level(h: History, i: u64, scale: f32, height: f32) -> f32 {
+    height - std.num.clamp(h.at(i).to_f32() / scale, 0.0, 1.0) * height
+}
+
+/// Each sample bends the line, which passes through the midpoints between neighbours and starts and ends
+/// straight. A sharp bend is cut finer, so the fill stays within 0.3 points of the line.
+pub fn Curve.trace(mut c: Curve, h: History, scale: u64, width: f32, height: f32) {
+    c.count = 0
+    let n = h.len()
+    if n < 2 || width <= 0.0 || height <= 0.0 { return }
+    let top = std.num.max(scale, 1).to_f32()
+    let step = width / (n - 1).to_f32()
+    let x: f32 = 0.0
+    let y = level(h, 0, top, height)
+    for i in 0..n {
+        let ax = x
+        let ay = y
+        let last = i == n - 1
+        let here = level(h, i, top, height)
+        let bx = if last { width } else { (i.to_f32() + 0.5) * step }
+        let by = if last { here } else { (here + level(h, i + 1, top, height)) * 0.5 }
+        let bend = if i == 0 || last { 0.0 } else { here - (ay + by) * 0.5 }
+        let cuts = std.num.clamp((bend.abs() / 0.6).sqrt().ceil().to_u64(), 1, PIECES_MOST)
+        let sag = bend / (cuts * cuts).to_f32()
+        for j in 1..cuts + 1 {
+            let t = j.to_f32() / cuts.to_f32()
+            let nx = if j == cuts { bx } else { ax + t * (bx - ax) }
+            let ny = if j == cuts { by } else { ay + t * (by - ay) + 2.0 * t * (1.0 - t) * bend }
+            if c.count < PIECES {
+                c.pieces[c.count] = Piece { x0: x, y0: y, cx: (x + nx) * 0.5, cy: (y + ny) * 0.5 + sag, x1: nx, y1: ny }
+                c.count += 1
+            }
+            x = nx
+            y = ny
+        }
+    }
+}
+
+/// A quarter above the busiest sample, from 25% to 100%, so that a quiet Mac still draws a readable curve.
+pub fn cpu_scale(peak_x10: u64) -> u64 { std.num.clamp(peak_x10 + peak_x10 / 4, 250, 1000) }
+
+/// Both directions share one scale, with an eighth of room and never under 16 KB a second.
+pub fn network_scale(received: History, sent: History) -> u64 {
+    let m = std.num.max(std.num.max(received.peak(), sent.peak()), 16_384)
+    m + m / 8
+}
+
+/// Two triangles under each piece. The ink's opacity follows the height above the baseline.
+pub fn Curve.fill(c: Curve, height: f32, strength: f32, ink: ui.Color, out: |ui.engine.TriInst| -> ()) {
+    let clear = ui.Color { a: 0.0, ..ink }
+    let flags = ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_BC | ui.engine.TRI_SHARP_CA
+    for i in 0..c.count {
+        let p = c.pieces[i]
+        let left = ui.Color { a: strength * (height - p.y0) / height, ..ink }
+        let right = ui.Color { a: strength * (height - p.y1) / height, ..ink }
+        if p.y1 < height { out(ui.engine.tri_inst(p.x0, p.y0, p.x1, p.y1, p.x1, height, left, right, clear, 1.0, ui.engine.NO_CLIP, flags)) }
+        if p.y0 < height { out(ui.engine.tri_inst(p.x0, p.y0, p.x1, height, p.x0, height, left, clear, clear, 1.0, ui.engine.NO_CLIP, flags)) }
+    }
+}

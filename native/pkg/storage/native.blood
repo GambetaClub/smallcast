@@ -1,0 +1,60 @@
+namespace storage
+
+/// What `app/mac/storage.m` does.
+pub shareable extern service Disk {
+    fn guard(policy: i32, path: [u8], home: [u8], bundle: [u8]) -> i32 = "sc_storage_guard"
+    fn trash(policy: i32, path: [u8], home: [u8], bundle: [u8], shown: [u64]) -> i32 = "sc_storage_trash"
+    fn stat(path: [u8], mut out: [u64]) -> i32 = "sc_storage_stat"
+    fn start(path: [u8], home: [u8], ticket: u64, readers: u32) -> i32 = "sc_storage_start"
+    fn wait(ticket: u64, ms: u32, mut out: [u8]) -> i64 = "sc_storage_wait"
+    fn cancel(ticket: u64) = "sc_storage_cancel"
+    fn free(ticket: u64) = "sc_storage_free"
+    fn canonical(path: [u8]) -> i32 = "sc_uninstall_canonical"
+    fn matches(folder: [u8], name: [u8], bundle: [u8]) -> i32 = "sc_uninstall_matches"
+    fn writable(path: [u8]) -> i32 = "sc_uninstall_writable"
+    fn link(path: [u8], mut out: [u8]) -> u64 = "sc_uninstall_link"
+    fn same(a: [u8], b: [u8]) -> i32 = "sc_uninstall_same"
+    fn plist(path: [u8], mut out: [u8]) -> u64 = "sc_uninstall_plist"
+    fn running(bundle: [u8], mut out: [u8]) -> u64 = "sc_uninstall_running"
+    fn quit(pid: i32, seconds: u32) -> i32 = "sc_uninstall_quit"
+    fn registered(bundle: [u8], mut out: [u8]) -> u64 = "sc_uninstall_registered"
+    fn brew(brew: [u8], cask: [u8], zap: i32, home: [u8], user: [u8], seconds: u32) -> i64 = "sc_uninstall_brew"
+}
+
+/// Which rule the guard holds a path to.
+pub const STORAGE_POLICY: i32 = 1
+pub const UNINSTALL_POLICY: i32 = 2
+
+/// Why the guard refused; 0 is that it did not.
+pub const ALLOWED: i32 = 0
+pub const PROTECTED: i32 = 5
+pub const CHANGED: i32 = 9
+pub const DENIED: i32 = 12
+
+/// The entry itself, never what a link points to.
+@derive(Eq)
+pub struct Stat {
+    pub kind: u64, pub dev: u64, pub ino: u64, pub born: u64, pub mtime: u64, pub ctime: u64, pub bytes: u64, pub uid: u64, pub mode: u64,
+}
+
+pub const KIND_FILE: u64 = 0
+pub const KIND_FOLDER: u64 = 1
+pub const KIND_LINK: u64 = 2
+
+pub fn stat(path: str) -> Option<Stat> needs { Disk } {
+    let v: [u64; 9] = [0; 9]
+    if Disk.stat(path, mut v) == 0 { return .None }
+    .Some(Stat { kind: v[0], dev: v[1], ino: v[2], born: v[3], mtime: v[4], ctime: v[5], bytes: v[6], uid: v[7], mode: v[8] })
+}
+
+/// Room for what a native call writes, read back as text.
+pub fn scratch(size: u64) -> Vec<u8> {
+    let buf: Vec<u8> = []
+    buf.reserve(size)
+    for i: u64 in 0..size { buf.push(0) }
+    buf
+}
+
+pub fn text_of(buf: Vec<u8>, n: u64) -> str {
+    std.text.from_utf8_slice(buf.view_of()[0..std.num.min(n, buf.len())]) ?? ""
+}

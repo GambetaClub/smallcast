@@ -1,0 +1,238 @@
+namespace windows
+
+@derive(Eq, Copy)
+pub enum HalfCycle { Sizes, Displays, None }
+
+@derive(Copy)
+pub struct Settings {
+    pub gap: f32 = 0.0,
+    pub almost_max_pct: u64 = 90,
+    pub half_cycle: HalfCycle = .Sizes,
+}
+
+@derive(Copy)
+pub struct Window {
+    pub id: WindowId,
+    pub frame: Rect,
+    pub resizable: bool = true,
+    pub fullscreen: bool = false,
+}
+
+/// Give it to `commit` only once macOS has accepted it.
+pub struct Move {
+    pub id: WindowId,
+    pub command: Command,
+    pub frame: Rect,
+    pub writes: [Write; 3],
+    pub from: Rect,
+    pub stage: u64,
+    pub keeps_before: bool,
+    pub at_ns: u64,
+}
+
+pub enum Decision {
+    Move { move_to: Move },
+    Fullscreen { id: WindowId, enter: bool },
+    NoWindow,
+    NothingToRestore,
+}
+
+priv const SETTLE_NS: u64 = 250_000_000
+priv const CYCLE_TOL: f32 = 8.0
+priv const SNAP_TOL: f32 = 32.0
+
+priv fn along(rule: Axis, origin: f32, total: f32, gap: f32, own_origin: f32, own: f32) -> (f32, f32) {
+    match rule {
+        .Part { of, from, to } => cells(origin, total, of, from, to, gap),
+        .Full => (origin + gap, nonneg(total - 2.0 * gap)),
+        .Keep => (own_origin, own),
+        .Start => (origin + gap, own),
+        .End => (std.num.max(origin + gap, origin + gap + nonneg(nonneg(total) - 2.0 * gap) - own), own),
+        .Middle => ((origin + (total - own) * 0.5).round(), own),
+    }
+}
+
+/// Rounds cell edges rather than widths, so neighbours never leave a seam or overlap.
+priv fn cells(origin: f32, total: f32, of: u64, from: u64, to: u64, gap: f32) -> (f32, f32) {
+    let room = total - 2.0 * gap - (of - 1).to_f32() * gap
+    let count = of.to_f32()
+    let base = (origin + gap).round()
+    let start = base + (room * from.to_f32() / count).round() + from.to_f32() * gap
+    let end = base + (room * to.to_f32() / count).round() + (to - 1).to_f32() * gap
+    (start, nonneg(end - start))
+}
+
+priv fn tile_in(tile: Tile, usable: Rect, gap: f32, own: Rect) -> Rect {
+    let (x, w) = along(tile.x, usable.x, usable.w, gap, own.x, own.w)
+    let (y, h) = along(tile.y, usable.y, usable.h, gap, own.y, own.h)
+    Rect { x, y, w, h }
+}
+
+priv fn centred(usable: Rect, w: f32, h: f32) -> Rect {
+    Rect { x: (usable.x + (usable.w - w) * 0.5).round(), y: (usable.y + (usable.h - h) * 0.5).round(), w: w.round(), h: h.round() }
+}
+
+priv fn grown(current: Rect, usable: Rect, bounds: Rect, by: f32) -> Rect {
+    let w = std.num.clamp(current.w + by, std.num.min(current.w, usable.w * 0.25), bounds.w)
+    let h = std.num.clamp(current.h + by, std.num.min(current.h, usable.h * 0.25), bounds.h)
+    clamp_into(Rect { x: current.x + (current.w - w) * 0.5, y: current.y + (current.h - h) * 0.5, w, h }, bounds)
+}
+
+priv fn thrown(current: Rect, from: Rect, from_gap: f32, to: Rect, to_gap: f32) -> Rect {
+    let a = inset(from, from_gap)
+    let b = inset(to, to_gap)
+    let fx = if a.w > 0.0 { (current.x - a.x) / a.w } else { 0.0 }
+    let fy = if a.h > 0.0 { (current.y - a.y) / a.h } else { 0.0 }
+    let fw = if a.w > 0.0 { current.w / a.w } else { 0.0 }
+    let fh = if a.h > 0.0 { current.h / a.h } else { 0.0 }
+    clamp_into(Rect { x: b.x + fx * b.w, y: b.y + fy * b.h, w: fw * b.w, h: fh * b.h }, b)
+}
+
+priv fn on_half(current: Rect, half: Rect, side: Side, repeated: bool, longest: f32) -> bool {
+    if close(current, half, CYCLE_TOL) { return true }
+    if !repeated { return false }
+    let at_x = (current.x - half.x).abs() <= CYCLE_TOL
+    let at_y = (current.y - half.y).abs() <= CYCLE_TOL
+    let same_w = (current.w - half.w).abs() <= SNAP_TOL
+    let same_h = (current.h - half.h).abs() <= SNAP_TOL
+    let wide = same_w || (current.w > half.w && (longest <= 0.0 || current.w <= longest + SNAP_TOL))
+    let tall = same_h || (current.h > half.h && (longest <= 0.0 || current.h <= longest + SNAP_TOL))
+    let row = at_y && same_h && wide
+    let column = at_x && same_w && tall
+    match side {
+        .Left => row && at_x,
+        .Right => row && ((right(current) - right(half)).abs() <= CYCLE_TOL || at_x),
+        .Center => row && (at_x || (current.x + current.w * 0.5 - (half.x + half.w * 0.5)).abs() <= CYCLE_TOL),
+        .Top => column && at_y,
+        .Bottom => column && ((bottom(current) - bottom(half)).abs() <= CYCLE_TOL || at_y),
+    }
+}
+
+priv fn opposite(side: Side) -> Command {
+    match side {
+        .Left => .RightHalf,
+        .Right => .LeftHalf,
+        .Top => .BottomHalf,
+        .Bottom => .TopHalf,
+        .Center => .CenterHalf,
+    }
+}
+
+priv fn first_tile(command: Command) -> Tile {
+    match action(command) {
+        .Half { tiles, .. } => tiles[0],
+        _ => Tile { x: .Full, y: .Full },
+    }
+}
+
+pub fn place(command: Command, window: Window, displays: [Display], settings: Settings, state: State, now_ns: u64) -> Decision {
+    if displays.is_empty() || !(window.frame.w > 0.0 && window.frame.h > 0.0) { return .NoWindow }
+    let same_window = state.last.id == window.id
+    let settling = same_window && now_ns < state.last.at_ns + SETTLE_NS && state.last.expected.w > 0.0
+    let current = if settling {
+        state.last.expected
+    } else if window.fullscreen {
+        clamp_into(window.frame, displays[display_of(displays, window.frame, true)].usable)
+    } else {
+        window.frame
+    }
+    let todo = action(command)
+    if todo is .Fullscreen { return .Fullscreen { id: window.id, enter: !window.fullscreen } }
+    if todo is .Restore {
+        let previous = previous_frame(state, window.id) ?? return .NothingToRestore
+        let bounds = span_bounds(displays, display_of(displays, previous, true), previous)
+        let frame = if window.resizable { clamp_into(previous, bounds) } else { clamp_fixed(previous, current, bounds) }
+        return .Move { move_to: Move {
+            id: window.id, command, frame, writes: writes(window.frame, frame, displays),
+            from: current, stage: 0, keeps_before: true, at_ns: now_ns,
+        } }
+    }
+    let here = display_of(displays, current, true)
+    let usable = displays[here].usable
+    let gap = gap_on(usable, settings.gap)
+    let repeated = same_window && state.last.command is .Some(previous) && previous == command
+    let there = here
+    let stage: u64 = 0
+    let keeps_size = false
+    let target = match todo {
+        .Place { tile } => {
+            keeps_size = tile.x is .Keep | .Start | .End | .Middle || tile.y is .Keep | .Start | .End | .Middle
+            tile_in(tile, usable, gap, current)
+        }
+        .Half { side, tiles } => {
+            let tile = tiles[0]
+            let longest = if side is .Top | .Bottom { state.last.before.h } else { state.last.before.w }
+            if settings.half_cycle is .Sizes && repeated && on_half(current, state.last.expected, side, true, longest) {
+                stage = (state.last.stage + 1) % 3
+                tile = tiles[stage]
+            } else if settings.half_cycle is .Displays && !(side is .Center) && displays.len() > 1 {
+                let raw = tile_in(tile, usable, gap, current)
+                let half = if window.resizable { raw } else { clamp_fixed(raw, current, usable) }
+                let held = repeated && close(state.last.expected, half, CYCLE_TOL)
+                if on_half(current, half, side, held, 0.0) {
+                    there = neighbour(displays, here, side is .Right | .Bottom, side is .Top | .Bottom)
+                    tile = first_tile(opposite(side))
+                }
+            }
+            let to = displays[there].usable
+            tile_in(tile, to, gap_on(to, settings.gap), current)
+        }
+        .CenterThreeFourths => {
+            let work = inset(usable, gap)
+            let w = (work.w * 0.75).round()
+            Rect { x: (work.x + (work.w - w) * 0.5).round(), y: work.y, w, h: work.h }
+        }
+        .AlmostMaximize => {
+            let pct: u64 = match settings.almost_max_pct { 60 => 60, 70 => 70, 80 => 80, _ => 90 }
+            let share = pct.to_f32() / 100.0
+            centred(usable, usable.w * share, usable.h * share)
+        }
+        .ReasonableSize => centred(usable, std.num.min(usable.w * 0.65, 1120.0), std.num.min(usable.h * 0.72, 860.0)),
+        .Grow { by } => {
+            keeps_size = true
+            if window.resizable { grown(current, usable, span_bounds(displays, here, current), by) } else { current }
+        }
+        .Nudge { dx, dy } => {
+            keeps_size = true
+            let moved = Rect { x: current.x + dx, y: current.y + dy, w: current.w, h: current.h }
+            clamp_into(moved, span_bounds(displays, here, current))
+        }
+        .Throw { forward } => {
+            there = neighbour(displays, here, forward, false)
+            let to = displays[there].usable
+            thrown(current, usable, gap, to, gap_on(to, settings.gap))
+        }
+        .Restore => current,
+        .Fullscreen => current,
+    }
+    let bounds = if keeps_size { span_bounds(displays, there, target) } else { displays[there].usable }
+    let frame = if window.resizable { clamp_into(target, bounds) } else { clamp_fixed(target, current, bounds) }
+    .Move { move_to: Move {
+        id: window.id, command, frame, writes: writes(window.frame, frame, displays),
+        from: current, stage, keeps_before: settling && repeated, at_ns: now_ns,
+    } }
+}
+
+pub fn commit(mut state: State, done: Move) {
+    if done.command is .Restore {
+        leave_pairs(mut state, done.id)
+        pop_previous(mut state, done.id)
+        state.last = Last { id: done.id, expected: done.frame, before: state.last.before, at_ns: done.at_ns }
+        return ()
+    }
+    if !close(done.from, done.frame, 1.0) {
+        leave_pairs(mut state, done.id)
+        remember(mut state, done.id, done.from)
+    }
+    let before = if done.keeps_before { state.last.before } else { done.from }
+    state.last = Last {
+        id: done.id, command: .Some(done.command), stage: done.stage,
+        expected: done.frame, before, at_ns: done.at_ns,
+    }
+}
+
+pub fn commit_fullscreen(mut state: State, id: WindowId) {
+    leave_pairs(mut state, id)
+    state.last.command = .None
+    state.last.stage = 0
+}

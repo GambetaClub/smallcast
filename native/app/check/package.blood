@@ -3,9 +3,11 @@ Package {
     entry: "smallcast.check.main"
     deps: [
         Dep { name: "smallcast", allow_ffi: true, caps: [.Clock, .Fs, .Process, .Random, .Scheduler, .Stdio] }
+        Dep { name: "actions", source: .Path { path: "../../pkg/actions" }, allow_ffi: true }
         Dep { name: "forms", source: .Path { path: "../../pkg/forms" }, allow_ffi: true }
         Dep { name: "launcher", source: .Path { path: "../../pkg/launcher" }, allow_ffi: true }
         Dep { name: "look", source: .Path { path: "../../pkg/look" }, allow_ffi: true }
+        Dep { name: "monitor", source: .Path { path: "../../pkg/monitor" }, allow_ffi: true }
         Dep { name: "rank", source: .Path { path: "../../pkg/rank" }, allow_ffi: true }
         Dep { name: "reports", source: .Path { path: "../../pkg/reports" }, allow_ffi: true }
         Dep { name: "shortcuts", source: .Path { path: "../../pkg/shortcuts" } }

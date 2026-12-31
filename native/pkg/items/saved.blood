@@ -1,0 +1,118 @@
+namespace items
+
+priv struct Members { rest: Vec<store.Member> = [] }
+
+priv fn members(v: std.json.Value) -> Option<Members> {
+    let .Object { keys, values } = v else { return .None }
+    let out = Members {}
+    let seen = Set.new<str>()
+    for i in 0..keys.len() {
+        if seen.insert(keys[i].clone()) { out.rest.push(store.Member { key: keys[i].clone(), value: values[i].clone() }) }
+    }
+    .Some(out)
+}
+
+priv fn Members.take(mut m: Members, key: str) -> std.json.Value {
+    let .Some(i) = m.rest.find_index { x => x.key == key } else { return .Null }
+    let .Some(found) = m.rest.try_remove(i) else { return .Null }
+    let store.Member { value, .. } = move found
+    value
+}
+
+priv fn texts(v: std.json.Value) -> Option<Vec<str>> {
+    match v {
+        .List { items } => {
+            let out: Vec<str> = []
+            for i in 0..items.len() {
+                if items[i].as_str() is .Some(s) && !s.is_empty() && !out.contains(s) { out.push(s) }
+            }
+            .Some(out)
+        }
+        _ => .None,
+    }
+}
+
+priv fn flag(mut m: Members, key: str) -> bool { m.take(key).as_bool() ?? false }
+
+fn Prefs.read_row(mut p: Prefs, id: str, v: std.json.Value) {
+    let .Some(m) = members(v) else { return }
+    if texts(m.take("aliases")) is .Some(list) { for a in list { p.give_alias(id, a) } }
+    if members(m.take("shortcut")) is .Some(s) {
+        let key = s.take("key").as_u64() ?? std.u64.MAX
+        let cmd = flag(mut s, "cmd")
+        let shift = flag(mut s, "shift")
+        let ctrl = flag(mut s, "ctrl")
+        let opt = flag(mut s, "opt")
+        let label = s.take("label").as_str() ?? ""
+        if key < 128 {
+            let code = key.to_u32()
+            let mods = Mods { cmd, shift, ctrl, opt }
+            let shown = if !label.is_empty() { label } else if special(code) is .Some(name) { written(mods, name) } else if us_char(code) is .Some(c) { written(mods, key_name(c)) } else { "" }
+            let shortcut = shortcuts.Shortcut { key: code, cmd, shift, ctrl, opt, label: shown.clone() }
+            if !shown.is_empty() && bindable(shortcut) && own_shortcut(code, mods).is_none() && !p.would_be_too_many(id, p.shortcut_owner(code, mods).is_some()) {
+                let Members { rest } = move s
+                p.give_shortcut(id, shortcut, rest)
+            }
+        }
+    }
+    if !m.rest.is_empty() {
+        let i = p.row(id)
+        let Members { rest } = move m
+        p.rows[i].extra = rest
+    }
+}
+
+/// `.None`: not a JSON object, so the caller must not save over that file.
+pub fn Prefs.parse(bytes: [u8]) -> Option<Prefs> {
+    // Only `Doc` can refuse a lone surrogate, and only `Value.parse_bytes` keeps the text of a number.
+    let _ = std.json.Doc.parse_bytes_with(bytes, std.json.ParseOptions { surrogates: .Reject }) catch { std.json.Bad { .. } => { return .None } }
+    let v = std.json.Value.parse_bytes(bytes) catch { std.json.Bad { .. } => { return .None } }
+    let top = members(v)?
+    let p = Prefs {}
+    if members(top.take("rows")) is .Some(rows) {
+        for r in rows.rest { if !r.key.is_empty() { p.read_row(r.key, r.value) } }
+    }
+    p.pinned = texts(top.take("pins")) ?? []
+    p.hidden = texts(top.take("hidden")) ?? []
+    let chosen = top.take("fallbacks")
+    if texts(chosen) is .Some(ids) && (!ids.is_empty() || chosen.len() == 0) { p.chosen = .Some(ids) }
+    let Members { rest } = move top
+    p.extra = rest
+    p.tidy()
+    .Some(p)
+}
+
+priv fn text_list(items: Vec<str>) -> std.json.Value { .List { items: [ std.json.Value.Str { value: x.clone() } for x in items ].items } }
+
+priv fn row_json(r: Row) -> Option<std.json.Value> {
+    if r.aliases.is_empty() && r.shortcut.is_none() && r.extra.is_empty() { return .None }
+    let o = std.json.object()
+    if !r.aliases.is_empty() { o.push("aliases", text_list(r.aliases)) }
+    if r.shortcut is .Some(s) {
+        let k = std.json.object()
+        k.push("key", std.json.Value.from_u64(s.key.to_u64()))
+        if s.cmd { k.push("cmd", .Bool { value: true }) }
+        if s.shift { k.push("shift", .Bool { value: true }) }
+        if s.ctrl { k.push("ctrl", .Bool { value: true }) }
+        if s.opt { k.push("opt", .Bool { value: true }) }
+        k.push("label", .Str { value: s.label.clone() })
+        for m in r.shortcut_extra { k.push(m.key, m.value) }
+        o.push("shortcut", k.finish())
+    }
+    for m in r.extra { o.push(m.key, m.value) }
+    .Some(o.finish())
+}
+
+pub fn Prefs.text(p: Prefs) -> std.bytes.Bytes {
+    let rows = std.json.object()
+    for r in p.rows { if row_json(r) is .Some(v) { rows.push(r.id, v) } }
+    let o = std.json.object()
+    o.push("rows", rows.finish())
+    o.push("pins", text_list(p.pinned))
+    o.push("hidden", text_list(p.hidden))
+    if p.chosen is .Some(ids) { o.push("fallbacks", text_list(ids)) }
+    for m in p.extra { o.push(m.key, m.value) }
+    let out = std.bytes.Bytes.new()
+    std.json.encode_pretty_into(o.finish(), std.json.PrettyOptions { max_output: std.u64.MAX }, mut out)
+    out
+}

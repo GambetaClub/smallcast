@@ -60,7 +60,7 @@ priv fn title_of(p: smallcast.Panel, row: u64) -> str {
 
 priv fn screen_of(p: smallcast.Panel) -> str {
     if p.palette.form is .Some(f) { return ", form \"${f.name.value}\" \"${f.text.text()}\" \"${f.url.value}\", on the name ${f.stop == .Name}, saving ${f.saving}, asking ${f.confirming}, error \"${f.error}\"" }
-    if p.palette.launcher.view is .Palette { "" } else { ", another screen" }
+    "${if p.palette.launcher.view is .Palette { "" } else { ", another screen" }}${if p.palette.menu.open { ", menu ${titles(p)}" } else { "" }}"
 }
 
 pub fn Rig.expect(mut r: Rig, desk: smallcast.Desk, what: str, holds: |smallcast.Panel| -> bool) needs { smallcast.Front, std.sys.Stdio } {
@@ -87,7 +87,7 @@ priv fn settle(mut r: Rig, desk: smallcast.Desk, ms: u64) needs { smallcast.Fron
 }
 
 pub fn main() -> u8 {
-    let failed = provide { std.sys.Host, std.tasks.PoolTasks, std.sys.ProcSys, ui.WindowHost, smallcast.NativeSys, rank.Libm, Keys, Mac, smallcast.Typist.Counter } {
+    let failed = provide { std.sys.Host, std.tasks.PoolTasks, std.sys.ProcSys, ui.WindowHost, smallcast.NativeSys, rank.Libm, Keys, Mac, smallcast.Typist.Counter, smallcast.Machine.MadeUp } {
         let args = std.os.args()
         let start_of: Option<str> = if args.len() == 2 && args[0] == "start" { .Some(args[1].clone()) } else { .None }
         if start_of is .Some(what) && what == "hidden" { Mac.start_hidden() }
@@ -117,10 +117,13 @@ pub fn main() -> u8 {
             } else {
                 script(mut rig, desk)
                 lists(mut rig, desk)
+                action_menus(mut rig, desk)
                 snippet_forms(mut rig, desk)
                 quicklink_forms(mut rig, desk)
                 form_troubles(mut rig, desk)
                 report_screens(mut rig, desk)
+                monitor_screens(mut rig, desk)
+                process_menus(mut rig, desk)
                 preferences_screen(mut rig, desk)
                 asking(mut rig, desk)
                 trouble(mut rig, desk)

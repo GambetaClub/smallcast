@@ -1,0 +1,125 @@
+namespace items
+
+priv const ALIAS_MAX: u64 = 16
+priv const DRAFT_MAX: u64 = 128
+
+pub fn normalize(raw: str) -> str { std.text.lower(std.text.trim(raw)) }
+
+pub fn alias_list(draft: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in draft.split(",") {
+        let a = normalize(part)
+        if !a.is_empty() && !out.contains(a) { out.push(a) }
+    }
+    out
+}
+
+pub fn typed_draft(text: str) -> str {
+    let all: str = ""
+    for c in text.chars() { if c >= ' ' && c != 0x7f { all.push(std.text.from_scalar(c)) } }
+    let out: str = ""
+    let alias: str = ""
+    let full = false
+    let i: u64 = 0
+    while i < all.len() && out.len() < DRAFT_MAX {
+        let next = std.text.next_grapheme(all, i)
+        let c = all[i..next]
+        if c == "," {
+            out.push(c)
+            alias = ""
+            full = false
+        } else if !full {
+            if out.len() + c.len() > DRAFT_MAX { break }
+            let longer = "$alias$c"
+            if std.text.trim(longer).len() <= ALIAS_MAX {
+                out.push(c)
+                alias = longer
+            } else {
+                full = true
+            }
+        }
+        i = next
+    }
+    out
+}
+
+pub fn Prefs.aliases(p: Prefs, id: str) -> Vec<str> {
+    if p.find(id) is .Some(i) { p.rows[i].aliases.clone() } else { [] }
+}
+
+pub fn Prefs.alias_owner(p: Prefs, alias: str) -> Option<str> {
+    for r in p.rows {
+        if r.aliases.contains(alias) { return .Some(r.id.clone()) }
+    }
+    .None
+}
+
+pub struct Alias { pub alias: str, pub id: str }
+
+pub fn Prefs.all_aliases(p: Prefs) -> Vec<Alias> {
+    let out: Vec<Alias> = []
+    for r in p.rows { for a in r.aliases { out.push(Alias { alias: a.clone(), id: r.id.clone() }) } }
+    out.sort_by { a, b => std.Ord.cmp(a.alias, b.alias) }
+    out
+}
+
+priv fn without(list: Vec<str>, gone: str) -> Vec<str> { [ x.clone() for x in list if x != gone ] }
+
+fn Prefs.give_alias(mut p: Prefs, id: str, raw: str) {
+    let a = normalize(raw)
+    if id.is_empty() || a.is_empty() || a.len() > ALIAS_MAX { return }
+    let i = p.row(id)
+    if p.rows[i].aliases.contains(a) { return }
+    for n in 0..p.rows.len() {
+        if p.rows[n].aliases.contains(a) { p.rows[n].aliases = without(p.rows[n].aliases, a) }
+    }
+    p.rows[i].aliases.push(a)
+}
+
+pub fn Prefs.add_alias(mut p: Prefs, id: str, alias: str) {
+    p.give_alias(id, alias)
+    p.tidy()
+}
+
+pub fn Prefs.set_aliases(mut p: Prefs, id: str, aliases: Vec<str>) {
+    if p.find(id) is .Some(i) { p.rows[i].aliases = [] }
+    for a in aliases { p.give_alias(id, a) }
+    p.tidy()
+}
+
+pub fn Prefs.remove_alias(mut p: Prefs, id: str, alias: str) -> bool {
+    let a = normalize(alias)
+    let .Some(i) = p.find(id) else { return false }
+    let before = p.rows[i].aliases.len()
+    p.rows[i].aliases = without(p.rows[i].aliases, a)
+    let removed = p.rows[i].aliases.len() < before
+    p.tidy()
+    removed
+}
+
+pub fn Prefs.clear_aliases(mut p: Prefs, id: str) -> bool {
+    let .Some(i) = p.find(id) else { return false }
+    let had = !p.rows[i].aliases.is_empty()
+    p.rows[i].aliases = []
+    p.tidy()
+    had
+}
+
+pub enum Verdict {
+    Save { aliases: Vec<str> },
+    Clear,
+    Unchanged,
+    Taken { alias: str, owner: str },
+    TooLong { alias: str },
+}
+
+pub fn Prefs.verdict(p: Prefs, id: str, draft: str) -> Verdict {
+    let list = alias_list(draft)
+    if list.is_empty() { return .Clear }
+    for a in list {
+        if a.len() > ALIAS_MAX { return .TooLong { alias: a.clone() } }
+        if p.alias_owner(a) is .Some(owner) && owner != id { return .Taken { alias: a.clone(), owner } }
+    }
+    if list == p.aliases(id) { return .Unchanged }
+    .Save { aliases: list }
+}

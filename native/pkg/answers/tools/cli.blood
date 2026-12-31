@@ -1,0 +1,92 @@
+namespace answers.tools
+
+priv const FIELD: str = "\u{1f}"
+
+priv fn kind_name(kind: answers.Kind) -> str {
+    match kind {
+        .Color => "Color",
+        .Contrast => "Contrast",
+        .Timestamp => "Timestamp",
+        .Date => "Date",
+        .WorldClock => "WorldClock",
+        .TimeZone => "TimeZone",
+        .Sum => "Sum",
+        .Conversion => "Conversion",
+    }
+}
+
+pub fn read_style(clock: str, dates: str, numbers: str) -> answers.Style {
+    answers.Style {
+        hour24: clock == "24",
+        dates: match dates { "dmy" => .DayMonth, "ymd" => .YearMonth, _ => .MonthDay },
+        numbers: match numbers { "." => .DotComma, " " => .SpaceComma, "'" => .ApostropheDot, _ => .CommaDot },
+    }
+}
+
+// An offset in seconds, the path of a zone file, or a POSIX rule.
+pub fn read_zone(text: str) -> Option<answers.Zone> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    if text.starts_with("/") { return answers.Zone.from_file(std.sys.Fs.read(text)?) }
+    if text.contains(",") { return answers.Zone.from_rule(text) }
+    .Some(answers.Zone.fixed(std.num.parse_i64(text)?))
+}
+
+pub fn unescape(s: str) -> str { s.replace("\\t", "\t").replace("\\n", "\n").replace("\\r", "\r").replace("\\\\", "\\") }
+
+priv struct Query { text: str, now_s: i64, zone: str, style: answers.Style }
+
+priv fn read_queries(path: str) -> Vec<Query> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let queries: Vec<Query> = []
+    for line in std.sys.Fs.read_text(path)?.split("\n") {
+        if line.is_empty() { continue }
+        let c = line.split("\t")
+        queries.push(Query { text: unescape(c[5]), now_s: std.num.parse_i64(c[0])?, zone: c[1].clone(), style: read_style(c[2], c[3], c[4]) })
+    }
+    queries
+}
+
+priv fn print_answers(queries: Vec<Query>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let out = std.bytes.Bytes.new()
+    let zone = answers.Zone.fixed(0)
+    let zone_text = "0"
+    for q in queries {
+        if q.zone != zone_text {
+            zone = read_zone(q.zone)? ?? return 2
+            zone_text = q.zone.clone()
+        }
+        if answers.answer(q.text, q.now_s, zone, q.style) is .Some(a) {
+            out.push_str("${kind_name(a.kind)}$FIELD${a.display}$FIELD${a.copy}$FIELD${a.label}$FIELD${a.detail}")
+        }
+        out.push_byte('\n')
+    }
+    std.sys.Stdio.write_out(out)?
+    0
+}
+
+// Prints the nanoseconds of one call and its allocations for each query, over `rounds` calls in a row.
+priv fn time_each(queries: Vec<Query>, zone: answers.Zone, rounds: u64) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let out = std.bytes.Bytes.new()
+    for q in queries {
+        let allocations = std.perf.heap_allocs()
+        let start = std.perf.now_ns()
+        for _ in 0..rounds { answers.answer(q.text, q.now_s, zone, q.style).is_some().black_box() }
+        let ns = std.perf.now_ns() - start
+        out.push_str("${ns.to_f64() / rounds.to_f64()}\t${(std.perf.heap_allocs() - allocations) / rounds}\n")
+    }
+    std.sys.Stdio.write_out(out)?
+}
+
+// FILE prints the answers to its "instant, zone, 12|24, mdy|dmy|ymd, separator, text" lines, or an empty line for none.
+// FILE each N times every query; FILE all N answers the whole list N times, for a clock outside the program.
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let args = std.os.args()
+    let queries = read_queries(args[0])?
+    if args.len() < 3 { return print_answers(queries)? }
+    let zone = read_zone(queries[0].zone)? ?? return 2
+    let rounds = std.num.parse_u64(args[2])?
+    if args[1] == "each" {
+        time_each(queries, zone, rounds)?
+    } else {
+        for _ in 0..rounds { for q in queries { answers.answer(q.text, q.now_s, zone, q.style).is_some().black_box() } }
+    }
+    0
+}

@@ -1,0 +1,333 @@
+namespace answers
+
+@derive(Eq, Copy)
+priv enum Season { Never, America, Europe, Israel, Egypt, Australia, NewZealand }
+
+struct City { name: str, minutes: i64, season: Season = .Never, spelled: str }
+
+// A clock change on the given weekday of the given week (5 = last), in seconds after local midnight.
+@derive(Copy)
+struct Turn { month: i64 = 0, week: i64 = 0, weekday: i64 = 0, second: i64 = 0 }
+
+@derive(Copy)
+struct Rule { standard: i64, summer: i64, starts: Turn = Turn {}, ends: Turn = Turn {} }
+
+pub struct Zone { priv instants: Vec<i64>, priv offsets: Vec<i64>, priv earliest: i64, priv rule: Rule }
+
+priv const CITIES: [City; 151] = [
+    City { name: "UTC", minutes: 0, spelled: "utc|z|zulu" },
+    City { name: "GMT", minutes: 0, spelled: "gmt" },
+    City { name: "Hawaii", minutes: -600, spelled: "hawaii|honolulu" },
+    City { name: "HST", minutes: -600, spelled: "hst" },
+    City { name: "Alaska", minutes: -540, season: .America, spelled: "alaska|anchorage" },
+    City { name: "AKST", minutes: -540, spelled: "akst" },
+    City { name: "AKDT", minutes: -480, spelled: "akdt" },
+    City { name: "PST", minutes: -480, spelled: "pst" },
+    City { name: "PDT", minutes: -420, spelled: "pdt" },
+    City { name: "Pacific Time", minutes: -480, season: .America, spelled: "pt|pacific" },
+    City { name: "San Francisco", minutes: -480, season: .America, spelled: "sf|san francisco" },
+    City { name: "Los Angeles", minutes: -480, season: .America, spelled: "la|los angeles" },
+    City { name: "California", minutes: -480, season: .America, spelled: "california|ca" },
+    City { name: "San Diego", minutes: -480, season: .America, spelled: "san diego" },
+    City { name: "Portland", minutes: -480, season: .America, spelled: "portland|oregon" },
+    City { name: "Seattle", minutes: -480, season: .America, spelled: "seattle|washington" },
+    City { name: "Las Vegas", minutes: -480, season: .America, spelled: "las vegas|vegas" },
+    City { name: "Vancouver", minutes: -420, spelled: "vancouver" },
+    City { name: "MST", minutes: -420, spelled: "mst" },
+    City { name: "MDT", minutes: -360, spelled: "mdt" },
+    City { name: "Mountain Time", minutes: -420, season: .America, spelled: "mt|mountain" },
+    City { name: "Denver", minutes: -420, season: .America, spelled: "denver|colorado" },
+    City { name: "Salt Lake City", minutes: -420, season: .America, spelled: "salt lake city|utah" },
+    City { name: "Calgary", minutes: -360, spelled: "calgary" },
+    City { name: "Phoenix", minutes: -420, spelled: "phoenix|arizona" },
+    City { name: "CST", minutes: -360, spelled: "cst" },
+    City { name: "CDT", minutes: -300, spelled: "cdt" },
+    City { name: "Central Time", minutes: -360, season: .America, spelled: "ct|central" },
+    City { name: "Chicago", minutes: -360, season: .America, spelled: "chicago" },
+    City { name: "Austin", minutes: -360, season: .America, spelled: "austin|texas" },
+    City { name: "Dallas", minutes: -360, season: .America, spelled: "dallas" },
+    City { name: "Houston", minutes: -360, season: .America, spelled: "houston" },
+    City { name: "Mexico City", minutes: -360, spelled: "mexico|mexico city" },
+    City { name: "Costa Rica", minutes: -360, spelled: "costa rica" },
+    City { name: "EST", minutes: -300, spelled: "est" },
+    City { name: "EDT", minutes: -240, spelled: "edt" },
+    City { name: "Eastern Time", minutes: -300, season: .America, spelled: "et|eastern" },
+    City { name: "New York", minutes: -300, season: .America, spelled: "nyc|ny|new york" },
+    City { name: "Boston", minutes: -300, season: .America, spelled: "boston" },
+    City { name: "Miami", minutes: -300, season: .America, spelled: "miami|florida" },
+    City { name: "Atlanta", minutes: -300, season: .America, spelled: "atlanta|georgia" },
+    City { name: "Washington, DC", minutes: -300, season: .America, spelled: "dc|washington dc" },
+    City { name: "Philadelphia", minutes: -300, season: .America, spelled: "philadelphia|philly" },
+    City { name: "Detroit", minutes: -300, season: .America, spelled: "detroit" },
+    City { name: "Toronto", minutes: -300, season: .America, spelled: "toronto" },
+    City { name: "Montreal", minutes: -300, season: .America, spelled: "montreal" },
+    City { name: "Ottawa", minutes: -300, season: .America, spelled: "ottawa" },
+    City { name: "Colombia", minutes: -300, spelled: "colombia|bogota" },
+    City { name: "Peru", minutes: -300, spelled: "peru|lima" },
+    City { name: "Puerto Rico", minutes: -240, spelled: "puerto rico" },
+    City { name: "Brazil", minutes: -180, spelled: "brazil|sao paulo|rio" },
+    City { name: "Argentina", minutes: -180, spelled: "argentina|buenos aires" },
+    City { name: "Iceland", minutes: 0, spelled: "iceland|reykjavik" },
+    City { name: "London", minutes: 0, season: .Europe, spelled: "london|uk|united kingdom|britain|england|scotland" },
+    City { name: "Dublin", minutes: 0, season: .Europe, spelled: "dublin|ireland" },
+    City { name: "Portugal", minutes: 0, season: .Europe, spelled: "portugal|lisbon" },
+    City { name: "BST", minutes: 60, spelled: "bst" },
+    City { name: "WET", minutes: 0, spelled: "wet" },
+    City { name: "WEST", minutes: 60, spelled: "west" },
+    City { name: "CET", minutes: 60, spelled: "cet" },
+    City { name: "CEST", minutes: 120, spelled: "cest" },
+    City { name: "Italy", minutes: 60, season: .Europe, spelled: "italy" },
+    City { name: "Rome", minutes: 60, season: .Europe, spelled: "rome" },
+    City { name: "Milan", minutes: 60, season: .Europe, spelled: "milan" },
+    City { name: "Venice", minutes: 60, season: .Europe, spelled: "venice" },
+    City { name: "Florence", minutes: 60, season: .Europe, spelled: "florence" },
+    City { name: "Naples", minutes: 60, season: .Europe, spelled: "naples" },
+    City { name: "France", minutes: 60, season: .Europe, spelled: "france" },
+    City { name: "Paris", minutes: 60, season: .Europe, spelled: "paris" },
+    City { name: "Germany", minutes: 60, season: .Europe, spelled: "germany" },
+    City { name: "Berlin", minutes: 60, season: .Europe, spelled: "berlin" },
+    City { name: "Munich", minutes: 60, season: .Europe, spelled: "munich" },
+    City { name: "Frankfurt", minutes: 60, season: .Europe, spelled: "frankfurt" },
+    City { name: "Spain", minutes: 60, season: .Europe, spelled: "spain" },
+    City { name: "Madrid", minutes: 60, season: .Europe, spelled: "madrid" },
+    City { name: "Barcelona", minutes: 60, season: .Europe, spelled: "barcelona" },
+    City { name: "Netherlands", minutes: 60, season: .Europe, spelled: "netherlands|holland" },
+    City { name: "Amsterdam", minutes: 60, season: .Europe, spelled: "amsterdam" },
+    City { name: "Switzerland", minutes: 60, season: .Europe, spelled: "switzerland" },
+    City { name: "Zurich", minutes: 60, season: .Europe, spelled: "zurich" },
+    City { name: "Geneva", minutes: 60, season: .Europe, spelled: "geneva" },
+    City { name: "Austria", minutes: 60, season: .Europe, spelled: "austria|vienna" },
+    City { name: "Belgium", minutes: 60, season: .Europe, spelled: "belgium|brussels" },
+    City { name: "Sweden", minutes: 60, season: .Europe, spelled: "sweden" },
+    City { name: "Stockholm", minutes: 60, season: .Europe, spelled: "stockholm" },
+    City { name: "Norway", minutes: 60, season: .Europe, spelled: "norway|oslo" },
+    City { name: "Denmark", minutes: 60, season: .Europe, spelled: "denmark|copenhagen" },
+    City { name: "Poland", minutes: 60, season: .Europe, spelled: "poland|warsaw" },
+    City { name: "Prague", minutes: 60, season: .Europe, spelled: "czechia|czech republic|prague" },
+    City { name: "Hungary", minutes: 60, season: .Europe, spelled: "hungary|budapest" },
+    City { name: "Croatia", minutes: 60, season: .Europe, spelled: "croatia|zagreb" },
+    City { name: "Nigeria", minutes: 60, spelled: "nigeria|lagos" },
+    City { name: "Morocco", minutes: 0, spelled: "morocco|casablanca" },
+    City { name: "EET", minutes: 120, spelled: "eet" },
+    City { name: "EEST", minutes: 180, spelled: "eest" },
+    City { name: "Finland", minutes: 120, season: .Europe, spelled: "finland|helsinki" },
+    City { name: "Greece", minutes: 120, season: .Europe, spelled: "greece|athens" },
+    City { name: "Romania", minutes: 120, season: .Europe, spelled: "romania|bucharest" },
+    City { name: "Bulgaria", minutes: 120, season: .Europe, spelled: "bulgaria|sofia" },
+    City { name: "Ukraine", minutes: 120, season: .Europe, spelled: "ukraine|kyiv" },
+    City { name: "Israel", minutes: 120, season: .Israel, spelled: "israel|tel aviv|jerusalem" },
+    City { name: "South Africa", minutes: 120, spelled: "south africa|johannesburg|cape town" },
+    City { name: "Egypt", minutes: 120, season: .Egypt, spelled: "egypt|cairo|africa/cairo" },
+    City { name: "Turkey", minutes: 180, spelled: "turkey|istanbul" },
+    City { name: "Saudi Arabia", minutes: 180, spelled: "saudi|saudi arabia|riyadh" },
+    City { name: "Qatar", minutes: 180, spelled: "qatar|doha" },
+    City { name: "Kenya", minutes: 180, spelled: "kenya|nairobi" },
+    City { name: "Moscow", minutes: 180, spelled: "moscow" },
+    City { name: "Dubai", minutes: 240, spelled: "dubai|uae|abu dhabi" },
+    City { name: "GST", minutes: 240, spelled: "gst" },
+    City { name: "Pakistan", minutes: 300, spelled: "pakistan|karachi" },
+    City { name: "India", minutes: 330, spelled: "india" },
+    City { name: "IST", minutes: 330, spelled: "ist" },
+    City { name: "Mumbai", minutes: 330, spelled: "mumbai" },
+    City { name: "Bangalore", minutes: 330, spelled: "bangalore|bengaluru" },
+    City { name: "Delhi", minutes: 330, spelled: "delhi|new delhi" },
+    City { name: "Sri Lanka", minutes: 330, spelled: "sri lanka|colombo" },
+    City { name: "Nepal", minutes: 345, spelled: "nepal|kathmandu" },
+    City { name: "Bangladesh", minutes: 360, spelled: "bangladesh|dhaka" },
+    City { name: "Thailand", minutes: 420, spelled: "thailand|bangkok" },
+    City { name: "Vietnam", minutes: 420, spelled: "vietnam|hanoi|ho chi minh" },
+    City { name: "Jakarta", minutes: 420, spelled: "indonesia|jakarta" },
+    City { name: "Bali", minutes: 480, spelled: "bali" },
+    City { name: "Singapore", minutes: 480, spelled: "singapore" },
+    City { name: "SGT", minutes: 480, spelled: "sgt" },
+    City { name: "Malaysia", minutes: 480, spelled: "malaysia|kuala lumpur" },
+    City { name: "Philippines", minutes: 480, spelled: "philippines|manila" },
+    City { name: "Taiwan", minutes: 480, spelled: "taiwan|taipei" },
+    City { name: "Hong Kong", minutes: 480, spelled: "hk|hong kong" },
+    City { name: "China", minutes: 480, spelled: "china" },
+    City { name: "Beijing", minutes: 480, spelled: "beijing" },
+    City { name: "Shanghai", minutes: 480, spelled: "shanghai" },
+    City { name: "Shenzhen", minutes: 480, spelled: "shenzhen" },
+    City { name: "Perth", minutes: 480, spelled: "perth" },
+    City { name: "Japan", minutes: 540, spelled: "japan" },
+    City { name: "Tokyo", minutes: 540, spelled: "tokyo" },
+    City { name: "Osaka", minutes: 540, spelled: "osaka" },
+    City { name: "Kyoto", minutes: 540, spelled: "kyoto" },
+    City { name: "JST", minutes: 540, spelled: "jst" },
+    City { name: "South Korea", minutes: 540, spelled: "korea|south korea" },
+    City { name: "Seoul", minutes: 540, spelled: "seoul" },
+    City { name: "KST", minutes: 540, spelled: "kst" },
+    City { name: "Adelaide", minutes: 570, season: .Australia, spelled: "adelaide" },
+    City { name: "Brisbane", minutes: 600, spelled: "brisbane" },
+    City { name: "Sydney", minutes: 600, season: .Australia, spelled: "australia|sydney" },
+    City { name: "Melbourne", minutes: 600, season: .Australia, spelled: "melbourne" },
+    City { name: "AEST", minutes: 600, spelled: "aest" },
+    City { name: "AEDT", minutes: 660, spelled: "aedt" },
+    City { name: "New Zealand", minutes: 720, season: .NewZealand, spelled: "new zealand|nz|auckland|wellington" },
+    City { name: "NZST", minutes: 720, spelled: "nzst" },
+    City { name: "NZDT", minutes: 780, spelled: "nzdt" },
+]
+
+fn City.rule(c: City) -> Rule {
+    let standard = c.minutes * 60
+    let (starts, ends) = match c.season {
+        .Never => return Rule { standard, summer: standard },
+        .America => (Turn { month: 3, week: 2, second: 7200 }, Turn { month: 11, week: 1, second: 7200 }),
+        // The EU changes everywhere at 01:00 UTC.
+        .Europe => (Turn { month: 3, week: 5, second: standard + 3600 }, Turn { month: 10, week: 5, second: standard + 7200 }),
+        // tzdb writes the Friday before the last Sunday of March as Thursday 26:00.
+        .Israel => (Turn { month: 3, week: 4, weekday: 4, second: 93600 }, Turn { month: 10, week: 5, second: 7200 }),
+        .Egypt => (Turn { month: 4, week: 5, weekday: 5 }, Turn { month: 10, week: 5, weekday: 4, second: 86400 }),
+        .Australia => (Turn { month: 10, week: 1, second: 7200 }, Turn { month: 4, week: 1, second: 10800 }),
+        .NewZealand => (Turn { month: 9, week: 5, second: 7200 }, Turn { month: 4, week: 1, second: 10800 }),
+    }
+    Rule { standard, summer: standard + 3600, starts, ends }
+}
+
+priv fn Turn.second_in(t: Turn, year: i64) -> i64 {
+    let first = days_from(year, t.month, 1)
+    let day = floor_mod(t.weekday - weekday_of(first), 7) + 7 * (t.week - 1)
+    if day >= month_length(year, t.month) { day -= 7 }
+    (first + day) * DAY + t.second
+}
+
+fn Rule.offset_at(r: Rule, instant: i64) -> i64 {
+    if r.summer == r.standard { return r.standard }
+    let year = day_of(floor_div(instant + r.standard, DAY)).year
+    let begins = r.starts.second_in(year) - r.standard
+    let stops = r.ends.second_in(year) - r.summer
+    let is_summer = if begins < stops { instant >= begins && instant < stops } else { instant >= begins || instant < stops }
+    if is_summer { r.summer } else { r.standard }
+}
+
+pub fn Zone.fixed(offset_s: i64) -> Zone {
+    Zone { instants: [], offsets: [], earliest: offset_s, rule: Rule { standard: offset_s, summer: offset_s } }
+}
+
+pub fn Zone.offset_at(z: Zone, instant: i64) -> i64 {
+    let count = z.instants.len()
+    if count == 0 || instant >= z.instants[count - 1] { return z.rule.offset_at(instant) }
+    if instant < z.instants[0] { return z.earliest }
+    let low: u64 = 0
+    let high = count
+    while high - low > 1 {
+        let middle = (low + high) / 2
+        if z.instants[middle] <= instant { low = middle } else { high = middle }
+    }
+    z.offsets[low]
+}
+
+priv fn big_endian(b: [u8], at: u64, width: u64) -> i64 {
+    let v: i64 = if b[at] >= 128 { -1 } else { 0 }
+    for i in at..at + width { v = v * 256 + b[i].to_i64() }
+    v
+}
+
+@derive(Copy)
+priv struct Counts { types: u64, letters: u64, leaps: u64, times: u64, standards: u64, universals: u64 }
+
+priv fn count_at(b: [u8], at: u64) -> u64 { std.num.max(big_endian(b, at, 4), 0).to_u64() }
+
+priv fn read_counts(b: [u8], at: u64) -> Option<Counts> {
+    if !has(b, at, "TZif") || at + 44 > b.len() { return .None }
+    .Some(Counts {
+        universals: count_at(b, at + 20), standards: count_at(b, at + 24), leaps: count_at(b, at + 28),
+        times: count_at(b, at + 32), types: count_at(b, at + 36), letters: count_at(b, at + 40),
+    })
+}
+
+priv fn Counts.size(c: Counts, width: u64) -> u64 { c.times * (width + 1) + c.types * 6 + c.letters + c.leaps * (width + 4) + c.standards + c.universals }
+
+// The bytes of a system zone file such as /etc/localtime (TZif version 2 or later, RFC 9636).
+pub fn Zone.from_file(b: [u8]) -> Option<Zone> {
+    let old = read_counts(b, 0) ?? return .None
+    let header = 44 + old.size(4)
+    let c = read_counts(b, header) ?? return .None
+    let times = header + 44
+    let kinds = times + c.times * 8
+    let types = kinds + c.times
+    let footer = times + c.size(8)
+    if footer >= b.len() || b[footer] != '\n' || c.types == 0 { return .None }
+    let z = Zone.fixed(big_endian(b, types, 4))
+    for i in 0..c.times {
+        z.instants.push(big_endian(b, times + 8 * i, 8))
+        z.offsets.push(big_endian(b, types + 6 * b[kinds + i].to_u64(), 4))
+    }
+    let end = footer + 1
+    while end < b.len() && b[end] != '\n' { end += 1 }
+    if end > footer + 1 {
+        z.rule = read_rule(b[footer + 1..end]) ?? return .None
+    } else if c.times > 0 {
+        let last = z.offsets[c.times - 1]
+        z.rule = Rule { standard: last, summer: last }
+    }
+    .Some(z)
+}
+
+// A POSIX TZ rule such as EST5EDT,M3.2.0,M11.1.0.
+pub fn Zone.from_rule(text: str) -> Option<Zone> {
+    let rule = read_rule(text) ?? return .None
+    .Some(Zone { instants: [], offsets: [], earliest: rule.standard, rule })
+}
+
+priv fn skip_name(s: [u8], from: u64) -> u64 {
+    if from < s.len() && s[from] == '<' {
+        let at = from
+        while at < s.len() && s[at] != '>' { at += 1 }
+        return at + 1
+    }
+    skip_letters(s, from)
+}
+
+priv fn read_int(s: [u8], mut at: u64) -> i64 {
+    let n: i64 = 0
+    while at < s.len() && is_digit(s[at]) && n < 1000 {
+        n = n * 10 + (s[at] - '0').to_i64()
+        at += 1
+    }
+    n
+}
+
+priv fn read_time(s: [u8], mut at: u64) -> i64 {
+    let negative = at < s.len() && s[at] == '-'
+    if at < s.len() && (s[at] == '-' || s[at] == '+') { at += 1 }
+    let total = read_int(s, mut at) * 3600
+    let unit: i64 = 60
+    while at < s.len() && s[at] == ':' {
+        at += 1
+        total += read_int(s, mut at) * unit
+        unit = unit / 60
+    }
+    if negative { -total } else { total }
+}
+
+priv fn read_turn(s: [u8], mut at: u64) -> Option<Turn> {
+    if !has(s, at, ",M") { return .None }
+    at += 2
+    let month = read_int(s, mut at)
+    at += 1
+    let week = read_int(s, mut at)
+    at += 1
+    let weekday = read_int(s, mut at)
+    let second: i64 = 7200
+    if at < s.len() && s[at] == '/' {
+        at += 1
+        second = read_time(s, mut at)
+    }
+    if month < 1 || month > 12 || week < 1 || week > 5 || weekday > 6 { return .None }
+    .Some(Turn { month, week, weekday, second })
+}
+
+priv fn read_rule(s: [u8]) -> Option<Rule> {
+    let at = skip_name(s, 0)
+    if at == 0 || at >= s.len() { return .None }
+    let standard = 0 - read_time(s, mut at)
+    if at == s.len() { return .Some(Rule { standard, summer: standard }) }
+    at = skip_name(s, at)
+    let summer = standard + 3600
+    if at < s.len() && s[at] != ',' { summer = 0 - read_time(s, mut at) }
+    let starts = read_turn(s, mut at) ?? return .None
+    let ends = read_turn(s, mut at) ?? return .None
+    if at != s.len() { return .None }
+    .Some(Rule { standard, summer, starts, ends })
+}

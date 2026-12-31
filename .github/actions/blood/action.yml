@@ -4,10 +4,13 @@ runs:
   using: composite
   steps:
     - shell: bash
-      env:
-        ARCHIVE: blood-0.0.19-macos-arm64.tar.gz
-        SHA256: 7cbb55dae59d7224e2d1fb1c6a204a4d360105c258f7a8a0e463637ced922128
       run: |
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          macOS-ARM64) host=macos-arm64 SHA256=7cbb55dae59d7224e2d1fb1c6a204a4d360105c258f7a8a0e463637ced922128 ;;
+          Linux-X64) host=linux-x86_64 SHA256=1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8 ;;
+          *) echo "no pinned Blood for $RUNNER_OS-$RUNNER_ARCH" >&2; exit 1 ;;
+        esac
+        ARCHIVE=blood-0.0.19-$host.tar.gz
         cd "$RUNNER_TEMP"
         curl -fsSL --retry 3 -O "https://github.com/anomalyco/blood/releases/download/v0.0.19/$ARCHIVE"
         echo "$SHA256  $ARCHIVE" | shasum -a 256 -c

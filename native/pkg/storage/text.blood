@@ -1,0 +1,76 @@
+namespace storage
+
+/// `412 B`, `18.4 KB`, `310.2 MB`, `1.4 GB`, `2.1 TB`.
+pub fn size_label(bytes: u64) -> str {
+    if bytes >= 1_000_000_000_000 {
+        let tenths = (bytes + 50_000_000_000) / 100_000_000_000
+        return "${tenths / 10}.${tenths % 10} TB"
+    }
+    if bytes < 1000 { return "$bytes B" }
+    if bytes < 1_000_000 {
+        let tenths = (bytes * 10 + 500) / 1000
+        return if tenths >= 1000 { "${(bytes + 500) / 1000} KB" } else { "${tenths / 10}.${tenths % 10} KB" }
+    }
+    if bytes < 1_000_000_000 {
+        let tenths = (bytes + 50_000) / 100_000
+        return if tenths >= 1000 { "${(bytes + 500_000) / 1_000_000} MB" } else { "${tenths / 10}.${tenths % 10} MB" }
+    }
+    let tenths = (bytes / 1_000_000 * 10 + 500) / 1000
+    "${tenths / 10}.${tenths % 10} GB"
+}
+
+pub fn commas(n: u64) -> str {
+    let digits = "$n"
+    let out = ""
+    for i: u64 in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i + 1])
+    }
+    out
+}
+
+pub fn age_label(scanned_at_s: i64, now_s: i64) -> str {
+    if scanned_at_s <= 0 || now_s < scanned_at_s { return "" }
+    let age = now_s - scanned_at_s
+    if age < 60 { return "Scanned just now" }
+    let mins = age / 60
+    if mins < 60 { return "Scanned ${mins}m ago" }
+    "Scanned ${mins / 60}h ago"
+}
+
+pub fn skip_detail(skipped: u64, denied: u64, unreadable: u64, deep: u64) -> str {
+    if skipped == 0 { return "" }
+    let parts: Vec<str> = []
+    if denied > 0 { parts.push(if denied == 1 { "1 needs permission" } else { "$denied need permission" }) }
+    if unreadable > 0 { parts.push("$unreadable unreadable") }
+    if deep > 0 { parts.push("$deep nested too deeply") }
+    let known = denied + unreadable + deep
+    if known < skipped {
+        let rest = skipped - known
+        parts.push(if rest == 1 { "1 reason unknown" } else { "$rest reasons unknown" })
+    }
+    if parts.len() == 0 { return "${commas(skipped)} skipped" }
+    "${commas(skipped)} skipped: ${std.text.join(parts, ", ")}"
+}
+
+/// The inverse of the escaping of names in a scan's lines.
+pub fn unescape(field: str) -> str {
+    if !field.contains("\\") { return field.clone() }
+    let out = std.bytes.Bytes.with_capacity(field.len())
+    let i: u64 = 0
+    while i < field.len() {
+        let c = field.byte(i)
+        if c == '\\' && i + 1 < field.len() {
+            let e = field.byte(i + 1)
+            if e == 't' { out.push_byte('\t') }
+            else if e == 'n' { out.push_byte('\n') }
+            else if e == 'r' { out.push_byte('\r') }
+            else { out.push_byte(e) }
+            i += 2
+        } else {
+            out.push_byte(c)
+            i += 1
+        }
+    }
+    out.to_str() ?? field.clone()
+}

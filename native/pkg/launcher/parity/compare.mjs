@@ -1,3 +1,6 @@
+// Decided in docs/adr/0004: only the new app has these, so a session is compared without them.
+export const ADDED = ["show.monitor", "show.processes"];
+
 export class Difference extends Error {}
 
 export function same(what, want, got) {

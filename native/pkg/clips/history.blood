@@ -1,0 +1,155 @@
+namespace clips
+
+/// Newest first. What leaves it is handed back, so that the caller can delete its files.
+pub struct History {
+    pub entries: Vec<Entry> = []
+    pub queue: Queue = Queue {}
+}
+
+pub enum Recorded { Skipped { why: Skip }, Kept { dropped: Vec<Entry> } }
+
+fn History.index_of(h: History, id: str) -> Option<u64> {
+    for i in 0..h.entries.len() {
+        if h.entries[i].id == id { return .Some(i) }
+    }
+    .None
+}
+
+priv fn History.put_first(mut h: History, move e: Entry) {
+    h.entries.insert(0, move e) ?? ()
+}
+
+priv fn History.to_front(mut h: History, at_index: u64, now_s: i64) {
+    h.entries[at_index].copied_at_s = now_s
+    if at_index > 0 {
+        if h.entries.try_remove(at_index) is .Some(e) { h.put_first(move e) }
+    }
+}
+
+/// `id` names the entry if the text is new. A text already kept moves to the front and keeps its own.
+pub fn History.record(mut h: History, rules: Rules, id: str, text: str, source: Source, now_s: i64) -> Recorded {
+    if rules.refuses(text, source) is .Some(why) { return .Skipped { why } }
+    let known: Option<u64> = .None
+    for i in 0..h.entries.len() {
+        if h.entries[i].kind != .Image && h.entries[i].text == text {
+            known = .Some(i)
+            break
+        }
+    }
+    if known is .Some(i) {
+        h.to_front(i, now_s)
+        h.entries[0].set_source(source)
+    } else {
+        h.put_first(Entry.from_text(id, text, now_s, source))
+    }
+    .Kept { dropped: h.apply(rules, now_s) }
+}
+
+pub fn History.record_image(mut h: History, rules: Rules, id: str, path: str, width: u32, height: u32, bytes: u64, source: Source, now_s: i64) -> Recorded {
+    if !rules.recording { return .Skipped { why: .Off } }
+    if rules.ignores_app(source) { return .Skipped { why: .App } }
+    if path.is_empty() || path.len() > MAX_TEXT_BYTES || width == 0 || height == 0 { return .Skipped { why: .NoPicture } }
+    let known: Option<u64> = .None
+    for i in 0..h.entries.len() {
+        if h.entries[i].kind == .Image && h.entries[i].text == path {
+            known = .Some(i)
+            break
+        }
+    }
+    if known is .Some(i) {
+        h.entries[i].width = width
+        h.entries[i].height = height
+        if bytes > 0 { h.entries[i].picture_bytes = bytes }
+        h.entries[i].index_picture()
+        h.to_front(i, now_s)
+        h.entries[0].set_source(source)
+    } else {
+        h.put_first(Entry.from_image(id, path, width, height, bytes, "", now_s, source))
+    }
+    .Kept { dropped: h.apply(rules, now_s) }
+}
+
+pub fn History.set_image_words(mut h: History, path: str, seen: str) -> bool {
+    for i in 0..h.entries.len() {
+        if h.entries[i].kind == .Image && h.entries[i].text == path {
+            h.entries[i].seen = seen.clone()
+            h.entries[i].index_picture()
+            return true
+        }
+    }
+    false
+}
+
+priv fn History.remove_marked(mut h: History, gone: Vec<bool>) -> Vec<Entry> {
+    let all = std.mem.replace(mut h.entries, [])
+    let kept: Vec<Entry> = Vec.with_capacity(all.len())
+    let dropped: Vec<Entry> = []
+    while !all.is_empty() {
+        let e = all.pop() catch { NotFound {} => { break } }
+        if gone[all.len()] { dropped.push(move e) } else { kept.push(move e) }
+    }
+    kept.reverse()
+    h.entries = move kept
+    let ids = [e.id.clone() for e in h.entries]
+    h.queue.keep_only(ids)
+    dropped
+}
+
+pub fn History.apply(mut h: History, rules: Rules, now_s: i64) -> Vec<Entry> {
+    let n = h.entries.len()
+    let gone: Vec<bool> = Vec.with_capacity(n)
+    let age = rules.retention.seconds()
+    let first: u64 = n
+    let count: u64 = 0
+    let bytes: u64 = 0
+    let any = false
+    for i in 0..n {
+        let old = age > 0 && !h.entries[i].pinned && now_s - h.entries[i].copied_at_s >= age
+        gone.push(old)
+        if old {
+            any = true
+        } else {
+            if first == n { first = i }
+            if !h.entries[i].pinned {
+                count += 1
+                bytes = std.u64.saturating_add(bytes, h.entries[i].bytes())
+            }
+        }
+    }
+    let cap = rules.max_items.cap()
+    let byte_cap = rules.max_bytes.cap()
+    let i = n
+    while i > first + 1 && ((cap > 0 && count > cap) || (byte_cap > 0 && count > 0 && bytes > byte_cap)) {
+        i -= 1
+        if !gone[i] && !h.entries[i].pinned {
+            gone[i] = true
+            any = true
+            count -= 1
+            bytes = std.u64.saturating_sub(bytes, h.entries[i].bytes())
+        }
+    }
+    if any { h.remove_marked(gone) } else { [] }
+}
+
+pub fn History.delete(mut h: History, id: str) -> Option<Entry> {
+    let i = h.index_of(id) ?? return .None
+    h.queue.remove(id)
+    h.entries.try_remove(i)
+}
+
+pub fn History.clear_unpinned(mut h: History) -> Vec<Entry> {
+    let gone = [!e.pinned for e in h.entries]
+    h.remove_marked(gone)
+}
+
+pub fn History.toggle_pin(mut h: History, id: str) -> bool {
+    let i = h.index_of(id) ?? return false
+    h.entries[i].pinned = !h.entries[i].pinned
+    true
+}
+
+pub fn History.promote(mut h: History, id: str, now_s: i64) -> bool {
+    let i = h.index_of(id) ?? return false
+    h.to_front(i, now_s)
+    true
+}

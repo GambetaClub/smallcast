@@ -226,7 +226,7 @@ priv fn lists(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host } {
     enter(mut r, desk, "search snippets", "Search Snippets")
     r.expect(desk, "the snippets are listed") { p => p.palette.launcher.mode == .Snippets && p.palette.launcher.len() == 2 }
     command(BACKSPACE)
-    r.expect(desk, "Command Delete asks first") { p => p.palette.launcher.pending_delete.is_some() && p.palette.launcher.len() == 2 }
+    r.expect(desk, "Command Delete asks first") { p => p.palette.launcher.pending.is_some() && p.palette.launcher.len() == 2 }
     let gone = title_of(r.panel, 0)
     command(BACKSPACE)
     r.expect(desk, "and then deletes that one") { p => p.palette.launcher.len() == 1 && title_of(p, 0) != gone }
@@ -241,7 +241,7 @@ priv fn ran(home: str, line: str) -> bool needs { std.sys.Fs } { (std.sys.Fs.rea
 /// The hints of the footer that are cut off, run under the preview or are missing though there is room.
 priv fn footer_faults(p: smallcast.Panel) -> Vec<str> {
     let size = p.palette.size()
-    let end = size.w - (if p.palette.preview.is_some() { smallcast.PREVIEW_W } else { 0.0 })
+    let end = size.w
     let tree = p.scene.slab.v.decl
     let faults: Vec<str> = []
     let left = 0u64
@@ -258,12 +258,15 @@ priv fn footer_faults(p: smallcast.Panel) -> Vec<str> {
     }
     if !closes { faults.push("Close is missing") }
     let all = p.palette.footer.left.len()
-    let roomy = p.palette.zoom < (if p.palette.preview.is_some() { 1.05 } else { 1.35 })
+    // Actions comes last and is the first to stay away.
+    if p.palette.zoom > 1.05 && (p.palette.footer.left.any { h => h.label == "Actions" }) { all -= 1 }
+    let roomy = p.palette.zoom < 1.35
     if roomy && left < all || end > 200.0 && left == 0 { faults.push("only $left of $all on the left") }
     faults
 }
 
 priv fn footers(mut r: Rig, desk: smallcast.Desk, what: str) needs { App } {
+    r.expect(desk, "no message covers the footer of $what") { p => p.palette.launcher.message.is_empty() }
     let faults: Vec<str> = []
     for step in 0..7 {
         let zoom = 1.0 + step.to_f64() / 10.0
@@ -296,25 +299,27 @@ priv fn zooming(mut r: Rig, desk: smallcast.Desk) needs { App } {
     footers(mut r, desk, "the skills")
 }
 
-priv fn middle(row: i32) -> i32 { 59 + 48 * row + 24 }
+/// The middle of the first row of a list, from its top. The first list has a heading over it.
+priv fn first_row(headed: bool) -> f32 { (if headed { look.SECTION_H } else { 0.0 }) + look.ROOT_ROW_H / 2.0 }
+
+priv fn middle(headed: bool) -> i32 { (look.SEARCH_H + first_row(headed)).to_i32() }
 
 priv fn pointing(mut r: Rig, desk: smallcast.Desk, board: str) needs { App, std.sys.Host } {
     let path = std.path.join(r.home, "Documents/red-plan.txt")
     enter(mut r, desk, "find files", "Find Files")
     typed("red")
     r.expect(desk, "the file is found") { p => title_of(p, 0) == "red-plan.txt" }
-    Keys.mouse(RIGHT_DOWN, 200, middle(0), 0)
-    r.expect(desk, "a right click on a file opens its menu") { p => p.palette.launcher.menu == .Some(path.clone()) }
-    settle(mut r, desk, 50)
-    Keys.mouse(LEFT_DOWN, 230, middle(0) + 16, 0)
-    Keys.mouse(LEFT_UP, 230, middle(0) + 16, 0)
+    Keys.mouse(RIGHT_DOWN, 200, middle(false), 0)
+    r.expect(desk, "a right click on a file opens the Actions menu") { p => titles(p).contains("Copy Path") && focused(p) == FILTER }
+    typed("copy path")
+    click_on(mut r, desk, "Copy Path")
     r.expect(desk, "Copy Path copies it") { p => !p.shown && on_board(board) == path }
 
     enter(mut r, desk, "find files", "Find Files")
     typed("red")
     r.expect(desk, "the file is found again") { p => title_of(p, 0) == "red-plan.txt" }
-    Keys.mouse(LEFT_DOWN, 200, middle(0), 0)
-    Keys.mouse(LEFT_DRAGGED, 210, middle(0) + 10, 0)
+    Keys.mouse(LEFT_DOWN, 200, middle(false), 0)
+    Keys.mouse(LEFT_DRAGGED, 210, middle(false) + 10, 0)
     r.expect(desk, "pulling a file row drags the file") { _ => smallcast.is_dragging() && Mac.drag_is_right() == 1 }
     Keys.lose_focus()
     settle(mut r, desk, 200)
@@ -327,10 +332,10 @@ priv fn pointing(mut r: Rig, desk: smallcast.Desk, board: str) needs { App, std.
     r.expect(desk, "another row than the snippet comes first") { p => p.palette.query.value == "blue" && p.palette.shown.len() > 1 && title_of(p, 0) != "Blue reply" }
     let (pasted, copied) = (Mac.pastes(), on_board(board))
     // macOS takes the focus from a hidden panel while a button is down, so these two do not go through it.
-    let _ = smallcast.update(mut r.panel.palette, .Press { x: 200.0, y: 24.0 }, ui.Cmds.new<smallcast.Msg>())
+    let _ = smallcast.update(mut r.panel.palette, .Press { x: 200.0, y: first_row(true) }, ui.Cmds.new<smallcast.Msg>())
     typed(" reply")
     r.expect(desk, "the snippet comes first while the button is down") { p => title_of(p, 0) == "Blue reply" }
-    let _ = smallcast.update(mut r.panel.palette, .Release { y: 24.0 }, ui.Cmds.new<smallcast.Msg>())
+    let _ = smallcast.update(mut r.panel.palette, .Release { y: first_row(true) }, ui.Cmds.new<smallcast.Msg>())
     settle(mut r, desk, 300)
     note(mut r, Mac.pastes() == pasted && on_board(board) == copied, "the row that came under the pointer does not run")
     close(mut r, desk)
@@ -340,9 +345,13 @@ priv fn pointing(mut r: Rig, desk: smallcast.Desk, board: str) needs { App, std.
     r.expect(desk, "the quicklink is found") { p => title_of(p, 0) == "Blue docs" }
     let log = std.path.join(r.home, "ran.log")
     let before = (std.sys.Fs.read_text(log) ?? "").len()
-    Keys.mouse(LEFT_DOWN, 200, middle(0), 0)
-    Keys.mouse(LEFT_UP, 200, middle(0), 0)
-    r.expect(desk, "a click runs a row") { p => !p.shown && (std.sys.Fs.read_text(log) ?? "").len() > before }
+    Keys.mouse(LEFT_DOWN, 200, middle(true) - 30, 0)
+    Keys.mouse(LEFT_UP, 200, middle(true) - 30, 0)
+    settle(mut r, desk, 300)
+    note(mut r, r.panel.shown && !(std.sys.Fs.read_text(log) ?? "")[before..].contains("open "), "a click on the heading over it runs nothing")
+    Keys.mouse(LEFT_DOWN, 200, middle(true), 0)
+    Keys.mouse(LEFT_UP, 200, middle(true), 0)
+    r.expect(desk, "a click runs a row") { p => !p.shown && (std.sys.Fs.read_text(log) ?? "")[before..].contains("open ") }
 }
 
 priv fn hung(home: str) -> u64 needs { std.sys.Fs } { (std.sys.Fs.read_text(std.path.join(home, "hung")) ?? "").lines().len() }

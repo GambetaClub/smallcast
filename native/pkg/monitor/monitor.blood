@@ -1,0 +1,485 @@
+namespace monitor
+
+const CRISP_PAD: f32 = 14.0
+const REVEAL_TOP: f32 = 4.0
+const TOAST_MS: u64 = 3000
+const CONFIRM_MS: u64 = 5000
+
+@derive(Copy, Eq)
+pub enum Screen { None, Monitor, Processes }
+
+@derive(Copy, Eq)
+pub enum Step { Up, Down, PageUp, PageDown, Top, Bottom }
+
+pub enum Msg {
+    Open { screen: Screen }
+    /// Escape or the back button.
+    Escape
+    /// Backspace on an empty search field.
+    Back
+    Hidden
+    Shown
+    Refresh
+    CopySummary
+    OpenProcesses
+    Edit { change: ui.FieldChange }
+    Step { step: Step }
+    Select { row: u64 }
+    /// A right click on a row.
+    ShowActions { row: u64 }
+    Wheel { dy: f32 }
+    ScrollDone { serial: u64 }
+    Quit { force: bool }
+    /// Command+Backspace force quits only while the search field is empty.
+    Erase
+    CopyPid
+    CopyAddress
+    OpenAddress
+    ToggleSort
+    /// An entry of the Actions menu, for the process that was selected when the menu opened.
+    Act { id: actions.Id, on: Option<Target> }
+    Expired { serial: u64 }
+    Killed { pid: u64, force: bool, ok: bool }
+}
+
+/// A process by its number and when it began, as a number is used again.
+@derive(Copy, Eq)
+pub struct Target { pub pid: u64, pub started: u64 }
+
+/// A read is answered with `sampled` or `listed` and the same `visit`. A later visit makes it stale.
+pub enum Request {
+    ReadSystem { visit: u64, after_ms: u64 }
+    ReadProcesses { visit: u64, after_ms: u64 }
+    Kill { pid: u64, started: u64, force: bool }
+    Copy { text: str }
+    /// The window hides first.
+    OpenUrl { url: str }
+    Expire { serial: u64, after_ms: u64 }
+    EndScroll { serial: u64, after_ms: u64 }
+    /// Give the search field the keyboard: `cmds.focus(search_field(…))`.
+    FocusSearch
+    /// Opens the Actions menu for the selected row.
+    ShowActions
+    Close
+}
+
+/// The search field of the process list, once `draw` has drawn it in `within`.
+pub fn search_field(within: ui.Id) -> ui.Id { within.child("monitor").child("rim").child("header").child("query") }
+
+@derive(Copy, Eq)
+struct Armed { pid: u64, started: u64, port: u64, force: bool }
+
+pub struct Monitor {
+    pub screen: Screen = .None
+    /// The window it is drawn in.
+    pub size: ui.Size = ui.Size { w: look.WIDTH, h: look.HEIGHT }
+    pub system: System
+    pub query: ui.TextField
+    pub toast: str = ""
+    pub processes: Vec<Process> = []
+    pub rows: Vec<u64> = []
+    pub selected: u64 = 0
+    pub scroll: f32 = 0.0
+    pub scrolling: bool = false
+    pub by_memory: bool = false
+    mono_ns: u64 = 0
+    from_monitor: bool = false
+    visit: u64 = 0
+    serial: u64 = 0
+    scroll_serial: u64 = 0
+    armed: Option<Armed> = .None
+    refreshing: bool = false
+    listed_once: bool = false
+    measuring: bool = false
+}
+
+pub fn Monitor.new() -> Monitor { Monitor { system: System.new(), query: ui.TextField {} } }
+
+/// The answer to `ReadSystem`: `.None` when the reading failed. While the screen stays open it asks for the next.
+pub fn Monitor.sampled(mut m: Monitor, visit: u64, move reading: Option<Reading>) -> Option<Request> {
+    if visit != m.visit || m.screen != .Monitor { return .None }
+    match move reading {
+        .Some(r) => m.system.apply(move r)
+        .None => m.system = System.new()
+    }
+    .Some(.ReadSystem { visit, after_ms: INTERVAL_MS })
+}
+
+/// The answer to `ReadProcesses`.
+pub fn Monitor.listed(mut m: Monitor, visit: u64, move listing: Option<Listing>) -> Vec<Request> {
+    let out: Vec<Request> = []
+    if visit != m.visit || m.screen != .Processes { return out }
+    let now = listing ?? Listing { mono_ns: 0, processes: [] }
+    let first = !m.listed_once
+    m.listed_once = true
+    let again = std.mem.replace(mut m.measuring, false)
+    // At the top after its own second read, the selection stays at the top: that read only fills in the shares.
+    let keep: Option<(u64, u64)> = if m.current() is .Some(at) && !(again && m.selected == 0) { .Some((m.processes[at].pid, m.processes[at].started)) } else { .None }
+    let old = m.mono_ns == 0 || now.mono_ns < m.mono_ns || now.mono_ns - m.mono_ns > MAX_GAP_NS
+    if m.mono_ns > 0 { measure(mut now, Listing { mono_ns: m.mono_ns, processes: std.mem.take(mut m.processes) }) }
+    // With nothing recent to compare with, one more read follows a second later.
+    if first && old && now.mono_ns > 0 {
+        m.measuring = true
+        out.push(.ReadProcesses { visit, after_ms: INTERVAL_MS })
+    }
+    m.mono_ns = now.mono_ns
+    rank(mut now.processes)
+    m.processes = move now.processes
+    m.refill(keep)
+    if m.refreshing {
+        m.refreshing = false
+        m.say("Refreshed processes", TOAST_MS, mut out)
+    }
+    out
+}
+
+// The process of the selected row, as a place in `processes`.
+fn Monitor.current(m: Monitor) -> Option<u64> {
+    if m.selected < m.rows.len() && m.rows[m.selected] < m.processes.len() { .Some(m.rows[m.selected]) } else { .None }
+}
+
+fn Monitor.refill(mut m: Monitor, keep: Option<(u64, u64)>) {
+    m.rows = filter(m.processes, m.query.value, m.by_memory)
+    let n = m.rows.len()
+    let target = if n == 0 { 0 } else { std.num.min(m.selected, n - 1) }
+    if keep is .Some((pid, started)) {
+        for i in 0..n {
+            if m.processes[m.rows[i]].pid == pid && m.processes[m.rows[i]].started == started {
+                target = i
+                break
+            }
+        }
+    }
+    m.selected = target
+    m.scroll = m.reveal(m.clamped(m.scroll))
+}
+
+fn Monitor.list_h(m: Monitor) -> f32 { m.size.h - look.SEARCH_H - look.FOOTER_H }
+
+/// Follows a window that changed its size.
+pub fn Monitor.resize(mut m: Monitor, size: ui.Size) {
+    if size == m.size { return }
+    m.size = size
+    m.scroll = m.reveal(m.clamped(m.scroll))
+}
+
+fn Monitor.clamped(m: Monitor, y: f32) -> f32 {
+    let content = m.rows.len().to_f32() * look.ROW_H
+    let most = if content > m.list_h() { content + CRISP_PAD - m.list_h() } else { 0.0 }
+    std.num.clamp(y, 0.0, most)
+}
+
+fn Monitor.reveal(m: Monitor, y: f32) -> f32 {
+    if m.rows.is_empty() { return 0.0 }
+    let top = m.selected.to_f32() * look.ROW_H
+    let low = if m.selected == 0 { 0.0 } else { top - REVEAL_TOP }
+    let crisp = m.list_h() - CRISP_PAD
+    m.clamped(if low < y { low } else if top + look.ROW_H > y + crisp { top + look.ROW_H - crisp } else { y })
+}
+
+fn Monitor.step(mut m: Monitor, step: Step) {
+    let n = m.rows.len()
+    if n == 0 { return }
+    let first = (m.scroll / look.ROW_H - 0.001).ceil().to_u64()
+    let whole = (m.list_h() / look.ROW_H).to_u64()
+    // A list that scrolls fades at its end, which hides one row of the page.
+    let page = if n > whole { whole - 1 } else { whole }
+    let off = m.selected < first || m.selected >= first + page
+    let base = if off { first } else { m.selected }
+    let last_shown = std.num.min(first + page, n) - 1
+    let next = match step {
+        .Down => if off { first } else { m.selected + 1 }
+        .Up => if off { last_shown } else if m.selected > 0 { m.selected - 1 } else { 0 }
+        .PageDown => base + page
+        .PageUp => if base > page { base - page } else { 0 }
+        .Top => 0
+        .Bottom => n - 1
+    }
+    m.selected = std.num.min(next, n - 1)
+    m.scroll = m.reveal(m.scroll)
+}
+
+fn Monitor.say(mut m: Monitor, text: str, ms: u64, mut out: Vec<Request>) {
+    m.armed = .None
+    m.serial += 1
+    m.toast = text.clone()
+    out.push(.Expire { serial: m.serial, after_ms: ms })
+}
+
+// True when a question was open, which goes with its toast.
+fn Monitor.disarm(mut m: Monitor) -> bool {
+    if m.armed.is_none() { return false }
+    m.armed = .None
+    m.serial += 1
+    m.toast = ""
+    true
+}
+
+fn Monitor.enter(mut m: Monitor, screen: Screen, mut out: Vec<Request>) {
+    m.screen = screen
+    m.visit += 1
+    m.serial += 1
+    m.toast = ""
+    m.armed = .None
+    m.refreshing = false
+    if screen == .Processes {
+        m.query = ui.TextField {}
+        m.selected = 0
+        m.scroll = 0.0
+        m.by_memory = false
+        m.listed_once = false
+        m.measuring = false
+        m.refill(.None)
+        out.push(.FocusSearch)
+    }
+    m.read(mut out)
+}
+
+// A new search starts at the top, without the message of the old one.
+fn Monitor.requery(mut m: Monitor) {
+    m.armed = .None
+    m.serial += 1
+    m.toast = ""
+    m.selected = 0
+    m.scroll = 0.0
+    m.refill(.None)
+}
+
+fn Monitor.close(mut m: Monitor, mut out: Vec<Request>) {
+    m.enter(.None, mut out)
+    out.push(.Close)
+}
+
+fn Monitor.read(m: Monitor, mut out: Vec<Request>) {
+    match m.screen {
+        .None => {}
+        .Monitor => out.push(.ReadSystem { visit: m.visit, after_ms: 0 })
+        .Processes => out.push(.ReadProcesses { visit: m.visit, after_ms: 0 })
+    }
+}
+
+fn Monitor.quit(mut m: Monitor, force: bool, mut out: Vec<Request>) {
+    let .Some(at) = m.current() else { return }
+    if refusal(m.processes[at]) is .Some(why) {
+        let _ = m.disarm()
+        m.say(why, TOAST_MS, mut out)
+        return
+    }
+    let p = m.processes[at]
+    let target = Armed { pid: p.pid, started: p.started, port: p.port, force }
+    // Only a process that listens on a port is asked about.
+    if p.port > 0 && !(m.armed is .Some(a) && a == target) {
+        let text = confirm_text(p, force)
+        m.say(text, CONFIRM_MS, mut out)
+        m.armed = .Some(target)
+        return
+    }
+    let _ = m.disarm()
+    out.push(.Kill { pid: target.pid, started: target.started, force })
+}
+
+fn Monitor.put(mut m: Monitor, move text: str, note: str, mut out: Vec<Request>) {
+    let _ = m.disarm()
+    out.push(.Copy { text: move text })
+    m.say(note, TOAST_MS, mut out)
+}
+
+pub fn Monitor.update(mut m: Monitor, move msg: Msg) -> Vec<Request> {
+    let out: Vec<Request> = []
+    let on_list = m.screen == .Processes
+    let port = if m.current() is .Some(at) { m.processes[at].port } else { 0 }
+    match move msg {
+        .Open { screen } => {
+            m.from_monitor = false
+            m.enter(screen, mut out)
+        }
+        .Hidden => {
+            m.visit += 1
+            let _ = m.disarm()
+        }
+        .Shown => {
+            m.visit += 1
+            m.read(mut out)
+        }
+        .Escape => {
+            if m.disarm() {
+            } else if on_list && m.from_monitor {
+                m.from_monitor = false
+                m.enter(.Monitor, mut out)
+            } else if on_list && !m.query.value.is_empty() {
+                m.query = ui.TextField {}
+                m.requery()
+            } else if m.screen != .None {
+                m.close(mut out)
+            }
+        }
+        // Not while a question is open.
+        .Back => if on_list && m.query.value.is_empty() && m.armed.is_none() {
+            if m.from_monitor {
+                m.from_monitor = false
+                m.enter(.Monitor, mut out)
+            } else {
+                m.close(mut out)
+            }
+        }
+        .OpenProcesses => if m.screen == .Monitor {
+            m.from_monitor = true
+            m.enter(.Processes, mut out)
+        }
+        .Refresh => if m.screen == .Monitor {
+            // The chain of the old visit ends here, so there is never a second one.
+            m.visit += 1
+            m.read(mut out)
+            m.say("Refreshed", TOAST_MS, mut out)
+        } else if on_list {
+            let _ = m.disarm()
+            m.refreshing = true
+            m.read(mut out)
+        }
+        .CopySummary => if m.screen == .Monitor && m.system.ready {
+            let text = m.system.summary()
+            m.put(move text, "Copied system summary", mut out)
+        }
+        .Edit { change } => {
+            let before = m.query.value.clone()
+            let _ = m.query.apply_change(change)
+            if on_list && m.query.value != before {
+                m.requery()
+            }
+        }
+        .Step { step } => if on_list {
+            let before = m.selected
+            let scrolled = m.scroll
+            m.step(step)
+            if m.selected != before { let _ = m.disarm() }
+            if m.scroll != scrolled { m.show_scrollbar(mut out) }
+        }
+        .Select { row } => if on_list && row < m.rows.len() {
+            if row != m.selected { let _ = m.disarm() }
+            m.selected = row
+            out.push(.FocusSearch)
+        }
+        .ShowActions { row } => if on_list && row < m.rows.len() {
+            if row != m.selected { let _ = m.disarm() }
+            m.selected = row
+            out.push(.ShowActions)
+        }
+        .Wheel { dy } => if on_list {
+            let next = m.clamped(m.scroll + dy)
+            if next != m.scroll {
+                m.scroll = next
+                m.show_scrollbar(mut out)
+            }
+        }
+        .ScrollDone { serial } => if serial == m.scroll_serial { m.scrolling = false }
+        .Quit { force } => if on_list { m.quit(force, mut out) }
+        .Erase => if on_list && m.query.value.is_empty() { m.quit(true, mut out) }
+        .CopyPid => if on_list && m.current() is .Some(at) {
+            let pid = m.processes[at].pid
+            m.put("$pid", "Copied PID $pid", mut out)
+        }
+        .CopyAddress => if on_list && port > 0 {
+            let line = "curl -s http://localhost:$port"
+            let note = "Copied $line"
+            m.put(move line, note, mut out)
+        }
+        .OpenAddress => if on_list && port > 0 {
+            let _ = m.disarm()
+            out.push(.OpenUrl { url: "http://localhost:$port" })
+        }
+        .ToggleSort => if on_list && m.query.value.is_empty() && m.rows.len() > 1 {
+            let _ = m.disarm()
+            m.by_memory = !m.by_memory
+            m.selected = 0
+            m.scroll = 0.0
+            m.refill(.None)
+        }
+        .Act { id, on } => {
+            if on is .Some(target) && !m.find(target) {
+                m.say("PID ${target.pid} has already ended", TOAST_MS, mut out)
+                return out
+            }
+            if message_of(id) is .Some(chosen) { return m.update(move chosen) }
+        }
+        .Expired { serial } => if serial == m.serial {
+            m.toast = ""
+            m.armed = .None
+        }
+        .Killed { pid, force, ok } => {
+            let text = if !ok { "Could not signal PID $pid" } else if force { "Force killed PID $pid" } else { "Sent SIGTERM to PID $pid" }
+            m.say(text, TOAST_MS, mut out)
+            if on_list { m.read(mut out) }
+        }
+    }
+    out
+}
+
+fn Monitor.show_scrollbar(mut m: Monitor, mut out: Vec<Request>) {
+    m.scrolling = true
+    m.scroll_serial += 1
+    out.push(.EndScroll { serial: m.scroll_serial, after_ms: look.SCROLLBAR_HOLD_MS })
+}
+
+pub fn Monitor.sort_title(m: Monitor) -> str { if m.by_memory { "Sort by CPU" } else { "Sort by Memory" } }
+
+/// The process of the selected row.
+pub fn Monitor.target(m: Monitor) -> Option<Target> {
+    if m.screen != .Processes { return .None }
+    let at = m.current()?
+    .Some(Target { pid: m.processes[at].pid, started: m.processes[at].started })
+}
+
+// Selects the row of the process again, wherever it stands now.
+fn Monitor.find(mut m: Monitor, target: Target) -> bool {
+    let .Some(row) = m.rows.find_index({ at => m.processes[at].pid == target.pid && m.processes[at].started == target.started }) else { return false }
+    if row != m.selected { let _ = m.disarm() }
+    m.selected = row
+    true
+}
+
+fn message_of(id: actions.Id) -> Option<Msg> {
+    .Some(match id {
+        .OpenProcesses => .OpenProcesses
+        .CopySummary => .CopySummary
+        .RefreshSystem | .RefreshProcesses => .Refresh
+        .OpenAddress => .OpenAddress
+        .CopyAddress => .CopyAddress
+        .QuitProcess => .Quit(false)
+        .KillProcess => .Quit(true)
+        .CopyPid => .CopyPid
+        .SortProcesses => .ToggleSort
+        _ => return .None
+    })
+}
+
+fn add(mut out: Vec<actions.Action>, id: actions.Id, title: str, icon: str, shortcut: str, group: u8) {
+    out.push(actions.Action { id, title: title.clone(), icon: icon.clone(), shortcut: shortcut.clone(), keywords: "", group, dangerous: actions.is_dangerous(id), asks: false })
+}
+
+/// The entries of the Actions menu.
+pub fn Monitor.actions(m: Monitor) -> Vec<actions.Action> {
+    let out: Vec<actions.Action> = []
+    match m.screen {
+        .None => {}
+        .Monitor => {
+            add(mut out, .OpenProcesses, "Open Processes", "list.bullet", "⌘O", 0)
+            if m.system.ready { add(mut out, .CopySummary, "Copy Summary", "doc.on.doc", "⌘C", 0) }
+            add(mut out, .RefreshSystem, "Refresh", "arrow.clockwise", "⌘R", 1)
+        }
+        .Processes => {
+            if m.current() is .Some(at) {
+                let port = m.processes[at].port
+                if port > 0 {
+                    add(mut out, .OpenAddress, "Open http://localhost:$port", "safari", "", 0)
+                    add(mut out, .CopyAddress, "Copy curl localhost:$port", "terminal", "", 0)
+                }
+                add(mut out, .QuitProcess, "Quit Process (SIGTERM)", "xmark.circle", "↵", 1)
+                add(mut out, .KillProcess, "Force Kill (SIGKILL)", "bolt.slash.fill", "⌘↵", 1)
+                add(mut out, .CopyPid, "Copy PID", "number", "⌘⇧C", 2)
+            }
+            add(mut out, .RefreshProcesses, "Refresh Processes", "arrow.clockwise", "⌘R", 3)
+            if m.query.value.is_empty() && m.rows.len() > 1 { add(mut out, .SortProcesses, m.sort_title(), "arrow.up.arrow.down", "⇥", 3) }
+        }
+    }
+    out
+}

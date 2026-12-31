@@ -1,0 +1,273 @@
+namespace online
+
+/// How long the typing pauses before an edit is translated.
+const PAUSE_MS: u64 = 350
+
+@derive(Copy, Eq)
+priv enum Stage { Idle, Translating, Ready, Failed }
+
+priv struct Picker { target: bool, filter: ui.TextField = ui.TextField {}, selected: u64 = 0 }
+
+pub enum TranslateMsg {
+    /// `text` is the selection or the clipboard, shown and not sent.
+    Open { prefs: str, text: str }
+    Edit { change: look.AreaChange }
+    Pasted { text: str }
+    Translate
+    Due { seq: u64 }
+    Swap
+    Languages { target: bool }
+    Filter { change: ui.FieldChange }
+    Up
+    Down
+    Choose { at: u64 }
+    Dismiss
+    Copy
+    Paste
+    /// Show the same text on Google Translate's page in the browser.
+    OpenPage
+    Close
+}
+
+pub struct Translator {
+    priv source: look.Area,
+    priv from: u64 = 0,
+    priv to: u64 = 2,
+    priv stage: Stage = .Idle,
+    priv result: str = "",
+    /// The text and languages `result` answers.
+    priv answers: str = "",
+    priv detected: str = "",
+    priv error: str = "",
+    /// Set by the person's first ↵ since the text was loaded; only then do edits translate by themselves.
+    priv armed: bool = false,
+    priv edit: u64 = 0,
+    priv sent: str = "",
+    priv picker: Option<Picker> = .None,
+    priv open: bool = false,
+}
+
+pub fn Translator.new() -> Translator { Translator { source: look.Area.new("") } }
+
+priv fn source_text(t: Translator) -> str { t.source.text() }
+
+priv fn Translator.key_of(t: Translator, text: str) -> str { "${language_code(t.from)}>${language_code(t.to)}\n$text" }
+
+/// Whether the translation on screen is of the text on screen.
+pub fn Translator.ready(t: Translator) -> bool {
+    t.stage == .Ready && !t.result.is_empty() && t.answers == t.key_of(request_text(source_text(t)))
+}
+
+pub fn Translator.update(mut t: Translator, mut n: Net, move msg: TranslateMsg, now_s: i64) -> Vec<Effect> {
+    let out: Vec<Effect> = []
+    match move msg {
+        .Open { prefs, text } => {
+            t.open = true
+            let c = std.text.trim(prefs).split("\t")
+            if c.len() == 3 && c[0] == "v1" {
+                if language(c[1]) is .Some(i) { t.from = i }
+                if language(c[2]) is .Some(i) && i != DETECT { t.to = i }
+            }
+            t.load(mut n, normal(text), mut out)
+        }
+        .Edit { change } => {
+            let before = source_text(t)
+            match t.source.apply(move change) {
+                .Copy { text } => out.push(.Copy(text.clone()))
+                .Paste => out.push(.ReadClipboard)
+                .None => ()
+            }
+            if source_text(t) != before { t.changed(mut n, mut out) }
+        }
+        .Pasted { text } => {
+            let before = source_text(t)
+            t.source.insert(normal(text))
+            if source_text(t) != before { t.changed(mut n, mut out) }
+        }
+        .Translate => {
+            t.armed = true
+            t.translate(mut n, now_s, mut out)
+        }
+        .Due { seq } => if seq == t.edit && t.armed && t.open { t.translate(mut n, now_s, mut out) }
+        .Swap => {
+            let old = if t.from == DETECT { language(t.detected) ?? DETECT } else { t.from }
+            let next = if old != DETECT && old != t.to { old } else if t.to == ENGLISH { SPANISH } else { ENGLISH }
+            let text = if t.ready() { t.result.clone() } else { source_text(t) }
+            t.from = t.to
+            t.to = next
+            t.stop(mut n, mut out)
+            t.detected = ""
+            t.clear_result()
+            t.source = look.Area.new(move text)
+            out.push(.Save(t.prefs()))
+            if t.armed { t.translate(mut n, now_s, mut out) }
+        }
+        .Languages { target } => {
+            let current = if target { t.to - 1 } else { t.from }
+            t.picker = .Some(Picker { target, selected: current })
+        }
+        .Filter { change } => if t.picker is .Some(_) {
+            let p = std.mem.take(mut t.picker)
+            if move p is .Some(picker) {
+                let next = move picker
+                let _ = next.filter.apply_change(change)
+                next.selected = 0
+                t.picker = .Some(move next)
+            }
+        }
+        .Up => t.move_choice(false)
+        .Down => t.move_choice(true)
+        .Choose { at } => t.choose(mut n, at, now_s, mut out)
+        .Dismiss => t.picker = .None
+        .Copy => if t.ready() { out.push(.Copy(t.result.clone())) }
+        .Paste => if t.ready() { out.push(.Paste(t.result.clone())) }
+        .OpenPage => {
+            let text = request_text(source_text(t))
+            if !text.is_empty() { out.push(.Open(translate_page(text, t.from, t.to))) }
+        }
+        .Close => {
+            t.open = false
+            t.stop(mut n, mut out)
+            t.picker = .None
+            t.source = look.Area.new("")
+            t.armed = false
+            t.clear_result()
+            t.detected = ""
+        }
+    }
+    out
+}
+
+priv fn normal(text: str) -> str { text.replace("\r\n", "\n").replace("\r", "\n") }
+
+priv fn Translator.prefs(t: Translator) -> str { "v1\t${language_code(t.from)}\t${language_code(t.to)}\n" }
+
+priv fn Translator.load(mut t: Translator, mut n: Net, move text: str, mut out: Vec<Effect>) {
+    t.stop(mut n, mut out)
+    t.clear_result()
+    t.detected = ""
+    t.armed = false
+    t.source = look.Area.new(move text)
+}
+
+priv fn Translator.clear_result(mut t: Translator) {
+    t.stage = .Idle
+    t.result = ""
+    t.answers = ""
+    t.error = ""
+}
+
+priv fn Translator.stop(mut t: Translator, mut n: Net, mut out: Vec<Effect>) {
+    for id in n.close(.Translate) { out.push(.Cancel(id)) }
+    if t.stage == .Translating { t.stage = .Idle }
+    t.sent = ""
+    t.edit += 1
+}
+
+priv fn Translator.changed(mut t: Translator, mut n: Net, mut out: Vec<Effect>) {
+    let text = request_text(source_text(t))
+    // Blank space at either end changes nothing that would be sent.
+    if !text.is_empty() && t.stage != .Idle && (t.answers == t.key_of(text) || t.sent == t.key_of(text)) { return }
+    t.stop(mut n, mut out)
+    t.clear_result()
+    t.detected = ""
+    if !text.is_empty() && t.armed { out.push(.Wake { after_ms: PAUSE_MS, seq: t.edit }) }
+}
+
+priv fn Translator.translate(mut t: Translator, mut n: Net, now_s: i64, mut out: Vec<Effect>) {
+    let text = request_text(source_text(t))
+    if text.is_empty() {
+        t.stop(mut n, mut out)
+        t.clear_result()
+        return
+    }
+    let key = t.key_of(text)
+    if (t.stage == .Ready && t.answers == key) || (t.stage == .Translating && t.sent == key) { return }
+    t.stop(mut n, mut out)
+    t.clear_result()
+    t.detected = ""
+    let url = translate_url(text, t.from, t.to)
+    match n.ask(.Translate, .Translation, url, now_s) {
+        .Fresh { old } => if parse_translation(old.body) is .Some(done) { t.show(done, move key) }
+        .Send { request, .. } => {
+            t.stage = .Translating
+            t.sent = move key
+            out.push(.Send(move request))
+        }
+        .Wait { .. } => t.stage = .Translating
+        .Refused { .. } => t.fail("Translation unavailable. ⌘↵ retries, ⌘O opens Google Translate.")
+    }
+}
+
+priv fn Translator.show(mut t: Translator, done: Translation, move key: str) {
+    t.result = done.text.clone()
+    t.detected = done.detected.clone()
+    t.answers = move key
+    t.stage = .Ready
+}
+
+priv fn Translator.fail(mut t: Translator, why: str) {
+    t.stage = .Failed
+    t.error = why.clone()
+}
+
+/// An answer of kind `.Translation`.
+pub fn Translator.answered(mut t: Translator, mut n: Net, d: Done, now_s: i64) -> Vec<Effect> {
+    let out: Vec<Effect> = []
+    if t.stage != .Translating || !t.open { return out }
+    let done = if d.ok() { parse_translation(d.body) } else { Option<Translation>.None }
+    match done {
+        .Some(found) => {
+            n.keep(d, now_s)
+            t.show(found, std.mem.take(mut t.sent))
+        }
+        .None => {
+            n.fail(d, now_s)
+            t.sent = ""
+            t.fail("Couldn't reach Google Translate. ⌘↵ retries, ⌘O opens it in the browser.")
+        }
+    }
+    out
+}
+
+/// The languages the picker offers now, as indices.
+priv fn offered_languages(t: Translator) -> Vec<u64> {
+    let .Some(p) = t.picker else { return [] }
+    let want = std.text.lower(std.text.trim(p.filter.value))
+    let first: u64 = if p.target { 1 } else { 0 }
+    let out: Vec<u64> = []
+    for i in first..LANGUAGES.len() {
+        if want.is_empty() || std.text.lower(language_name(i)).contains(want) || std.text.lower(language_code(i)) == want { out.push(i) }
+    }
+    out
+}
+
+priv fn Translator.move_choice(mut t: Translator, down: bool) {
+    let count = offered_languages(t).len()
+    if count == 0 { return }
+    let p = std.mem.take(mut t.picker)
+    if move p is .Some(picker) {
+        let next = move picker
+        next.selected = (std.num.min(next.selected, count - 1) + if down { 1 } else { count - 1 }) % count
+        t.picker = .Some(move next)
+    }
+}
+
+/// `at` counts within the offered languages.
+priv fn Translator.choose(mut t: Translator, mut n: Net, at: u64, now_s: i64, mut out: Vec<Effect>) {
+    let offered = offered_languages(t)
+    let target = match t.picker {
+        .Some(p) => p.target
+        .None => return
+    }
+    if at >= offered.len() { return }
+    t.picker = .None
+    if target { t.to = offered[at] } else {
+        t.from = offered[at]
+        t.detected = ""
+    }
+    out.push(.Save(t.prefs()))
+    t.stop(mut n, mut out)
+    t.clear_result()
+    if t.armed { t.translate(mut n, now_s, mut out) }
+}

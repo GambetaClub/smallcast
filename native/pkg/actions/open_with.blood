@@ -1,0 +1,183 @@
+namespace actions
+
+priv const QUERY_MAX: u64 = 64
+
+pub struct AppChoice { pub name: str, pub path: str, pub is_default: bool = false }
+
+/// The card that picks the app to open a file with. The app lists the candidates before it opens it.
+pub struct OpenWith {
+    pub open: bool = false,
+    pub file_name: str = "",
+    pub apps: Vec<AppChoice> = [],
+    pub query: ui.TextField = ui.TextField {},
+    pub found: Vec<u32> = [],
+    pub selected: u64 = 0,
+}
+
+pub fn OpenWith.open_for(mut o: OpenWith, file_name: str, move apps: Vec<AppChoice>) {
+    o.open = true
+    o.file_name = file_name.clone()
+    o.apps = apps
+    o.query = ui.TextField {}
+    o.rank()
+}
+
+pub fn OpenWith.close(mut o: OpenWith) { o.open = false }
+
+pub fn OpenWith.set_query(mut o: OpenWith, text: str) {
+    o.query.set(text)
+    o.rank()
+}
+
+priv fn cut_at(s: str, max: u64) -> str {
+    let end = std.num.min(s.len(), max)
+    while end > 0 && end < s.len() && (s.byte(end) & 192) == 128 { end -= 1 }
+    s[0..end].clone()
+}
+
+priv fn OpenWith.edit(mut o: OpenWith, move change: ui.FieldChange) {
+    let before = o.query.value.clone()
+    let _ = o.query.apply_change(change)
+    if o.query.value.len() > QUERY_MAX { o.query.set(cut_at(o.query.value, QUERY_MAX)) }
+    if o.query.value != before { o.rank() }
+}
+
+priv fn boundary(s: str, at: u64) -> bool {
+    if at == 0 { return true }
+    let b = s.byte(at - 1)
+    b == ' ' || b == '-' || b == '_' || b == '.' || b == '/' || b == '\\'
+}
+
+priv fn word_prefix(hay: str, needle: str) -> Option<u64> {
+    let from: u64 = 0
+    loop {
+        let .Some(at) = find(hay, needle, from) else { return .None }
+        if boundary(hay, at) { return .Some(at) }
+        from = at + 1
+    }
+}
+
+priv fn base_name(path: str) -> str {
+    let trimmed: view str = path
+    while trimmed.len() > 1 && trimmed.ends_with("/") { trimmed = trimmed[0..trimmed.len() - 1] }
+    let start: u64 = 0
+    for i in 0..trimmed.len() { if trimmed.byte(i) == '/' && i + 1 < trimmed.len() { start = i + 1 } }
+    let name: view str = trimmed[start..trimmed.len()]
+    if name.len() > 4 && std.text.lower(name[name.len() - 4..name.len()]) == ".app" { name = name[0..name.len() - 4] }
+    name.clone()
+}
+
+priv fn initials(low: str) -> str {
+    let out = ""
+    for i in 0..low.len() {
+        if std.text.is_ascii_alnum(low.byte(i)) && boundary(low, i) { out.push(low[i..i + 1]) }
+    }
+    out
+}
+
+priv fn app_score(app: AppChoice, query: str, terms: [str]) -> i64 {
+    let name = std.text.lower(app.name)
+    let base = std.text.lower(base_name(app.path))
+    let letters = initials(name)
+    let extra: i64 = if app.is_default { 40 } else { 0 }
+    if name == query { return 5000 + extra }
+    if name.starts_with(query) { return 4000 + extra }
+    if word_prefix(name, query) is .Some(at) { return 3000 + extra - std.num.min(at, 120).to_i64() }
+    if find(name, query, 0) is .Some(at) { return 2000 + extra - std.num.min(at, 120).to_i64() }
+    if terms.len() > 1 {
+        let all = true
+        let prefixes = true
+        for t in terms {
+            if word_prefix(name, t) is .Some { continue }
+            if (t.len() >= 2 && letters.starts_with(t)) || find(name, t, 0) is .Some || find(base, t, 0) is .Some {
+                prefixes = false
+            } else {
+                all = false
+                break
+            }
+        }
+        if all { return (if prefixes { 2600 } else { 1600 }) + extra }
+    }
+    if !base.is_empty() {
+        if base.starts_with(query) { return 1400 + extra }
+        if find(base, query, 0) is .Some(at) { return 1000 + extra - std.num.min(at, 120).to_i64() }
+    }
+    if query.len() >= 2 && letters.starts_with(query) { return 1200 + extra }
+    0
+}
+
+/// The default app leads without a query; with one, the better match and then the shorter name.
+priv fn OpenWith.rank(mut o: OpenWith) {
+    o.found.clear()
+    o.selected = 0
+    let query = std.text.lower(std.text.trim(o.query.value))
+    if query.is_empty() {
+        for i in 0..o.apps.len() { if o.apps[i].is_default { o.found.push(i.to_u32()) } }
+        for i in 0..o.apps.len() { if !o.apps[i].is_default { o.found.push(i.to_u32()) } }
+        return
+    }
+    let terms = std.text.split_whitespace(query)
+    let scores: Vec<i64> = Vec.with_capacity(o.apps.len())
+    for i in 0..o.apps.len() {
+        let s = app_score(o.apps[i], query, terms.view_of())
+        if s <= 0 { continue }
+        let at = scores.len()
+        while at > 0 && (scores[at - 1] < s || (scores[at - 1] == s && o.apps[o.found[at - 1].to_u64()].name.len() > o.apps[i].name.len())) { at -= 1 }
+        let _ = (try scores.insert(at, s)).ok()
+        let _ = (try o.found.insert(at, i.to_u32())).ok()
+    }
+}
+
+priv fn OpenWith.pick(mut o: OpenWith, at: u64) -> Step {
+    if at >= o.found.len() { return .Stay }
+    o.selected = at
+    // It stays up: the app closes it once the file has opened, or says why it did not.
+    .OpenWith(o.apps[o.found[at].to_u64()].path.clone())
+}
+
+pub fn OpenWith.press(mut o: OpenWith, p: Press) -> Step {
+    if !o.open { return .Pass }
+    let k = p.mods
+    if k.cmd && letter(p, 'q') { return .Pass }
+    if p.key is .Escape {
+        o.close()
+        return .Closed
+    }
+    let up = p.key is .Up || (k.ctrl && (letter(p, 'k') || letter(p, 'p')))
+    let down = p.key is .Down || (k.ctrl && (letter(p, 'j') || letter(p, 'n')))
+    if up || down {
+        let n = o.found.len()
+        if n > 0 { o.selected = (o.selected + (if up { n - 1 } else { 1 })) % n }
+        return .Stay
+    }
+    if p.key is .Enter { return o.pick(o.selected) }
+    if p.key is .Backspace {
+        if k.cmd && !o.query.value.is_empty() {
+            o.set_query("")
+            return .Stay
+        }
+        return .Pass
+    }
+    if k.cmd && letter(p, 'v') { return .Pass }
+    if p.key is .Char { .. } && !k.cmd && !k.ctrl { return .Pass }
+    .Stay
+}
+
+fn OpenWith.takes(o: OpenWith, p: Press) -> bool {
+    let tried = o.clone()
+    !(tried.press(p) is .Pass)
+}
+
+pub fn OpenWith.update(mut o: OpenWith, move msg: OpenWithMsg) -> Step {
+    if !o.open { return .Stay }
+    match move msg {
+        .Press { press } => return o.press(press)
+        .Query { change } => o.edit(move change)
+        .Choose { at } => return o.pick(at)
+        .Outside => {
+            o.close()
+            return .Closed
+        }
+    }
+    .Stay
+}

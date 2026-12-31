@@ -1,0 +1,188 @@
+namespace answers
+
+const DAY: i64 = 86400
+priv const FIRST_DAY: i64 = days_from(1, 1, 1)
+priv const LAST_DAY: i64 = days_from(9999, 12, 31)
+priv const MONTHS: [str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+priv const WEEKDAYS: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+@derive(Copy)
+struct Day { year: i64, month: i64, day: i64 }
+
+@inline
+fn floor_div(a: i64, b: i64) -> i64 { if a >= 0 { a / b } else { (a + 1) / b - 1 } }
+
+@inline
+fn floor_mod(a: i64, b: i64) -> i64 { a - floor_div(a, b) * b }
+
+// Civil date conversions after Howard Hinnant's days_from_civil and civil_from_days.
+fn days_from(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year }
+    let era = (if y >= 0 { y } else { y - 399 }) / 400
+    let of_era = y - era * 400
+    let of_year = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1
+    era * 146097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719468
+}
+
+fn day_of(days: i64) -> Day {
+    let z = days + 719468
+    let era = floor_div(z, 146097)
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let month = if mp < 10 { mp + 3 } else { mp - 9 }
+    Day { year: yoe + era * 400 + (if month <= 2 { 1 } else { 0 }), month, day: doy - (153 * mp + 2) / 5 + 1 }
+}
+
+fn weekday_of(days: i64) -> i64 { floor_mod(days + 4, 7) }
+
+fn is_leap(year: i64) -> bool { year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) }
+
+fn month_length(year: i64, month: i64) -> i64 {
+    if month == 2 { if is_leap(year) { 29 } else { 28 } } else if month == 4 || month == 6 || month == 9 || month == 11 { 30 } else { 31 }
+}
+
+fn checked_day(year: i64, month: i64, day: i64) -> Option<i64> {
+    if year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 || day > month_length(year, month) { return .None }
+    .Some(days_from(year, month, day))
+}
+
+fn in_calendar(days: i64) -> Option<i64> { if days < FIRST_DAY || days > LAST_DAY { .None } else { .Some(days) } }
+
+fn add_months(days: i64, months: i64) -> i64 {
+    let d = day_of(days)
+    let total = d.year * 12 + d.month - 1 + months
+    let year = floor_div(total, 12)
+    if year < 1 || year > 9999 { return LAST_DAY + 1 }
+    let month = floor_mod(total, 12) + 1
+    days_from(year, month, std.num.min(d.day, month_length(year, month)))
+}
+
+fn add_business_days(days: i64, n: i64) -> i64 {
+    if n == 0 { return days }
+    let step: i64 = if n > 0 { 1 } else { -1 }
+    let at = next_business_day(days, step) + step * ((n.abs() - 1) / 5) * 7
+    for _ in 0..(n.abs() - 1) % 5 { at = next_business_day(at, step) }
+    at
+}
+
+priv fn next_business_day(days: i64, step: i64) -> i64 {
+    let at = days + step
+    while weekday_of(at) == 0 || weekday_of(at) == 6 { at += step }
+    at
+}
+
+fn business_days(low: i64, high: i64) -> i64 {
+    let total = (high - low) / 7 * 5
+    for k in 1..(high - low) % 7 + 1 {
+        let weekday = weekday_of(low + k)
+        if weekday >= 1 && weekday <= 5 { total += 1 }
+    }
+    total
+}
+
+fn week_start(days: i64) -> i64 { days - floor_mod(weekday_of(days) + 6, 7) }
+
+fn iso_week(days: i64) -> (i64, i64) {
+    let thursday = week_start(days) + 3
+    let year = day_of(thursday).year
+    (year, (thursday - days_from(year, 1, 1)) / 7 + 1)
+}
+
+fn whole_months(low: i64, high: i64) -> (i64, i64) {
+    let a = day_of(low)
+    let b = day_of(high)
+    let months = (b.year - a.year) * 12 + b.month - a.month - (if b.day >= a.day { 0 } else { 1 })
+    (months, high - add_months(low, months))
+}
+
+fn month_text(month: i64) -> str { MONTHS[(month - 1).to_u64()] }
+
+fn weekday_text(days: i64) -> str { WEEKDAYS[weekday_of(days).to_u64()] }
+
+priv fn push_short(mut out: Line, name: [u8]) { out.push(name[0..3]) }
+
+fn push_int(mut out: Line, n: i64) {
+    if n < 0 { out.push_byte('-') }
+    out.push_u64(n.unsigned_abs())
+}
+
+fn push_iso(mut out: Line, days: i64) {
+    let d = day_of(days)
+    push_pair(mut out, (d.year / 100).to_u64())
+    push_pair(mut out, (d.year % 100).to_u64())
+    out.push("-")
+    push_pair(mut out, d.month.to_u64())
+    out.push("-")
+    push_pair(mut out, d.day.to_u64())
+}
+
+fn push_short_date(mut out: Line, days: i64, order: DateOrder) {
+    let d = day_of(days)
+    push_short(mut out, weekday_text(days))
+    out.push(" ")
+    if order is .DayMonth {
+        push_int(mut out, d.day)
+        out.push(" ")
+        push_short(mut out, month_text(d.month))
+    } else {
+        push_short(mut out, month_text(d.month))
+        out.push(" ")
+        push_int(mut out, d.day)
+    }
+}
+
+priv fn push_parts(mut out: Line, d: Day, order: DateOrder, short: bool) {
+    if order is .YearMonth {
+        push_int(mut out, d.year)
+        out.push(" ")
+    }
+    if order is .DayMonth {
+        push_int(mut out, d.day)
+        out.push(" ")
+    }
+    if short { push_short(mut out, month_text(d.month)) } else { out.push(month_text(d.month)) }
+    if !(order is .DayMonth) {
+        out.push(" ")
+        push_int(mut out, d.day)
+    }
+    if order is .MonthDay { out.push(",") }
+    if !(order is .YearMonth) {
+        out.push(" ")
+        push_int(mut out, d.year)
+    }
+}
+
+fn push_full_date(mut out: Line, days: i64, order: DateOrder) { push_parts(mut out, day_of(days), order, false) }
+
+fn push_date(mut out: Line, days: i64, order: DateOrder) {
+    if !(order is .YearMonth) {
+        push_short(mut out, weekday_text(days))
+        out.push(" ")
+    }
+    push_parts(mut out, day_of(days), order, true)
+    if order is .YearMonth {
+        out.push(", ")
+        push_short(mut out, weekday_text(days))
+    }
+}
+
+fn push_clock(mut out: Line, minute_of_day: i64, hour24: bool) {
+    let hour = (minute_of_day / 60).to_u64()
+    let minute = (minute_of_day % 60).to_u64()
+    if hour24 {
+        push_pair(mut out, hour)
+    } else {
+        out.push_u64(if hour % 12 == 0 { 12 } else { hour % 12 })
+    }
+    out.push(":")
+    push_pair(mut out, minute)
+    if !hour24 { out.push(if hour < 12 { " AM" } else { " PM" }) }
+}
+
+fn push_seconds(mut out: Line, second_of_day: i64) {
+    push_clock(mut out, second_of_day / 60, true)
+    out.push(":")
+    push_pair(mut out, (second_of_day % 60).to_u64())
+}

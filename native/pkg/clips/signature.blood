@@ -1,0 +1,40 @@
+namespace clips
+
+// A bit for every byte and pair of bytes in a text: a term whose bits are not all set cannot be in it.
+@derive(Copy)
+struct Signature { bits: [u64; 8] }
+
+priv fn mark(mut s: Signature, pair: u64) {
+    let bit = (pair * 2_654_435_761 >> 23) & 511
+    s.bits[bit >> 6] = s.bits[bit >> 6] | (1u64 << (bit & 63))
+}
+
+fn signature_of(text: str) -> Signature {
+    let s = Signature { bits: [0; 8] }
+    let before: u64 = 0
+    for i in 0..text.len() {
+        let b = text.byte(i).to_u64()
+        mark(mut s, b)
+        if i > 0 { mark(mut s, before << 8 | b) }
+        before = b
+    }
+    s
+}
+
+// Pairs say more than single bytes, so only a term of one byte asks for its byte.
+fn Signature.require(mut s: Signature, term: str) {
+    if term.len() == 1 {
+        mark(mut s, term.byte(0).to_u64())
+        return
+    }
+    for i in 1..term.len() {
+        mark(mut s, term.byte(i - 1).to_u64() << 8 | term.byte(i).to_u64())
+    }
+}
+
+fn Signature.covers(s: Signature, wanted: Signature) -> bool {
+    for i in 0..8u64 {
+        if s.bits[i] & wanted.bits[i] != wanted.bits[i] { return false }
+    }
+    true
+}

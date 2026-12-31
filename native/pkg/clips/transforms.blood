@@ -1,0 +1,197 @@
+namespace clips
+
+priv fn is_x_host(host: str) -> bool {
+    match host {
+        "x.com" | "www.x.com" | "mobile.x.com" | "m.x.com"
+        | "twitter.com" | "www.twitter.com" | "mobile.twitter.com" | "m.twitter.com" => true,
+        _ => false,
+    }
+}
+
+priv fn is_tracking(host: str, key: str) -> bool {
+    match key {
+        "fbclid" | "gclid" | "dclid" | "msclkid" | "twclid" | "mc_cid" | "mc_eid" | "igsh" | "igshid"
+        | "si" | "_hsenc" | "_hsmi" | "ref_src" | "ref_url" => true,
+        "s" | "t" => is_x_host(host),
+        _ => key.starts_with("utm_"),
+    }
+}
+
+priv fn hex_value(b: u8) -> u8 {
+    if b >= '0' && b <= '9' { b - '0' } else if b >= 'a' && b <= 'f' { b - 'a' + 10 } else { b - 'A' + 10 }
+}
+
+priv fn decoded_key(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '+' {
+            out.push_byte(' ')
+            i += 1
+        } else if b == '%' && i + 2 < s.len() && std.text.is_ascii_hexdigit(s.byte(i + 1)) && std.text.is_ascii_hexdigit(s.byte(i + 2)) {
+            out.push_byte(hex_value(s.byte(i + 1)) * 16 + hex_value(s.byte(i + 2)))
+            i += 3
+        } else {
+            out.push_byte(b)
+            i += 1
+        }
+    }
+    std.bytes.to_str(out.view_of()) ?? s.clone()
+}
+
+/// `.None` when there is nothing to remove.
+pub fn strip_tracking(raw: str) -> Option<str> {
+    let t = raw.trim()
+    let low = std.text.lower(t)
+    if !low.starts_with("http://") && !low.starts_with("https://") { return .None }
+    let hash = find_byte(t, '#', t.len())
+    let mark = find_byte(t, '?', t.len())
+    if mark >= hash { return .None }
+    let host = host_of(low)
+    let query = t[mark + 1..hash].clone()
+    let kept: Vec<str> = []
+    let removed = false
+    for pair in query.split("&") {
+        if pair.is_empty() { continue }
+        let eq = find_byte(pair, '=', pair.len())
+        if is_tracking(host, std.text.lower(decoded_key(pair[0..eq].clone()))) { removed = true } else { kept.push(pair.clone()) }
+    }
+    if !removed { return .None }
+    let out = std.bytes.Bytes.with_capacity(t.len())
+    out.push_str(t[0..mark])
+    for i in 0..kept.len() {
+        out.push_byte(if i == 0 { '?' } else { '&' })
+        out.push_str(kept[i])
+    }
+    out.push_str(t[hash..t.len()])
+    .Some(text_of(out))
+}
+
+priv fn indent(mut out: std.bytes.Bytes, depth: u64) {
+    out.push_byte('\n')
+    for _ in 0..std.num.min(depth, 16) * 2 { out.push_byte(' ') }
+}
+
+/// `.None` for anything but a JSON object or array of at most 32 KiB.
+pub fn pretty_json(raw: str) -> Option<str> {
+    let s = raw.trim()
+    if s.len() < 2 || s.len() > 32_768 { return .None }
+    let first = s.byte(0)
+    let last = s.byte(s.len() - 1)
+    if !((first == '{' && last == '}') || (first == '[' && last == ']')) { return .None }
+    let parsed: Result<std.json.Value, std.json.Bad> = try std.json.decode<std.json.Value>(s)
+    if parsed.is_err() { return .None }
+    let out = std.bytes.Bytes.with_capacity(s.len() + 64)
+    let depth: u64 = 0
+    let quoted = false
+    let escaped = false
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if quoted {
+            out.push_byte(b)
+            if escaped { escaped = false } else if b == '\\' { escaped = true } else if b == '"' { quoted = false }
+            continue
+        }
+        if std.text.is_ascii_space(b) { continue }
+        if b == '"' {
+            quoted = true
+            out.push_byte(b)
+        } else if b == '{' || b == '[' {
+            out.push_byte(b)
+            let next = i + 1
+            while next < s.len() && std.text.is_ascii_space(s.byte(next)) { next += 1 }
+            let close: u8 = if b == '{' { '}' } else { ']' }
+            depth += 1
+            if next >= s.len() || s.byte(next) != close { indent(mut out, depth) }
+        } else if b == '}' || b == ']' {
+            if depth == 0 { return .None }
+            depth -= 1
+            let open: u8 = if b == '}' { '{' } else { '[' }
+            if out.len() == 0 || out.view_of()[out.len() - 1] != open { indent(mut out, depth) }
+            out.push_byte(b)
+        } else if b == ',' {
+            out.push_byte(b)
+            indent(mut out, depth)
+        } else if b == ':' {
+            out.push_str(": ")
+        } else {
+            out.push_byte(b)
+        }
+    }
+    if quoted || depth != 0 { return .None }
+    .Some(text_of(out))
+}
+
+pub fn single_line(raw: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    let spaced = true
+    for i in 0..raw.len() {
+        let b = raw.byte(i)
+        if std.text.is_ascii_space(b) {
+            if !spaced {
+                out.push_byte(' ')
+                spaced = true
+            }
+        } else {
+            out.push_byte(b)
+            spaced = false
+        }
+    }
+    text_of(out).trim()
+}
+
+pub fn trimmed(raw: str) -> str {
+    let lines = raw.split("\n")
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    for i in 0..lines.len() {
+        if i > 0 { out.push_byte('\n') }
+        out.push_str(lines[i].trim())
+    }
+    text_of(out).trim()
+}
+
+priv const CURLY_APOSTROPHE: u32 = 0x2019
+
+pub fn title_case(raw: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    let starts = true
+    let i: u64 = 0
+    while i < raw.len() && std.text.is_char_boundary(raw, i) {
+        let d = std.text.decode_char(raw, i)
+        let end = std.text.next_grapheme(raw, i)
+        if end <= i { break }
+        if std.text.is_alphabetic(d.c) {
+            let _ = out.push_scalar(if starts { std.text.upper_char(d.c) } else { std.text.lower_char(d.c) })
+            if i + d.len < end { out.push_str(raw[i + d.len..end]) }
+            starts = false
+        } else {
+            out.push_str(raw[i..end])
+            let c: u32 = d.c
+            if !std.text.is_alphanumeric(d.c) && c != '\'' && c != CURLY_APOSTROPHE { starts = true }
+        }
+        i = end
+    }
+    text_of(out)
+}
+
+pub fn upper_case(raw: str) -> str { std.text.upper(raw) }
+
+pub fn lower_case(raw: str) -> str { std.text.lower(raw) }
+
+@derive(Eq, Copy)
+pub enum Change { PlainText, CleanUrl, PrettyJson, SingleLine, Trim, TitleCase, Upper, Lower, MarkdownLink }
+
+pub fn changed(change: Change, text: str) -> Option<str> {
+    match change {
+        .PlainText => .Some(text.clone()),
+        .CleanUrl => strip_tracking(text),
+        .PrettyJson => pretty_json(text),
+        .SingleLine => .Some(single_line(text)),
+        .Trim => .Some(trimmed(text)),
+        .TitleCase => .Some(title_case(text)),
+        .Upper => .Some(upper_case(text)),
+        .Lower => .Some(lower_case(text)),
+        .MarkdownLink => if classify(text) == .Link { .Some(markdown_link(text)) } else { .None },
+    }
+}

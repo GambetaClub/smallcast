@@ -1,0 +1,87 @@
+namespace windows
+
+@derive(Eq, Copy)
+pub struct WindowId { pub pid: u64 = 0, pub wid: u64 = 0 }
+
+priv const HISTORY_PER_WINDOW: u64 = 16
+priv const HISTORY_WINDOWS: u64 = 64
+priv const PAIRS_KEPT: u64 = 16
+
+pub struct History { pub id: WindowId, pub frames: Vec<Rect> = [] }
+
+pub struct Last {
+    pub id: WindowId = WindowId {},
+    pub command: Option<Command> = .None,
+    pub stage: u64 = 0,
+    pub expected: Rect = Rect {},
+    pub before: Rect = Rect {},
+    pub at_ns: u64 = 0,
+}
+
+@derive(Copy)
+pub struct Member { pub id: WindowId, pub before: Rect, pub applied: Rect }
+
+pub struct State {
+    pub history: Vec<History> = [],
+    pub last: Last = Last {},
+    pub pairs: Vec<[Member; 2]> = [],
+}
+
+priv fn history_of(state: State, id: WindowId) -> Option<u64> {
+    for i in 0..state.history.len() {
+        if state.history[i].id == id { return .Some(i) }
+    }
+    .None
+}
+
+priv fn previous_frame(state: State, id: WindowId) -> Option<Rect> {
+    let i = history_of(state, id) ?? return .None
+    let n = state.history[i].frames.len()
+    if n == 0 { .None } else { .Some(state.history[i].frames[n - 1]) }
+}
+
+/// Most recently touched windows stay at the end, so the first one is the one to evict.
+priv fn remember(mut state: State, id: WindowId, frame: Rect) {
+    if history_of(state, id) is .Some(i) {
+        let n = state.history[i].frames.len()
+        if n > 0 && close(state.history[i].frames[n - 1], frame, 1.0) { return () }
+        if n >= HISTORY_PER_WINDOW { forget_oldest(mut state.history[i].frames) }
+        state.history[i].frames.push(frame)
+        if i + 1 < state.history.len() && (try state.history.remove(i)).ok() is .Some(slot) {
+            state.history.push(move slot)
+        }
+        return ()
+    }
+    if state.history.len() >= HISTORY_WINDOWS { drop_history(mut state, 0) }
+    state.history.push(History { id, frames: [frame] })
+}
+
+priv fn forget_oldest(mut frames: Vec<Rect>) {
+    for j in 1..frames.len() {
+        frames[j - 1] = frames[j]
+    }
+    let _ = (try frames.pop()).ok()
+}
+
+priv fn drop_history(mut state: State, index: u64) {
+    let _ = (try state.history.remove(index)).ok()
+}
+
+priv fn pop_previous(mut state: State, id: WindowId) {
+    let i = history_of(state, id) ?? return ()
+    let _ = (try state.history[i].frames.pop()).ok()
+    if state.history[i].frames.is_empty() { drop_history(mut state, i) }
+}
+
+priv fn pair_of(state: State, id: WindowId) -> Option<u64> {
+    for i in 0..state.pairs.len() {
+        if state.pairs[i][0].id == id || state.pairs[i][1].id == id { return .Some(i) }
+    }
+    .None
+}
+
+priv fn leave_pairs(mut state: State, id: WindowId) {
+    while pair_of(state, id) is .Some(i) {
+        let _ = (try state.pairs.remove(i)).ok()
+    }
+}

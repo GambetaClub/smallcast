@@ -11,7 +11,14 @@ struct World {
     clipboard: Vec<store.ClipboardEntry>
     apps: Vec<launcher.App>
     things: Vec<Thing>
+    /// What was run last, so that the first list has something to suggest.
+    recents: Vec<rank.Recent>
+    /// The paths of the pictures, all of `PICTURE_W` by `PICTURE_H`.
+    pictures: Vec<str>
 }
+
+const PICTURE_W: f32 = 1200.0
+const PICTURE_H: f32 = 800.0
 
 @derive(Copy)
 priv struct Unreadable {}
@@ -19,8 +26,13 @@ priv struct Unreadable {}
 fn World.read(bytes: [u8]) -> World fails { Unreadable } {
     try {
         let v = std.json.Value.parse_bytes(bytes)?
+        let pictures: Vec<str> = match v.get("pictures")? {
+            .Object { keys, .. } => [keys[i].clone() for i in 0..keys.len()]
+            _ => []
+        }
         World {
-            made_ms: whole(v, "made_ms")?, home: text(v, "home")?
+            recents: [rank.Recent { key: text(r, "key")?, at_ms: whole(r, "at_ms")? } for r in items(v, "recents")?]
+            pictures, made_ms: whole(v, "made_ms")?, home: text(v, "home")?
             snippets: [store.snippet_of(x)? for x in items(v, "snippets")?]
             quicklinks: [store.quicklink_of(x)? for x in items(v, "quicklinks")?]
             clipboard: [store.clipboard_entry_of(x)? for x in items(v, "clipboard")?]
@@ -40,6 +52,16 @@ priv fn items(v: std.json.Value, key: str) -> Vec<std.json.Value> fails { std.No
         _ => []
     }
 }
+
+/// What a file is before it goes to the Trash. The main folders of the home are protected, as on the Mac.
+fn World.look_at(w: World, path: str) -> Option<launcher.FileMark> {
+    let at = w.things.find_index { t => t.path == path }?
+    if (std.path.parent(path) ?? "") == w.home { return .None }
+    let t = w.things[at]
+    .Some(launcher.FileMark { folder: t.is_dir, device: 1, inode: at + 1, born: t.modified_ms })
+}
+
+fn World.trash(mut w: World, path: str) { w.things.retain { t => t.path != path && !t.path.starts_with("$path/") } }
 
 /// Stands in for fsearch, which is another program: each word has to be in the name. The order and the rest are smallcast's.
 fn World.find(w: World, search: live.FileSearch) -> Vec<live.FileEntry> {

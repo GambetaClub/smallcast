@@ -1,0 +1,85 @@
+namespace items
+
+priv struct Row {
+    id: str
+    aliases: Vec<str> = []
+    shortcut: Option<shortcuts.Shortcut> = .None
+    shortcut_extra: Vec<store.Member> = []
+    extra: Vec<store.Member> = []
+    pin: Option<u64> = .None
+    hidden: bool = false
+}
+
+pub struct Prefs {
+    priv rows: Vec<Row> = []
+    priv at: Map<str, u64> = Map.new()
+    priv pinned: Vec<str> = []
+    priv hidden: Vec<str> = []
+    priv folders: Vec<str> = []
+    priv chosen: Option<Vec<str>> = .None
+    priv extra: Vec<store.Member> = []
+}
+
+@derive(Copy, Eq)
+pub enum Setting { Alias, Pin, Hide, Shortcut }
+
+pub fn takes(id: str, what: Setting) -> bool {
+    if id.starts_with("app:") { return true }
+    if id.starts_with("file:") { return what == .Pin || what == .Hide }
+    (id.starts_with("cmd:") || id.starts_with("snippet:") || id.starts_with("quicklink:") || id.starts_with("skill:")) && what != .Hide
+}
+
+@derive(Copy, Eq)
+pub struct Look { pub hidden: bool = false, pub pin: Option<u64> = .None, pub alias: u8 = 0 }
+
+/// `typed` is the query after `normalize`, once per letter.
+@budget(max_heap_allocs: 0)
+pub fn Prefs.look(p: Prefs, id: str, typed: str) -> Look {
+    let out = Look {}
+    if p.at.lookup_str(id) is .Some(i) {
+        out.hidden = p.rows[i].hidden
+        out.pin = p.rows[i].pin
+        if typed.len() > 0 {
+            for a in p.rows[i].aliases {
+                if a == typed {
+                    out.alias = 2
+                    break
+                }
+                if a.starts_with(typed) { out.alias = 1 }
+            }
+        }
+    }
+    if !out.hidden && p.folders.len() > 0 && id.starts_with("file:") { out.hidden = in_folders(p.folders, id) }
+    out
+}
+
+pub fn Prefs.new() -> Prefs { Prefs {} }
+
+fn Prefs.find(p: Prefs, id: str) -> Option<u64> { p.at.lookup_str(id) }
+
+fn Prefs.row(mut p: Prefs, id: str) -> u64 {
+    if p.find(id) is .Some(i) { return i }
+    p.at.insert(id.clone(), p.rows.len())
+    p.rows.push(Row { id: id.clone() })
+    p.rows.len() - 1
+}
+
+fn Prefs.tidy(mut p: Prefs) {
+    for id in p.pinned { let _ = p.row(id) }
+    for id in p.hidden { let _ = p.row(id) }
+    for r in mut p.rows {
+        r.pin = .None
+        r.hidden = false
+    }
+    for i in 0..p.pinned.len() {
+        if p.find(p.pinned[i]) is .Some(at) { p.rows[at].pin = .Some(i) }
+    }
+    p.folders = []
+    for id in p.hidden {
+        if p.find(id) is .Some(at) { p.rows[at].hidden = true }
+        if id.starts_with("file:") && id.len() > 5 { p.folders.push(id[5..id.len()].clone()) }
+    }
+    p.rows.retain { r => r.pin.is_some() || r.hidden || !r.aliases.is_empty() || r.shortcut.is_some() || !r.extra.is_empty() }
+    p.at = Map.new()
+    for i in 0..p.rows.len() { p.at.insert(p.rows[i].id.clone(), i) }
+}

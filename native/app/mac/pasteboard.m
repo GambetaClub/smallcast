@@ -103,6 +103,20 @@ void sc_copy_text(const uint8_t *name, size_t name_length, const uint8_t *bytes,
     }
 }
 
+int32_t sc_copy_file(const uint8_t *name, size_t name_length, const uint8_t *bytes, size_t length) {
+    @autoreleasepool {
+        NSString *which = sc_string(name, name_length), *path = sc_string(bytes, length);
+        if (![NSFileManager.defaultManager fileExistsAtPath:path]) return 0;
+        __block BOOL copied = NO;
+        dispatch_sync(sc_pasteboard_queue(), ^{
+            NSPasteboard *into = board(which);
+            [into clearContents];
+            copied = [into writeObjects:@[ [NSURL fileURLWithPath:path] ]];
+        });
+        return copied;
+    }
+}
+
 int32_t sc_copy_picture(const uint8_t *name, size_t name_length, const uint8_t *bytes, size_t length) {
     @autoreleasepool {
         NSString *which = sc_string(name, name_length), *path = sc_string(bytes, length);

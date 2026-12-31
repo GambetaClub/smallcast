@@ -1,0 +1,351 @@
+namespace storage
+
+pub const LOGIN_ITEMS_URL: str = "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"
+pub const ITEM_LIMIT: u64 = 128
+priv const UNINSTALL_ROWS: u64 = 9
+
+@derive(Eq, Copy)
+pub enum Phase { Scanning, Ready, Working, Failed }
+
+/// One line of the checklist. An agent starts a program at sign-in.
+pub struct Item {
+    pub kind: str
+    pub path: str
+    pub bytes: u64 = 0
+    pub agent: bool = false
+    pub checked: bool = false
+}
+
+/// What the finder found, as the screen shows it. The paths that are acted on stay with the finder.
+pub struct Listing {
+    pub bundle: str
+    pub running: bool
+    pub cask: str
+    pub zap: bool
+    pub shared: bool
+    pub items: Vec<Item>
+}
+
+pub enum Found {
+    Listed { listing: Listing }
+    Refused { why: str }
+}
+
+pub struct Removal {
+    pub trashed: u64
+    pub failed: u64
+    pub bytes: u64
+    pub app_removed: bool
+    pub brewed: bool
+    pub error: str
+}
+
+@derive(Copy, Eq)
+pub enum Strategy { Trash, Brew, Zap }
+
+/// What was ticked, by number: never a path.
+pub struct Choice { pub strategy: Strategy, pub rows: Vec<u64> }
+
+/// The Uninstall screen.
+pub struct Uninstall {
+    pub phase: Phase = .Scanning
+    pub app_name: str = ""
+    pub app_path: str = ""
+    pub running: bool = false
+    pub shared: bool = false
+    pub cask: str = ""
+    pub can_zap: bool = false
+    pub zap: bool = false
+    pub items: Vec<Item> = []
+    pub note: str = ""
+    pub selected: u64 = 0
+    pub top: u64 = 0
+    pub open: bool = false
+    pub toast: str = ""
+    /// Names the scan whose list this is.
+    pub ticket: u64 = 0,
+}
+
+pub enum UninstallInput {
+    Open { path: str, name: str },
+    Close,
+    Step { by: i64 },
+    Scroll { rows: i64 },
+    Toggle { at: Option<u64> },
+    ToggleAll,
+    Rescan,
+    /// `ticket` is that of the list it was drawn with.
+    Commit { ticket: u64 },
+    LoginItems,
+    Found { ticket: u64, found: Found },
+    Done { ticket: u64, removal: Removal },
+}
+
+pub enum UninstallRequest {
+    /// Run `Finder.find` in the uninstall lane and send `Found`.
+    Find { ticket: u64, path: str },
+    /// Run `Finder.remove` in the same lane and send `Done`.
+    Remove { ticket: u64, choice: Choice },
+    OpenLoginItems,
+    /// Back to the search.
+    Close,
+    /// The app is gone: take it out of the list of apps.
+    Removed { path: str },
+    /// Say this on whatever screen is showing.
+    Say { text: str },
+}
+
+/// Apps of macOS itself, and smallcast, are never offered.
+pub fn offers_uninstall(path: str) -> bool {
+    let low = std.text.lower(path)
+    if !low.starts_with("/") || !low.ends_with(".app") || low.ends_with("/smallcast.app") { return false }
+    for root in ["/system/", "/usr/", "/bin/", "/sbin/", "/library/apple/", "/cores/", "/private/", "/dev/"] {
+        if low.starts_with(root) { return false }
+    }
+    true
+}
+
+pub fn Uninstall.uses_brew(u: Uninstall) -> bool {
+    u.cask.len() > 0 && u.items.len() > 0 && u.items[0].checked
+}
+
+pub fn Uninstall.checked_stats(u: Uninstall) -> (u64, u64) {
+    let count: u64 = 0
+    let bytes: u64 = 0
+    for i: u64 in 0..u.items.len() {
+        if u.items[i].checked && (!u.zap || i == 0) {
+            count += 1
+            bytes += u.items[i].bytes
+        }
+    }
+    (count, bytes)
+}
+
+/// Deep clean is a row below the app. While it is on, the checklist is put aside as it was.
+pub fn Uninstall.row_count(u: Uninstall) -> u64 {
+    if u.zap { 2 } else if u.can_zap { u.items.len() + 1 } else { u.items.len() }
+}
+
+pub fn Uninstall.is_deep_row(u: Uninstall, i: u64) -> bool { u.can_zap && i == 1 }
+
+priv fn Uninstall.index_of(u: Uninstall, i: u64) -> u64 { if u.can_zap && i > 1 { i - 1 } else { i } }
+
+pub fn Uninstall.row(u: Uninstall, i: u64) -> Item {
+    if u.is_deep_row(i) { Item { kind: "Homebrew", path: "Deep Clean  ·  Permanently delete cask data", checked: u.zap } }
+    else { u.items[u.index_of(i)].clone() }
+}
+
+pub fn Uninstall.toggle_at(mut u: Uninstall, i: u64) {
+    if u.phase != Phase.Ready || i >= u.row_count() { return }
+    if u.is_deep_row(i) {
+        u.zap = !u.zap
+        if u.zap { u.items[0].checked = true }
+    } else {
+        let at = u.index_of(i)
+        u.items[at].checked = !u.items[at].checked
+        if at == 0 { u.zap = false }
+    }
+}
+
+/// All at once never ticks a sign-in item or deep clean.
+pub fn Uninstall.toggle_all(mut u: Uninstall) {
+    if u.phase != Phase.Ready || u.zap { return }
+    let on = u.items.any { x => !x.agent && !x.checked }
+    for i: u64 in 0..u.items.len() {
+        if !u.items[i].agent { u.items[i].checked = on }
+    }
+}
+
+pub fn Uninstall.can_commit(u: Uninstall) -> bool {
+    u.phase == Phase.Ready && u.items.any { x => x.checked }
+}
+
+pub fn Uninstall.choice(u: Uninstall) -> Choice {
+    let rows: Vec<u64> = []
+    for i: u64 in 0..u.items.len() {
+        if u.items[i].checked && (!u.zap || i == 0) { rows.push(i) }
+    }
+    let strategy: Strategy = if u.zap { .Zap } else if u.uses_brew() { .Brew } else { .Trash }
+    Choice { strategy, rows }
+}
+
+/// An application ticked first and nothing else but it for a cask; agents start unticked.
+pub fn Uninstall.listed(mut u: Uninstall, move listing: Listing) {
+    let Listing { running, cask, zap, shared, items, .. } = move listing
+    u.running = running
+    u.shared = shared
+    u.can_zap = cask.len() > 0 && zap && !shared
+    u.zap = false
+    u.cask = cask
+    u.items = items
+    for i: u64 in 0..u.items.len() { u.items[i].checked = !u.items[i].agent && (u.cask.len() == 0 || i == 0) }
+    u.phase = .Ready
+    u.note = ""
+}
+
+pub fn Uninstall.has_detail(u: Uninstall) -> bool { u.phase == Phase.Working || u.shared || u.uses_brew() }
+
+pub fn Uninstall.summary(u: Uninstall) -> str {
+    let (n, bytes) = u.checked_stats()
+    if n == 0 { "" } else if u.zap { "≈ ${size_label(bytes)} + data" } else { "≈ ${size_label(bytes)}" }
+}
+
+pub fn Uninstall.detail(u: Uninstall) -> str {
+    if u.phase == Phase.Working {
+        if u.running { "Save any unsaved work in the app. Removal starts only after it quits." }
+        else { "Removing selected items. Going back won’t cancel removal." }
+    } else if u.zap {
+        "Homebrew --zap permanently removes the cask and may delete data outside this list. This can’t be undone."
+    } else if u.uses_brew() {
+        let extra = if u.shared { "Shared files aren’t listed." } else { "Other checked items go to Trash." }
+        "Homebrew permanently removes the cask and may run uninstall steps. $extra"
+    } else if u.shared {
+        "Another copy is installed. Shared files aren’t listed."
+    } else { "" }
+}
+
+pub fn Uninstall.commit_label(u: Uninstall) -> str {
+    if u.zap { if u.running { "Quit & Deep Clean" } else { "Uninstall & Deep Clean" } }
+    else if u.uses_brew() { if u.running { "Quit & Uninstall Cask" } else { "Uninstall Cask" } }
+    else if u.running { "Quit & Move to Trash" }
+    else { "Move to Trash" }
+}
+
+pub fn Uninstall.row_label(u: Uninstall, i: u64) -> str {
+    let item = u.row(i)
+    if i == 0 && u.cask.len() > 0 { return "${item.path}  ·  ${u.cask}" }
+    if item.agent { item.path.replace("~/Library/LaunchAgents/", "Disable at next sign-in  ·  ") }
+    else { item.path.clone() }
+}
+
+pub fn Uninstall.row_kind(u: Uninstall, i: u64) -> str {
+    if i == 0 && u.cask.len() > 0 { "Homebrew cask" } else { u.row(i).kind }
+}
+
+pub fn Uninstall.row_size(u: Uninstall, i: u64) -> str {
+    if u.is_deep_row(i) { "Optional" } else { size_label(u.row(i).bytes) }
+}
+
+pub fn Uninstall.empty_title(u: Uninstall) -> str {
+    if u.phase == Phase.Scanning { "Scanning for related files" } else if u.phase == Phase.Failed { "Review needed" } else { "No removable items" }
+}
+
+pub fn result_message(r: Removal) -> str {
+    let moved = if r.trashed > 0 { "${r.trashed} moved to Trash · ${size_label(r.bytes)}" } else { "" }
+    let brew = if r.brewed { "Homebrew uninstalled the app" } else if r.app_removed && r.failed > 0 && r.trashed == 0 { "App is gone" } else { "" }
+    let sep = if moved.len() > 0 && brew.len() > 0 { " · " } else { "" }
+    let summary = "$brew$sep$moved"
+    if r.failed == 0 { return summary }
+    let prefix = if summary.len() > 0 { "$summary · " } else { "" }
+    "${prefix}${r.failed} incomplete · ${r.error}"
+}
+
+priv fn Uninstall.scan(mut u: Uninstall, mut out: Vec<UninstallRequest>) {
+    if u.app_path.len() == 0 || u.phase == Phase.Working { return }
+    u.ticket += 1
+    u.phase = .Scanning
+    u.items = []
+    u.cask = ""
+    u.can_zap = false
+    u.zap = false
+    u.shared = false
+    u.note = ""
+    u.selected = 0
+    u.top = 0
+    out.push(.Find { ticket: u.ticket, path: u.app_path.clone() })
+}
+
+priv fn Uninstall.reveal(mut u: Uninstall) {
+    let shown = if u.has_detail() { UNINSTALL_ROWS - 1 } else { UNINSTALL_ROWS }
+    if u.selected < u.top { u.top = u.selected }
+    if u.selected >= u.top + shown { u.top = u.selected + 1 - shown }
+}
+
+priv fn Uninstall.done(mut u: Uninstall, removal: Removal, mut out: Vec<UninstallRequest>) {
+    let said = result_message(removal)
+    if removal.app_removed { out.push(.Removed { path: u.app_path.clone() }) }
+    if u.open && removal.failed > 0 {
+        u.phase = .Failed
+        u.note = said
+        u.items = []
+        u.can_zap = false
+        u.zap = false
+        u.selected = 0
+        u.top = 0
+        if removal.app_removed { u.app_path = "" }
+        return
+    }
+    u.phase = .Scanning
+    u.items = []
+    u.app_path = ""
+    if u.open {
+        u.open = false
+        out.push(.Close)
+    }
+    out.push(.Say { text: said })
+}
+
+pub fn Uninstall.on(mut u: Uninstall, move input: UninstallInput) -> Vec<UninstallRequest> {
+    let out: Vec<UninstallRequest> = []
+    if !(input is .Scroll { .. } | .Found { .. }) { u.toast = "" }
+    match move input {
+        .Open { path, name } => {
+            if !offers_uninstall(path) { out.push(.Say { text: "This app can’t be uninstalled here" }) }
+            else if u.phase == Phase.Working { out.push(.Say { text: "An uninstall is already in progress" }) }
+            else {
+                u.app_path = path
+                u.app_name = name
+                u.open = true
+                u.scan(mut out)
+            }
+        }
+        .Close => {
+            u.open = false
+            out.push(.Close)
+        }
+        .Found { ticket, found } => {
+            if ticket == u.ticket && u.open && u.phase == Phase.Scanning {
+                match move found {
+                    .Listed { listing } => u.listed(move listing)
+                    .Refused { why } => { u.phase = .Failed; u.note = why }
+                }
+            }
+        }
+        .Done { ticket, removal } => {
+            if ticket == u.ticket && u.phase == Phase.Working { u.done(removal, mut out) }
+        }
+        .Step { by } => {
+            let n = u.row_count()
+            if u.phase == Phase.Ready && n > 0 {
+                let count = n.to_i64()
+                let at = u.selected.to_i64()
+                let next = if by == 1 || by == -1 { (at + by + count) % count } else { std.num.clamp(at + by, 0, count - 1) }
+                u.selected = next.to_u64()
+                u.reveal()
+            }
+        }
+        .Scroll { rows } => {
+            let n = u.row_count()
+            let shown = if u.has_detail() { UNINSTALL_ROWS - 1 } else { UNINSTALL_ROWS }
+            if n > shown { u.top = std.num.clamp(u.top.to_i64() + rows, 0, (n - shown).to_i64()).to_u64() }
+        }
+        .Toggle { at } => {
+            if at is .Some(i) && i < u.row_count() { u.selected = i }
+            u.toggle_at(u.selected)
+            u.reveal()
+        }
+        .ToggleAll => {
+            u.toggle_all()
+            u.reveal()
+        }
+        .Rescan => u.scan(mut out)
+        .Commit { ticket } => {
+            if u.open && ticket == u.ticket && u.can_commit() {
+                u.phase = .Working
+                out.push(.Remove { ticket: u.ticket, choice: u.choice() })
+            }
+        }
+        .LoginItems => out.push(.OpenLoginItems)
+    }
+    out
+}

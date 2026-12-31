@@ -4,7 +4,7 @@ set -eu
 home=$1 pictures=$2
 data="$home/Library/Application Support/smallcast-blood"
 bin=$3
-mkdir -p "$data/workspaces/default" "$home/.local/bin" "$home/Documents/Blue folder" "$home/Screenshots" "$home/Applications/Blue Thing.app" \
+mkdir -p "$data/workspaces/default" "$home/.local/bin" "$home/Documents/Blue folder" "$home/Screenshots" "$home/Applications/Blue Thing.app" "$home/Applications/Green Thing.app" \
   "$home/.claude/skills/paint" "$home/Greenshots"
 at='"created_at":"2026-01-02T03:04:05Z","updated_at":"2026-01-02T03:04:05Z"'
 cat > "$data/config.json" <<EOF

@@ -1,0 +1,72 @@
+namespace emoji
+
+@inline
+@budget(max_heap_allocs: 0)
+priv fn equal(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i] != b[i] { return false }
+    }
+    true
+}
+
+@inline
+@budget(max_heap_allocs: 0)
+priv fn at_start(hay: [u8], needle: [u8]) -> bool {
+    needle.len() <= hay.len() && equal(hay[0..needle.len()], needle)
+}
+
+priv const ONES: u64 = 0x0101_0101_0101_0101
+priv const HIGHS: u64 = 0x8080_8080_8080_8080
+
+// Not `std.text.find_sub_in`, which costs more to start than these short texts take to read; reads past `to`, not past `hay`.
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+priv fn find(hay: [u8], from: u64, to: u64, needle: [u8]) -> Option<u64> {
+    let n = needle.len()
+    if n == 0 || to < from + n { return .None }
+    let last = to - n
+    let first = needle[0].to_u64() * ONES
+    let second = if n > 1 { needle[1].to_u64() * ONES } else { 0 }
+    let i = from
+    while i <= last && i + 9 <= hay.len() {
+        let v = std.bytes.load_u64_le(hay, i) ^ first
+        if n > 1 { v = v | (std.bytes.load_u64_le(hay, i + 1) ^ second) }
+        let may = (v - ONES) & ~v & HIGHS
+        while may != 0 {
+            let at = i + may.trailing_zeros() / 8
+            if at > last { return .None }
+            if equal(hay[at..at + n], needle) { return .Some(at) }
+            may = may & (may - 1)
+        }
+        i = i + 8
+    }
+    while i <= last {
+        if equal(hay[i..i + n], needle) { return .Some(i) }
+        i = i + 1
+    }
+    .None
+}
+
+@budget(max_heap_allocs: 0)
+priv fn space_or_hyphen(b: u8) -> bool { b == ' ' || b == '-' }
+
+@budget(max_heap_allocs: 0)
+priv fn joiner(b: u8) -> bool { b == ' ' || b == '-' || b == '_' }
+
+// Which letters, digits and marks a text holds, one bit each, as the table's second word does.
+@budget(max_heap_allocs: 0)
+priv fn mask_of(text: [u8]) -> u64 {
+    let m = 0u64
+    for i in 0..text.len() {
+        let b = text[i]
+        if b >= 'a' && b <= 'z' { m = m | (1u64 << (b - 'a').to_u64()) }
+        else if b >= '0' && b <= '9' { m = m | (1u64 << (26 + (b - '0').to_u64())) }
+        else if b == '_' { m = m | (1u64 << 36) }
+        else if b == '-' { m = m | (1u64 << 37) }
+        else if b == '.' { m = m | (1u64 << 38) }
+        else if b == '/' || b == '\\' { m = m | (1u64 << 39) }
+        else if b == ' ' { m = m | (1u64 << 40) }
+    }
+    m
+}

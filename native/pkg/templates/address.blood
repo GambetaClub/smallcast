@@ -1,0 +1,86 @@
+namespace templates
+
+priv const LONGEST_PATH: u64 = 4096
+
+priv fn push_answer(mut out: std.bytes.Bytes, s: str, encode: bool) {
+    if !encode {
+        out.push_str(s)
+        return
+    }
+    let b: [u8] = s
+    let run: u64 = 0
+    for i in 0..b.len() {
+        let c = b[i]
+        if std.text.is_ascii_alnum(c) || c == '-' || c == '_' || c == '.' || c == '~' { continue }
+        out.push_bytes(b[run..i])
+        out.push_byte('%')
+        out.push_byte(std.enc.hex_digit_upper((c >> 4).to_u64()))
+        out.push_byte(std.enc.hex_digit_upper((c & 15).to_u64()))
+        run = i + 1
+    }
+    out.push_bytes(b[run..b.len()])
+}
+
+/// A file or folder rather than a URL: answers go into it as typed.
+priv fn is_path(url: str) -> bool {
+    let s: view str = std.text.trim_view(url)
+    if !is_plain_length(s) || !(s.starts_with("~") || s.starts_with("/") || s.starts_with("\\") || (s.len() >= 2 && s.byte(1) == ':')) { return false }
+    let probe = without_arguments(s)
+    is_literal_path(std.text.trim_view(probe))
+}
+
+priv fn is_plain_length(s: str) -> bool {
+    if s.is_empty() || s.len() >= LONGEST_PATH { return false }
+    for c in std.bytes.of_str(s) {
+        if c < ' ' || c == 0x7f { return false }
+    }
+    true
+}
+
+priv fn without_arguments(s: str) -> str {
+    let out = ""
+    let b: [u8] = s
+    let run: u64 = 0
+    let at: u64 = 0
+    loop {
+        let open = std.bytes.find_byte(b, at, b.len(), '{')
+        if open >= b.len() { break }
+        at = open + 1
+        if argument_at(s, open) is .Some(a) {
+            out.push(s[run..open])
+            out.push("{}")
+            run = a.end
+            at = a.end
+        }
+    }
+    out.push(s[run..s.len()])
+    out
+}
+
+priv fn is_separator(c: u8) -> bool { c == '/' || c == '\\' }
+
+priv fn is_windows_name(s: str) -> bool {
+    for c in std.bytes.of_str(s) {
+        if c < ' ' || c == '"' || c == '<' || c == '>' || c == '|' || c == '*' || c == '?' { return false }
+    }
+    true
+}
+
+priv fn is_literal_path(s: str) -> bool {
+    if !is_plain_length(s) { return false }
+    let b: [u8] = s
+    let n = b.len()
+    if b[0] == '~' {
+        return n == 1 || b[1] == '/' || (b[1] == '\\' && is_windows_name(s))
+    }
+    if b[0] == '/' { return n == 1 || b[1] != '/' }
+    if n >= 3 && std.text.is_ascii_alpha(b[0]) && b[1] == ':' && is_separator(b[2]) { return is_windows_name(s) }
+    has_share(b) && is_windows_name(s)
+}
+
+priv fn has_share(b: [u8]) -> bool {
+    if b.len() < 5 || b[0] != '\\' || b[1] != '\\' || b[2] == '?' || b[2] == '.' || is_separator(b[2]) { return false }
+    let at: u64 = 2
+    while at < b.len() && !is_separator(b[at]) { at += 1 }
+    at + 1 < b.len() && !is_separator(b[at + 1])
+}

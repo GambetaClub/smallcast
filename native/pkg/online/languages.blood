@@ -1,0 +1,71 @@
+namespace online
+
+// The languages and the reading of Google's reply follow Switchblade (MIT); see THIRD_PARTY_NOTICES.
+
+/// Entry 0 is "Detect Language", which only the source can be.
+priv const LANGUAGES: [(str, str); 25] = [
+    ("auto", "Detect Language"), ("en", "English"), ("es", "Spanish"), ("fr", "French"), ("de", "German"), ("it", "Italian"),
+    ("pt", "Portuguese"), ("nl", "Dutch"), ("ca", "Catalan"), ("sv", "Swedish"), ("pl", "Polish"), ("uk", "Ukrainian"),
+    ("ru", "Russian"), ("el", "Greek"), ("tr", "Turkish"), ("ar", "Arabic"), ("he", "Hebrew"), ("hi", "Hindi"),
+    ("ja", "Japanese"), ("ko", "Korean"), ("zh-CN", "Chinese (Simplified)"), ("zh-TW", "Chinese (Traditional)"),
+    ("vi", "Vietnamese"), ("th", "Thai"), ("id", "Indonesian"),
+]
+
+const DETECT: u64 = 0
+const ENGLISH: u64 = 1
+const SPANISH: u64 = 2
+/// The longest text sent, in bytes.
+const TEXT_MAX: u64 = 4800
+
+priv fn language_code(i: u64) -> str { LANGUAGES[if i < LANGUAGES.len() { i } else { DETECT }].0.clone() }
+
+priv fn language_name(i: u64) -> str { LANGUAGES[if i < LANGUAGES.len() { i } else { DETECT }].1.clone() }
+
+/// Also `zh` for Simplified Chinese and `iw`, Google's old code for Hebrew.
+pub fn language(code: str) -> Option<u64> {
+    let raw = std.text.lower(std.text.trim(code))
+    let want = if raw == "zh" { "zh-cn" } else if raw == "iw" { "he" } else { raw }
+    for i in 0..LANGUAGES.len() {
+        if std.text.lower(LANGUAGES[i].0.clone()) == want { return .Some(i) }
+    }
+    .None
+}
+
+/// What is sent: trimmed and cut to the limit; "" when only blank space.
+pub fn request_text(text: str) -> str {
+    let t = std.text.trim(text)
+    let cut = if t.len() > TEXT_MAX { t[0..t.floor_char_boundary(TEXT_MAX)].clone() } else { t.clone() }
+    for c in cut.chars() {
+        if !std.text.is_whitespace(std.text.Char(c)) { return cut }
+    }
+    ""
+}
+
+pub fn translate_url(text: str, from: u64, to: u64) -> str {
+    "https://translate.googleapis.com/translate_a/single?client=gtx&sl=${language_code(from)}&tl=${language_code(to)}&dt=t&q=${encode(text)}"
+}
+
+/// Google Translate's own page with everything filled in.
+pub fn translate_page(text: str, from: u64, to: u64) -> str {
+    "https://translate.google.com/?sl=${language_code(from)}&tl=${language_code(to)}&text=${encode(request_text(text))}&op=translate"
+}
+
+pub struct Translation {
+    pub text: str,
+    /// The language code Google detected, or "".
+    pub detected: str,
+}
+
+/// `[[["Hola","Hello",…],…],null,"en",…]`.
+pub fn parse_translation(raw: str) -> Option<Translation> {
+    let root = parse_json(raw) ?? return .None
+    let top = elements(root)
+    let segments = elements(item(top, 0))
+    let out = ""
+    for segment in segments {
+        let parts = elements(segment)
+        out.push(text_of(item(parts, 0)))
+    }
+    if std.text.trim(out).is_empty() { return .None }
+    .Some(Translation { text: out, detected: clean(text_of(item(top, 2)), 8) })
+}

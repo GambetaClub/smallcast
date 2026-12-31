@@ -32,10 +32,11 @@ priv fn icons(mut r: Rig, desk: smallcast.Desk) needs { App } {
     tap((0u32, 'a'))
     settle(mut r, desk, 1000)
     for row in 0..r.panel.palette.launcher.len() {
-        let top = smallcast.SEARCH_H + smallcast.LIST_GAP + 1.0 + row.to_f32() * smallcast.ROW_H - r.panel.palette.offset + (smallcast.ROW_H - smallcast.APP_ICON) / 2.0
+        let inset = (look.ROOT_ROW_H - smallcast.APP_ICON) / 2.0
+        let top = look.SEARCH_H + r.panel.palette.row_top(row) - r.panel.palette.offset + inset
         if r.panel.palette.launcher.row(row, 0) is .Some(shown) && shown.icon is .App(path) && Keys.picture(NOW) == 1 {
             count += 1
-            if Keys.icon_loaded(std.bytes.of_str(path), NOW, 18, top.to_u32(), smallcast.APP_ICON.to_u32()) == 1 {
+            if Keys.icon_loaded(std.bytes.of_str(path), NOW, (look.INSET + inset).to_u32(), top.to_u32(), smallcast.APP_ICON.to_u32()) == 1 {
                 loaded += 1
             } else {
                 std.sys.Stdio.eprintln("no icon yet: $path")

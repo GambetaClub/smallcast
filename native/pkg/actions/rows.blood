@@ -1,0 +1,489 @@
+namespace actions
+
+/// What is saved about a row. The app reads it from what it holds in memory.
+pub struct Known {
+    pub pinned: bool = false,
+    /// A pinned row in the Pinned section that has a row above or below it there.
+    pub up: bool = false,
+    pub down: bool = false,
+    pub used: bool = false,
+    /// The typed text, lower case, when what was learned for it names this row. Otherwise empty.
+    pub learned: str = "",
+    pub alias: bool = false,
+    pub hotkey: bool = false,
+}
+
+@derive(Copy)
+pub struct App {
+    /// smallcast itself.
+    pub own: bool = false,
+    /// An app macOS does not let anyone remove.
+    pub protected: bool = false,
+}
+
+/// Whether another app's open panel is up, and whether its Go to Folder sheet can be filled.
+@derive(Copy, Eq)
+pub enum Dialog { None, Panel, GoToSheet }
+
+@derive(Copy)
+pub struct Picture {
+    pub dialog: Dialog = .None,
+    pub screenshot: bool = false,
+    /// In the screenshots list: whether it shows a grid now.
+    pub grid: Option<bool> = .None,
+}
+
+priv struct Rows { list: Vec<Action>, group: u8 = 0 }
+
+priv fn rows(room: u64) -> Rows { Rows { list: Vec.with_capacity(room) } }
+
+priv fn Rows.cut(mut r: Rows) {
+    if r.list.len() > 0 && r.list[r.list.len() - 1].group == r.group { r.group += 1 }
+}
+
+priv fn Rows.words(mut r: Rows, id: Id, title: str, icon: str, shortcut: str, keywords: str) {
+    r.list.push(Action { id, title: title.clone(), icon: icon.clone(), shortcut: shortcut.clone(), keywords: keywords.clone(), group: r.group, dangerous: is_dangerous(id), asks: id == .Uninstall })
+}
+
+priv fn Rows.add(mut r: Rows, id: Id, title: str, icon: str, shortcut: str) { r.words(id, title, icon, shortcut, "") }
+
+priv fn Rows.set_alias(mut r: Rows, edit: bool, shortcut: str) {
+    r.words(.SetAlias, if edit { "Edit Alias" } else { "Set Alias" }, "character.cursor.ibeam", shortcut, "alias set nickname abbreviation short name keyword rename")
+}
+
+priv fn Rows.clear_alias(mut r: Rows) {
+    r.words(.ClearAlias, "Delete Alias", "xmark.circle", "", "remove delete clear unbind alias nickname abbreviation keyword")
+}
+
+priv fn Rows.set_hotkey(mut r: Rows, has: bool, shortcut: str) {
+    r.words(.SetShortcut, if has { "Change Hotkey" } else { "Configure Hotkey" }, "keyboard", shortcut, "edit record hotkey keybind bind key keyboard shortcut")
+}
+
+priv fn Rows.clear_hotkey(mut r: Rows, shortcut: str) {
+    r.words(.ClearShortcut, "Delete Hotkey", "xmark.circle", shortcut, "remove delete clear unbind hotkey key keyboard shortcut")
+}
+
+/// Ranking, favorite, alias and hotkey of a row that can be pinned.
+priv fn Rows.organise(mut r: Rows, k: Known, takes_alias: bool, takes_hotkey: bool) {
+    r.cut()
+    if !k.learned.is_empty() { r.add(.ResetQuery, "Reset for \"${k.learned}\"", "arrow.counterclockwise", "⌥⌃X") }
+    if k.used { r.add(.ResetRanking, "Reset Ranking", "arrow.counterclockwise.circle", "⌃X") }
+    if k.up { r.add(.MoveUp, "Move Up in Favorites", "arrow.up", "⌘⇧↑") }
+    if k.down { r.add(.MoveDown, "Move Down in Favorites", "arrow.down", "⌘⇧↓") }
+    r.add(.ToggleFavorite, if k.pinned { "Unpin Favorite" } else { "Pin to Favorites" }, if k.pinned { "pin.slash" } else { "pin" }, "⌘P")
+    if takes_alias || k.alias { r.set_alias(k.alias, "") }
+    if takes_hotkey {
+        r.set_hotkey(k.hotkey, "⌘⇧H")
+        if k.hotkey {
+            r.cut()
+            r.clear_hotkey("")
+        }
+    }
+    if k.alias {
+        if !takes_hotkey || !k.hotkey { r.cut() }
+        r.clear_alias()
+    }
+}
+
+priv fn Rows.widgets(mut r: Rows) {
+    r.cut()
+    r.add(.CustomizeWidgets, "Customize Root Widgets", "square.grid.2x2", "")
+}
+
+priv fn Rows.quick_look(mut r: Rows) { r.words(.QuickLook, "Quick Look", "eye", "⌘Y", "preview quick look") }
+
+priv fn Rows.reveal(mut r: Rows, icon: str) { r.add(.Reveal, "Reveal in Finder", icon, "⌘↵") }
+
+priv fn Rows.dialog(mut r: Rows, d: Dialog) {
+    match d {
+        .None => {}
+        .GoToSheet => r.words(.UseInOpenDialog, "Use in Open Dialog", "folder.badge.plus", "", "open dialog file picker attach upload choose go to folder fill path")
+        .Panel => r.words(.CopyForOpenDialog, "Copy for Open Dialog", "doc.on.clipboard", "", "open dialog file picker attach upload choose go to folder copy path")
+    }
+}
+
+priv fn app_rows(a: App, running: bool, k: Known) -> Vec<Action> {
+    let r = rows(20)
+    r.add(.Open, "Open", "arrow.up.forward.app", "↵")
+    if running && !a.own {
+        r.cut()
+        r.words(.Hide, "Hide", "eye.slash", "⌘H", "hide minimize")
+        r.words(.Restart, "Restart", "arrow.clockwise", "⌘R", "restart relaunch reboot reload")
+        r.words(.Quit, "Quit", "xmark.circle", "⌘⌫", "quit close exit terminate stop")
+        r.words(.ForceQuit, "Force Quit", "bolt.slash.fill", "⌥⌘⌫", "force kill terminate")
+    }
+    r.cut()
+    r.quick_look()
+    r.reveal("folder")
+    r.add(.CopyPath, "Copy Path", "doc.on.doc", "⌘⇧C")
+    r.add(.CopyName, "Copy Name", "textformat", "")
+    r.organise(k, true, true)
+    r.cut()
+    r.add(.Exclude, "Hide Application", "eye.slash", "⌃⌫")
+    if !a.protected && !a.own { r.words(.Uninstall, "Uninstall App", "trash", "", "uninstall delete remove clean trash app data") }
+    r.widgets()
+    r.list
+}
+
+pub fn app(a: App, k: Known) -> Vec<Action> { app_rows(a, false, k) }
+
+pub fn running_app(a: App, k: Known) -> Vec<Action> { app_rows(a, true, k) }
+
+priv fn file_rows(p: Picture, k: Known) -> Vec<Action> {
+    let r = rows(18)
+    r.add(.Open, "Open", "arrow.up.right.square", "↵")
+    r.words(.OpenWith, "Open In…", "arrow.up.forward.app", "⌘O", "open with app application editor choose")
+    r.dialog(p.dialog)
+    r.cut()
+    r.quick_look()
+    r.reveal("folder")
+    r.cut()
+    r.add(.CopyFile, "Copy File", "doc.on.doc", "⌘C")
+    r.add(.PasteFile, "Paste File", "doc.on.clipboard", "")
+    r.add(.CopyPath, "Copy Path", "doc.on.doc", "⌘⇧C")
+    r.words(.CopyName, "Copy Name", "textformat", "", "filename basename file name")
+    if p.screenshot {
+        r.cut()
+        r.words(.Trash, "Move to Trash", "trash", "⌘⌫", "delete remove trash screenshot")
+    }
+    r.organise(k, false, false)
+    r.cut()
+    r.add(.Exclude, "Exclude from Search", "eye.slash", "⌃⌫")
+    if p.grid is .Some(grid) {
+        r.cut()
+        if grid { r.words(.ToggleGrid, "Switch to List View", "list.bullet", "⌘G", "list view layout rows toggle") } else { r.words(.ToggleGrid, "Switch to Grid View", "square.grid.2x2", "⌘G", "grid view layout thumbnails toggle") }
+    }
+    r.widgets()
+    r.list
+}
+
+pub fn file(dialog: Dialog, k: Known) -> Vec<Action> { file_rows(Picture { dialog }, k) }
+
+pub fn picture(p: Picture, k: Known) -> Vec<Action> { file_rows(p, k) }
+
+pub fn folder(dialog: Dialog, k: Known) -> Vec<Action> {
+    let r = rows(18)
+    r.add(.Open, "Open Folder", "folder", "↵")
+    r.dialog(dialog)
+    r.cut()
+    r.quick_look()
+    r.reveal("magnifyingglass")
+    r.add(.OpenInTerminal, "Open in Terminal", "terminal", "⌘T")
+    r.cut()
+    r.add(.CopyFile, "Copy File", "doc.on.doc", "⌘C")
+    r.add(.PasteFile, "Paste File", "doc.on.clipboard", "")
+    r.add(.CopyPath, "Copy Path", "doc.on.doc", "⌘⇧C")
+    r.words(.CopyName, "Copy Name", "textformat", "", "filename basename file name")
+    r.add(.AnalyzeStorage, "Analyze Storage", "chart.pie", "")
+    r.organise(k, false, false)
+    r.cut()
+    r.add(.Exclude, "Exclude from Search", "eye.slash", "⌃⌫")
+    r.widgets()
+    r.list
+}
+
+priv fn Rows.snippet(mut r: Rows) {
+    r.add(.PasteSnippet, "Paste Snippet", "doc.on.clipboard", "↵")
+    r.add(.CopySnippet, "Copy Expanded", "doc.on.doc", "⌘C")
+    r.add(.EditSnippet, "Edit Snippet", "square.and.pencil", "⌘E")
+}
+
+pub fn snippet(k: Known) -> Vec<Action> {
+    let r = rows(14)
+    r.snippet()
+    r.organise(k, true, true)
+    r.widgets()
+    r.list
+}
+
+/// `takes_text`: the address has a word in braces, so running it asks for text first.
+pub fn quicklink(takes_text: bool, k: Known) -> Vec<Action> {
+    let r = rows(15)
+    if takes_text { r.add(.FocusSearch, "Focus Search", "magnifyingglass", "⇥") } else { r.add(.OpenQuicklink, "Open in Browser", "safari", "↵") }
+    r.add(.EditQuicklink, "Edit Quicklink", "pencil", "⌘E")
+    r.add(.CopyUrl, "Copy URL", "link", "⌘⇧C")
+    r.cut()
+    r.add(.DeleteQuicklink, "Delete Quicklink", "trash", "⌘⌫")
+    r.organise(k, true, true)
+    r.widgets()
+    r.list
+}
+
+pub struct Command {
+    /// What Return does, when it is not just running it.
+    pub label: str = "",
+    /// It asks before it acts, as emptying the Trash does.
+    pub asks: bool = false,
+    /// An audio command whose device has a microphone too.
+    pub paired_audio: bool = false,
+}
+
+pub fn command(c: Command, k: Known) -> Vec<Action> {
+    let r = rows(12)
+    if c.label.is_empty() { r.add(.Run, "Run Command", "play.fill", "↵") } else { r.words(.Run, c.label, "play.fill", "↵", "run command") }
+    r.list[0].asks = c.asks
+    if c.paired_audio { r.words(.SwitchBoth, "Switch Output & Input", "arrow.left.arrow.right", "", "audio both output input paired headset") }
+    r.organise(k, true, true)
+    r.widgets()
+    r.list
+}
+
+pub fn skill(k: Known) -> Vec<Action> {
+    let r = rows(15)
+    r.add(.CopyPath, "Copy Path", "doc.on.doc", "↵")
+    r.add(.CopySkill, "Copy Skill", "doc.on.clipboard", "⌘⇧C")
+    r.cut()
+    r.words(.OpenInEditor, "Open in Editor", "square.and.pencil", "⌘E", "edit code source file")
+    r.reveal("folder")
+    r.organise(k, true, true)
+    r.widgets()
+    r.list
+}
+
+/// A sum or conversion. `price` is a live quote; `follow` is the title that adds it to the widgets.
+pub fn sum(price: bool, follow: str) -> Vec<Action> {
+    let r = rows(5)
+    r.add(.CopyResult, "Copy Result", "doc.on.doc", "↵")
+    r.add(.Paste, "Paste Result", "doc.on.clipboard", "⌘↵")
+    if price {
+        r.cut()
+        r.add(.RefreshPrice, "Refresh Price", "arrow.clockwise", "⌘R")
+    }
+    if !follow.is_empty() { r.add(.FollowPrice, follow, "chart.line.uptrend.xyaxis", "") }
+    r.widgets()
+    r.list
+}
+
+/// A row of a settings pane of macOS (`pane`), or one of smallcast's own settings.
+pub fn setting(pane: bool, k: Known) -> Vec<Action> {
+    let r = rows(10)
+    r.add(.OpenSetting, "Open Setting", if pane { "gear" } else { "gearshape" }, "↵")
+    if pane { r.add(.CopyUrl, "Copy Settings URL", "link", "⌘⇧C") }
+    r.organise(k, false, false)
+    r.widgets()
+    r.list
+}
+
+/// A clipboard entry among the rows of the first list.
+pub fn clip_result() -> Vec<Action> {
+    let r = rows(3)
+    r.add(.Paste, "Paste", "doc.on.clipboard", "↵")
+    r.add(.CopyResult, "Copy", "doc.on.doc", "⌘C")
+    r.widgets()
+    r.list
+}
+
+@derive(Copy)
+pub enum ClipContent {
+    Text
+    Image { text_read: bool }
+    /// `tracked`: the address has tracking parts that can be cut. `body`: the page's text is known.
+    Link { tracked: bool, body: bool }
+}
+
+@derive(Copy)
+pub struct Clip {
+    pub content: ClipContent,
+    pub pinned: bool = false,
+    pub json: bool = false,
+    pub many_lines: bool = false,
+    /// Not only white space; for an image, the text read from it.
+    pub has_text: bool = true,
+    pub stack: u64 = 0,
+    /// The last import was of the clipboard history and can be taken back.
+    pub imported: bool = false,
+}
+
+priv fn Rows.deck(mut r: Rows, stack: u64) {
+    r.add(.OpenDeck, if stack > 0 { "Open Paste Deck ($stack)" } else { "Open Paste Deck" }, "square.stack.3d.up.fill", "⌘D")
+    if stack > 0 {
+        r.add(.StackPasteNext, "Paste Next from Stack ($stack)", "text.insert", "⇧↵")
+    }
+}
+
+/// Offered once two or more clips wait in the stack.
+priv fn Rows.together(mut r: Rows, stack: u64) {
+    if stack < 2 { return }
+    r.words(.PasteTogetherLines, "Paste Together (Newlines)", "text.alignleft", "", "combine join merge all queue stack together lines newline plain")
+    r.words(.PasteTogetherMarkdown, "Paste Together (Markdown List)", "list.bullet.rectangle", "", "combine join merge all queue stack together markdown bullet list plain")
+}
+
+priv fn Rows.undo_import(mut r: Rows, can: bool) {
+    if can { r.add(.UndoImport, "Undo Last Import", "arrow.uturn.backward", "") }
+}
+
+priv fn Rows.import_clips(mut r: Rows, imported: bool) {
+    r.words(.Import, "Import Clipboard History…", "square.and.arrow.down", "", "raycast rayconfig backup clipboard migrate")
+    r.undo_import(imported)
+}
+
+/// An entry in the clipboard history list.
+pub fn clip(e: Clip) -> Vec<Action> {
+    let r = rows(30)
+    r.add(.Paste, "Paste", "doc.on.clipboard", "↵")
+    r.add(.CopyResult, "Copy to Clipboard", "doc.on.doc", "⌘C")
+    match e.content {
+        .Text => {}
+        .Image { text_read } => {
+            r.cut()
+            r.add(.QuickLook, "Quick Look Image", "eye", "⌘Y")
+            if text_read { r.add(.CopyImageText, "Copy Image Text", "text.viewfinder", "⌘⇧C") }
+        }
+        .Link { body, .. } => {
+            r.cut()
+            r.add(.OpenLink, "Open in Browser", "globe", "⌘O")
+            r.add(.CopyMarkdownLink, "Copy Markdown Link", "link", "⌘⇧M")
+            if body { r.add(.CopyLinkBody, "Copy Body Text", "doc.text", "⌘⇧C") }
+        }
+    }
+    let image = e.content is .Image { .. }
+    if !image {
+        if e.content is .Text { r.cut() }
+        r.words(.PastePlain, "Paste as Plain Text", "doc.plaintext", "⌥⇧↵", "plain text unformatted no formatting rich")
+        if e.content is .Link { tracked, .. } && tracked { r.add(.PasteCleanUrl, "Paste Clean URL (Strip Tracking)", "link.badge.plus", "") }
+        if e.json { r.add(.PastePrettyJson, "Paste Pretty JSON", "curlybraces", "") }
+        if e.many_lines { r.add(.PasteSingleLine, "Paste as Single Line", "text.line.first.and.arrowtriangle.forward", "") }
+        r.add(.PasteTrimmed, "Paste Trimmed", "scissors", "")
+        r.add(.PasteTitleCase, "Paste Title Case", "textformat", "")
+        r.add(.PasteUpper, "Paste UPPERCASE", "textformat.size.larger", "")
+        r.add(.PasteLower, "Paste lowercase", "textformat.size.smaller", "")
+    }
+    r.cut()
+    if !image { r.words(.SaveAsSnippet, "Save as Snippet", "text.quote", "⌘S", "snippet template save keyword") }
+    if e.has_text { r.words(.AskAi, "Ask AI About This Clip", "bubble.left.and.text.bubble.right", "⌘J", "ask ai chat question opencode explain") }
+    r.cut()
+    r.add(.PinClip, if e.pinned { "Unpin Entry" } else { "Pin Entry" }, if e.pinned { "pin.slash" } else { "pin" }, "⌘P")
+    r.add(.StackAdd, "Add to Paste Stack", "square.stack.3d.up", "⌥↵")
+    r.deck(e.stack)
+    if e.stack > 0 { r.add(.StackClear, "Clear Paste Stack", "xmark.square", "") }
+    r.together(e.stack)
+    r.cut()
+    r.add(.DeleteClip, "Delete Entry", "trash", "⌘⌫")
+    r.add(.ClearClips, "Clear Unpinned", "xmark.bin", "")
+    r.import_clips(e.imported)
+    r.list
+}
+
+/// The clipboard history list with no entry shown.
+pub fn no_clip(stack: u64, imported: bool) -> Vec<Action> {
+    let r = rows(7)
+    if stack > 0 {
+        r.deck(stack)
+        r.together(stack)
+        r.cut()
+        r.add(.StackClear, "Clear Paste Stack", "xmark.square", "")
+        r.import_clips(imported)
+    }
+    r.list
+}
+
+/// The selected row of the snippet or quicklink list, or none.
+@derive(Copy)
+pub struct Selected { pub row: bool = false, pub alias: bool = false, pub hotkey: bool = false, pub imported: bool = false }
+
+priv fn Rows.list_bindings(mut r: Rows, s: Selected, can_add_hotkey: bool) {
+    if !s.alias && !s.hotkey && !can_add_hotkey { return }
+    r.cut()
+    if s.alias { r.set_alias(true, "") }
+    if s.hotkey {
+        r.set_hotkey(true, "")
+        r.cut()
+        r.clear_hotkey("")
+    } else if can_add_hotkey {
+        r.set_hotkey(false, "")
+    }
+    if s.alias {
+        if !s.hotkey { r.cut() }
+        r.clear_alias()
+    }
+}
+
+pub fn snippet_list(s: Selected) -> Vec<Action> {
+    let r = rows(14)
+    if s.row { r.snippet() }
+    r.cut()
+    r.add(.CreateSnippet, "Create Snippet", "plus", "⌘N")
+    r.add(.NewSnippetFromClipboard, "New from Clipboard", "doc.on.clipboard", "")
+    if s.row {
+        r.cut()
+        r.add(.DeleteSnippet, "Delete Snippet", "trash", "⌘⌫")
+    }
+    r.list_bindings(s, false)
+    r.words(.Import, "Import Snippets…", "square.and.arrow.down", "", "raycast alfred espanso csv tsv plist textexpander json migrate")
+    r.undo_import(s.imported)
+    r.list
+}
+
+pub fn quicklink_list(s: Selected) -> Vec<Action> {
+    let r = rows(14)
+    if s.row {
+        r.add(.OpenQuicklink, "Open Quicklink", "safari", "↵")
+        r.add(.CopyUrl, "Copy URL", "link", "⌘C")
+    }
+    r.cut()
+    if s.row { r.add(.EditQuicklink, "Edit Quicklink", "pencil", "⌘E") }
+    r.add(.SaveTab, "Save Current Browser Tab", "bookmark.fill", "⌘S")
+    r.add(.NewQuicklink, "New Quicklink", "plus", "⌘N")
+    r.add(.EditQuicklinksFile, "Edit quicklinks.json", "square.and.pencil", "")
+    if s.row {
+        r.cut()
+        r.add(.DeleteQuicklink, "Delete Quicklink", "trash", "⌘⌫")
+    }
+    r.list_bindings(s, s.row)
+    r.words(.Import, "Import Quicklinks…", "square.and.arrow.down", "", "raycast alfred espanso csv tsv plist textexpander json migrate")
+    r.undo_import(s.imported)
+    r.list
+}
+
+/// A row of Settings that names a hotkey or an alias.
+@derive(Copy, Eq)
+pub enum SettingsPage { Hotkeys, Unbound, Aliases }
+
+pub fn settings_row(page: SettingsPage, alias: bool, hotkey: bool) -> Vec<Action> {
+    let r = rows(4)
+    match page {
+        .Unbound => {
+            r.set_hotkey(false, "↵")
+            if alias {
+                r.set_alias(true, "")
+                r.cut()
+                r.clear_alias()
+            }
+            return r.list
+        }
+        .Aliases => if alias { r.set_alias(true, "↵") }
+        .Hotkeys => {}
+    }
+    let on_hotkeys = page == .Hotkeys
+    if hotkey {
+        r.set_hotkey(true, if on_hotkeys { "↵" } else { "" })
+        if on_hotkeys && alias { r.set_alias(true, "") }
+        r.cut()
+        r.clear_hotkey(if on_hotkeys { "⌘⌫" } else { "" })
+    }
+    if alias {
+        if !hotkey { r.cut() }
+        r.clear_alias()
+    }
+    r.list
+}
+
+/// The row of the shortcut that opens smallcast. `spotlight`: macOS still has ⌘Space. `custom`: one was chosen.
+pub fn summon_setting(spotlight: bool, custom: bool) -> Vec<Action> {
+    let r = rows(10)
+    r.words(.RecordShortcut, "Record Hotkey", "keyboard", "↵", "change record custom summon hotkey shortcut keybind")
+    r.cut()
+    r.add(.UseCmdSpace, if spotlight { "Use ⌘Space (Disable Spotlight)" } else { "Use ⌘Space" }, "command.square", "")
+    r.add(.UseOptSpace, "Use ⌥Space", "command.square", "")
+    r.add(.UseCtrlSpace, "Use ⌃Space", "command.square", "")
+    r.cut()
+    r.words(.DoubleCmd, "Use Double-Tap ⌘", "command.square", "", "double tap cmd command modifier summon hotkey")
+    r.words(.DoubleOpt, "Use Double-Tap ⌥", "command.square", "", "double tap opt option alt modifier summon hotkey")
+    r.words(.DoubleCtrl, "Use Double-Tap ⌃", "command.square", "", "double tap ctrl control modifier summon hotkey")
+    r.words(.DoubleShift, "Use Double-Tap ⇧", "command.square", "", "double tap shift modifier summon hotkey")
+    if custom {
+        r.cut()
+        r.words(.ResetShortcut, "Reset to Default", "arrow.counterclockwise", "⌘⌫", "reset default auto clear restore summon hotkey")
+    }
+    r.list
+}
