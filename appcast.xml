@@ -7,6 +7,16 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>smallcast</title>
         <sparkle:bundleIdentifier>com.smallcast.blood</sparkle:bundleIdentifier>
         <item>
+            <title>0.5.1</title>
+            <pubDate>Thu, 31 Dec 2026 13:50:52 -0300</pubDate>
+            <link>https://github.com/GambetaClub/smallcast</link>
+            <sparkle:version>0.5.1</sparkle:version>
+            <sparkle:shortVersionString>0.5.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/GambetaClub/smallcast/releases/download/v0.5.1/smallcast-0.5.1.zip" length="4554564" type="application/octet-stream" sparkle:edSignature="8F1Dcdpf+1E3PPARtH+3W7YLkb9OUXlq8Fk3K5gIMy+uokV8u+xGy2SsbtXbfQpn1USfNSLcSXWaO7BTSi01AQ=="/>
+        </item>
+        <item>
             <title>0.5.0</title>
             <pubDate>Thu, 31 Dec 2026 09:34:38 -0300</pubDate>
             <link>https://github.com/GambetaClub/smallcast</link>
@@ -29,6 +39,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: ThFONBJZMKtPY5d2sOB2HwcKJ06VW5djn8ePHonXSzu8yEP+HQAPfPVwJeyygXKtf90TnZH2FhS3bnl9Yi0wDg==
-length: 2024
+edSignature: SYr4P9SD2Rj0iVxP+tpPRndThLx+TtRqCg7jONkbbtRRJI3njscOCld7SfS2KjVy2K6kinMF4d0KTrVNvay7Aw==
+length: 2779
 -->
