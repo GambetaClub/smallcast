@@ -202,8 +202,6 @@ export class Old {
     const error = text(document.querySelector(".error-banner-text"));
     if (view[0] !== "palette") return { view, error };
     const rows = all(document, ".results .row");
-    const hints = all(document, ".footer > *");
-    const middle = hints.findIndex((h) => h.className === "footer-spacer");
     const pane = document.querySelector(".preview-pane");
     return {
       view,
@@ -217,7 +215,6 @@ export class Old {
       message: text(document.querySelector(".toast")).replace("✓ ", ""),
       question: text(document.querySelector(".confirm-banner")),
       empty: all(document, ".empty > *").map(text),
-      footer: [hints.slice(0, middle).map(text), hints.slice(middle + 1).map(text)],
       preview: pane && all(pane, ".preview-name, .preview-sub, .skill-description, .preview-empty").map(text),
     };
   }

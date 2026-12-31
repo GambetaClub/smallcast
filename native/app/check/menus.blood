@@ -249,7 +249,16 @@ priv fn menu_keys(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host } 
     command(A)
     r.expect(desk, "and selected") { p => p.palette.query.selected() == "blue" }
     let first = title_of(r.panel, 0)
-    note(mut r, hinted(r.panel, "Actions"), "the footer names the menu")
+    let button = place_of_hint(r.panel, "Actions")
+    note(mut r, button.is_some(), "the footer names the menu")
+    if button is .Some(at) {
+        let (x, y) = ((at.x + at.w / 2.0).to_i32(), (at.y + at.h / 2.0).to_i32())
+        Keys.mouse(LEFT_DOWN, x, y, 0)
+        Keys.mouse(LEFT_UP, x, y, 0)
+    }
+    r.expect(desk, "a click on its name opens it") { p => is_filtering(p) }
+    tap(ESCAPE)
+    r.expect(desk, "and Escape closes it") { p => p.shown && !p.palette.menu.open }
     command(K)
     tap((8, 'c'))
     r.expect(desk, "the key right behind Command K goes to the filter") { p => is_filtering(p) && p.palette.menu.query.value == "c" && p.palette.query.value == "blue" }

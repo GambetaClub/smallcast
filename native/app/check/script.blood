@@ -238,34 +238,26 @@ priv fn lists(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host } {
 
 priv fn ran(home: str, line: str) -> bool needs { std.sys.Fs } { (std.sys.Fs.read_text(std.path.join(home, "ran.log")) ?? "").contains(line) }
 
-/// The hints of the footer that are cut off, run under the preview or are missing though there is room.
+/// The hints of the footer that are missing, cut off or stand in one another.
 priv fn footer_faults(p: smallcast.Panel) -> Vec<str> {
     let size = p.palette.size()
-    let end = size.w
-    let tree = p.scene.slab.v.decl
     let faults: Vec<str> = []
-    let left = 0u64
-    let closes = false
-    for i in 0..tree.len() {
-        let name = name_at(p, i)
-        let is_left = p.palette.footer.left.any { h => h.label == name }
-        if !is_left && !(p.palette.footer.right.any { h => h.label == name }) { continue }
-        let .Some(at) = p.scene.rect_of(tree.id[i]) else { continue }
-        if at.y < size.h - look.FOOTER_H { continue }
-        if at.x + at.w > end { faults.push("$name ends at ${at.x + at.w} of $end") }
-        if is_left { left += 1 }
-        if name == "Close" { closes = true }
+    let from = 0.0f32
+    for hint in p.palette.hints {
+        let .Some(at) = place_of_hint(p, hint.label) else {
+            faults.push("${hint.label} is missing")
+            continue
+        }
+        if at.x < from || at.x + at.w > size.w { faults.push("${hint.label} is from ${at.x} to ${at.x + at.w}") }
+        from = at.x + at.w
     }
-    if !closes { faults.push("Close is missing") }
-    let all = p.palette.footer.left.len()
-    // Actions comes last and is the first to stay away.
-    if p.palette.zoom > 1.05 && (p.palette.footer.left.any { h => h.label == "Actions" }) { all -= 1 }
-    let roomy = p.palette.zoom < 1.35
-    if roomy && left < all || end > 200.0 && left == 0 { faults.push("only $left of $all on the left") }
     faults
 }
 
-priv fn footers(mut r: Rig, desk: smallcast.Desk, what: str) needs { App } {
+priv fn footer_says(p: smallcast.Panel) -> str { std.text.join(["${h.label} ${h.keys}" for h in p.palette.hints], ", ") }
+
+priv fn footers(mut r: Rig, desk: smallcast.Desk, what: str, wanted: str) needs { App } {
+    note(mut r, footer_says(r.panel) == wanted, "the footer of $what says $wanted, not ${footer_says(r.panel)}")
     r.expect(desk, "no message covers the footer of $what") { p => p.palette.launcher.message.is_empty() }
     let faults: Vec<str> = []
     for step in 0..7 {
@@ -290,13 +282,16 @@ priv fn zooming(mut r: Rig, desk: smallcast.Desk) needs { App } {
     r.expect(desk, "Command - stops at the smallest") { p => p.palette.zoom == 0.75 }
     Keys.press(29, COMMAND, '0')
     r.expect(desk, "Command 0 goes back") { p => p.palette.zoom == 1.0 && p.scene.vp() == p.palette.size() && p.palette.shown.len() == rows }
-    footers(mut r, desk, "the list")
+    footers(mut r, desk, "the list", "Run ↵, Actions ⌘K")
     enter(mut r, desk, "find screenshots", "Find Screenshots")
     r.expect(desk, "the screenshots are listed") { p => title_of(p, 0) == "shot one.png" }
-    footers(mut r, desk, "the screenshots")
+    footers(mut r, desk, "the screenshots", "Open ⌘↵, Copy ↵, Actions ⌘K")
     enter(mut r, desk, "search skills", "Search Skills")
     r.expect(desk, "the skills are listed") { p => title_of(p, 0) == "paint" }
-    footers(mut r, desk, "the skills")
+    footers(mut r, desk, "the skills", "Open ⌘↵, Copy ↵, Actions ⌘K")
+    enter(mut r, desk, "search snippets", "Search Snippets")
+    r.expect(desk, "the snippets are listed") { p => p.palette.launcher.mode == .Snippets && p.palette.launcher.len() > 0 }
+    footers(mut r, desk, "the snippets", "Edit ⌘E, Paste ↵, Actions ⌘K")
 }
 
 /// The middle of the first row of a list, from its top. The first list has a heading over it.

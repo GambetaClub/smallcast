@@ -69,6 +69,27 @@ pub fn Launcher.entries(l: Launcher) -> Vec<actions.Action> {
     all
 }
 
+/// A key and what it does, in one word.
+pub struct Hint { pub keys: str, pub label: str }
+
+/// What the footer says of the selected row: the keys of its kind, then Return, then the menu with all the others.
+pub fn Launcher.hints(l: Launcher) -> Vec<Hint> {
+    let all = l.entries()
+    if all.is_empty() { return [] }
+    let extra: Option<actions.Id> = match l.mode {
+        .Snippets => .Some(.EditSnippet),
+        .Quicklinks => .Some(.EditQuicklink),
+        .Screenshots | .Skills => .Some(.Open),
+        _ => .None,
+    }
+    let out = [hint_of(a) for a in all if extra == .Some(a.id) && !a.shortcut.is_empty()]
+    for a in all { if a.shortcut == "↵" { out.push(hint_of(a)) } }
+    out.push(Hint { keys: "⌘K", label: "Actions" })
+    out
+}
+
+priv fn hint_of(a: actions.Action) -> Hint { Hint { keys: a.shortcut.clone(), label: a.title.split(" ")[0].clone() } }
+
 priv fn Launcher.offered(l: Launcher, item: Item) -> Vec<actions.Action> {
     let known = actions.Known {}
     match item {

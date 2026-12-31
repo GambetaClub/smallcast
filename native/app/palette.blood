@@ -75,7 +75,7 @@ pub struct Palette {
     pub first: u64 = 0
     pub label: str = ""
     pub hint: str = ""
-    pub footer: launcher.Footer = launcher.Footer { left: [], right: [] }
+    pub hints: Vec<launcher.Hint> = []
     pub preview: Option<launcher.Preview> = .None
     /// The row under the pointer, until a key is pressed.
     pub hovered: Option<u64> = .None
@@ -95,7 +95,7 @@ pub struct Palette {
     /// Why nothing can be saved, if so.
     pub refusal: str = ""
     mode: Option<launcher.Mode> = .None
-    on_sum: bool = false
+    hints_for: str = ""
     pressed: Option<Press> = .None
     looked: Look = Look {}
 }
@@ -360,15 +360,16 @@ priv fn Palette.revealed(p: Palette, row: u64) -> f32 {
 /// Brings what is drawn in line with the launcher.
 pub fn Palette.follow(mut p: Palette, kept: Kept) {
     if p.query.value != p.launcher.query { p.query.set(p.launcher.query) }
-    let sum = p.launcher.item(p.launcher.selected) == .Some(launcher.Item.Calc)
-    if p.mode != .Some(p.launcher.mode) || p.on_sum != sum {
+    let renewed = p.mode != .Some(p.launcher.mode)
+    if renewed {
         p.mode = .Some(p.launcher.mode)
         p.label = p.launcher.mode.label()
         p.hint = p.launcher.mode.placeholder()
-        p.on_sum = sum
-        p.footer = p.launcher.mode.footer()
-        if sum { p.footer.left[0].label = "Copy" }
-        p.footer.left.push(launcher.Hint { keys: "⌘K", label: "Actions" })
+    }
+    let key = p.launcher.selected_key()
+    if renewed || p.hints_for != key {
+        p.hints = p.launcher.hints()
+        p.hints_for = move key
     }
     p.follow_menu()
     p.follow_form()

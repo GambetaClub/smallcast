@@ -79,12 +79,14 @@ priv fn press(mut r: Rig, desk: smallcast.Desk, row: str, label: str) needs { Ap
 }
 
 /// Whether the footer says that Return does this.
-priv fn hinted(p: smallcast.Panel, label: str) -> bool {
+priv fn hinted(p: smallcast.Panel, label: str) -> bool { place_of_hint(p, label).is_some() }
+
+fn place_of_hint(p: smallcast.Panel, label: str) -> Option<ui.Rect> {
     let tree = p.scene.slab.v.decl
     for i in 0..tree.len() {
-        if name_at(p, i) == label && p.scene.rect_of(tree.id[i]) is .Some(at) && at.y > p.palette.size().h - look.FOOTER_H { return true }
+        if name_at(p, i) == label && p.scene.rect_of(tree.id[i]) is .Some(at) && at.y > p.palette.size().h - look.FOOTER_H { return .Some(at) }
     }
-    false
+    .None
 }
 
 /// Opens the page of a row that holds a text and types over that. Nothing is saved yet.

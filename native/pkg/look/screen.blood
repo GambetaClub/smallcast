@@ -165,10 +165,9 @@ fn plate<Msg>(mut v: ui.View<Msg>, key: str, text: str, h: f32, style: ui.Style,
     }
 }
 
-/// Where the keys of `keys` begin and end: one cap for each modifier and one for what follows them. `whole` puts all in one.
-pub fn cap_spans(keys: str, whole: bool) -> [(u64, u64); 4] {
+/// Where the keys of `keys` begin and end: one cap for each modifier and one for what follows them.
+pub fn cap_spans(keys: str) -> [(u64, u64); 4] {
     let out = [(0u64, keys.len()), (0u64, 0u64), (0u64, 0u64), (0u64, 0u64)]
-    if whole || keys.contains("/") { return out }
     let at = 0u64
     for i in 0..4u64 {
         if at >= keys.len() { break }
@@ -182,12 +181,12 @@ pub fn cap_spans(keys: str, whole: bool) -> [(u64, u64); 4] {
 }
 
 /// One hint of a footer: what a key does, then the key. What Return does reads brighter.
-pub fn hint<Msg>(mut v: ui.View<Msg>, what: str, keys: str, whole: bool, gap: f32, primary: bool, c: Colors) {
+pub fn hint<Msg>(mut v: ui.View<Msg>, what: str, keys: str, primary: bool, c: Colors) {
     let ink = text_style(mut v, TYPE_UI, WEIGHT_HINT, if primary { c.ink } else { c.faint_selected })
     let style = ui.Style { color: .Some(c.dim_selected), bg: .Some(c.fill_2), radius: KEY_RADIUS, border_w: RULE_W, border: .Some(c.fill_3) }
     v.text_box("what", what, .Hug, .Hug, ink)
-    v.spacer("to keys", .Fixed(gap), .Fixed(1.0))
-    let spans = cap_spans(keys, whole)
+    v.spacer("to keys", .Fixed(HINT_GAP), .Fixed(1.0))
+    let spans = cap_spans(keys)
     for i in 0..4u64 {
         let (from, to) = spans[i]
         if to == from { continue }
@@ -221,10 +220,13 @@ pub fn footer<Msg>(mut v: ui.View<Msg>, c: Colors, hints: [Hint], icon: str, sta
     v.row("footer", footer_box()) { mut v =>
         footer_name(mut v, icon, status, c.faint_selected)
         v.spacer("space", .Fill, .Fixed(1.0))
-        for i in 0..hints.len() {
+        // The menu of all actions stands last, and what is done with Return right before it.
+        let end = hints.len()
+        let main = if end > 1 && hints[end - 1].keys == "⌘K" { end - 1 } else { end }
+        for i in 0..end {
             let left = if i > 0 { FOOTER_GAP } else { 0.0 }
             v.row_ix(i, ui.Box { w: .Hug, align: .Center, pad: ui.Insets { left, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                hint(mut v, hints[i].what, hints[i].keys, false, HINT_GAP, i + 1 == hints.len() && hints[i].keys.ends_with("↵"), c)
+                hint(mut v, hints[i].what, hints[i].keys, i + 1 == main && hints[i].keys.ends_with("↵"), c)
             }
         }
     }
