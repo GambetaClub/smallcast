@@ -165,7 +165,7 @@ fn plate<Msg>(mut v: ui.View<Msg>, key: str, text: str, h: f32, style: ui.Style,
     }
 }
 
-/// Where the keys of `keys` begin and end: one cap for each modifier and one for what follows them.
+/// Where the keys of `keys` begin and end: one cap for each modifier, one for a left arrow, and one for what follows them.
 pub fn cap_spans(keys: str) -> [(u64, u64); 4] {
     let out = [(0u64, keys.len()), (0u64, 0u64), (0u64, 0u64), (0u64, 0u64)]
     let at = 0u64
@@ -173,7 +173,7 @@ pub fn cap_spans(keys: str) -> [(u64, u64); 4] {
         if at >= keys.len() { break }
         let next = ui.next_utf8_cluster(keys, at, keys.len())
         let key: view str = keys[at..next]
-        let end = if i < 3 && (key == "⌘" || key == "⇧" || key == "⌃" || key == "⌥") { next } else { keys.len() }
+        let end = if i < 3 && (key == "⌘" || key == "⇧" || key == "⌃" || key == "⌥" || key == "←") { next } else { keys.len() }
         out[i] = (at, end)
         at = end
     }
