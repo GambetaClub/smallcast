@@ -3,7 +3,6 @@ namespace smallcast
 pub const APP_ICON: f32 = look.ROOT_ICON
 const TILE: f32 = 24.0
 const TITLE_MIN: f32 = 340.0
-const TIGHT_GAP: f32 = 8.0
 const FADE: f32 = 14.0
 // At the end of the list this much more than the fade is empty.
 const FADE_REST: f32 = 7.0
@@ -434,72 +433,46 @@ priv fn cap_w(mut v: ui.View<Msg>, key: str, font: ui.Font, h: f32) -> f32 {
 }
 
 // Text wraps when its row runs out of room, so each hint gets the width of its one line.
-priv fn hint_w(mut v: ui.View<Msg>, hint: launcher.Hint, whole: bool) -> f32 {
-    let w = v.measure_text(hint.label, HINT_FONT) + hint_gap(whole)
-    let first = true
-    for (from, to) in look.cap_spans(hint.keys, whole) {
-        if to == from { continue }
-        w += cap_w(mut v, hint.keys[from..to], CAP_FONT, look.KEY_H) + (if first { 0.0 } else { look.KEY_GAP })
-        first = false
+priv fn hint_w(mut v: ui.View<Msg>, hint: launcher.Hint) -> f32 {
+    let w = v.measure_text(hint.label, HINT_FONT) + look.HINT_GAP - look.KEY_GAP
+    for (from, to) in look.cap_spans(hint.keys) {
+        if to > from { w += look.KEY_GAP + cap_w(mut v, hint.keys[from..to], CAP_FONT, look.KEY_H) }
     }
     w
 }
-
-priv fn hints_w(p: Palette, mut v: ui.View<Msg>, whole: bool) -> f32 {
-    let gap = if whole { TIGHT_GAP } else { look.FOOTER_GAP }
-    let w = -gap
-    for hint in p.footer.left { w += gap + hint_w(mut v, hint, whole) }
-    for hint in p.footer.right { w += gap + hint_w(mut v, hint, whole) }
-    w
-}
-
-priv fn hint_gap(whole: bool) -> f32 { if whole { 4.0 } else { look.HINT_GAP } }
 
 priv fn draw_footer(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
     let room = p.size().w - 2.0 * look.SPINE_X
-    let said = toast(p, c)
-    // In a narrow footer the hints fit only when they stand closer together.
-    let whole = hints_w(p, mut v, false) > room
-    let gap = if whole { TIGHT_GAP } else { look.FOOTER_GAP }
+    for hint in p.hints { room -= look.FOOTER_GAP + hint_w(mut v, hint) }
     v.row("footer", look.footer_box()) { mut v =>
-        for hint in p.footer.right { room -= gap + hint_w(mut v, hint, whole) }
-        // What has no room stays away, the last hint first. A toast comes before them all.
-        let shown = 0u64
-        if said is .Some(t) {
+        let from = 0u64
+        if toast(p, c) is .Some(t) {
+            // A message comes before the hints, which make room for it from the first on.
+            let wanted = v.measure_text(t.text, HINT_FONT) + look.SYMBOL + look.HINT_GAP
+            while room < wanted && from < p.hints.len() {
+                room += look.FOOTER_GAP + hint_w(mut v, p.hints[from])
+                from += 1
+            }
             let text = ink(mut v, HINT_FONT, t.color)
             look.symbol(mut v, "toast symbol", t.symbol, look.SYMBOL, look.SYMBOL_SPEC, t.color)
             v.spacer("toast gap", .Fixed(look.HINT_GAP), .Fixed(1.0))
-            room -= 20.0 + line(mut v, "toast", t.text, HINT_FONT, text, room - 20.0, false)
-        }
-        for hint in p.footer.left {
-            room -= gap + hint_w(mut v, hint, whole)
-            if room < 0.0 { break }
-            shown += 1
-        }
-        // What the list is stands where there is room after every hint.
-        if said.is_none() && shown == p.footer.left.len() {
-            if mode_symbol(p.launcher.mode) is .Some(name) {
-                if room > v.measure_text(p.label, HINT_FONT) + 36.0 { look.footer_name(mut v, name, p.label, c.faint_selected) }
-            } else if room + gap > look.MARK + look.HINT_GAP { look.mark(mut v, "mark", c) }
-        }
+            let _ = line(mut v, "toast", t.text, HINT_FONT, text, room - look.SYMBOL - look.HINT_GAP, false)
+        } else if mode_symbol(p.launcher.mode) is .Some(name) {
+            look.footer_name(mut v, name, p.label, c.faint_selected)
+        } else { look.mark(mut v, "mark", c) }
         v.spacer("space", .Fill, .Fixed(1.0))
-        for i in 0..shown {
-            if i > 0 { v.spacer(APART[i], .Fixed(gap), .Fixed(1.0)) }
-            draw_hint(mut v, c, p.footer.left[i], whole, i == 0)
-        }
-        for i in 0..p.footer.right.len() {
-            if i > 0 || shown > 0 { v.spacer(BETWEEN[i], .Fixed(gap), .Fixed(1.0)) }
-            draw_hint(mut v, c, p.footer.right[i], whole, false)
+        for i in from..p.hints.len() {
+            if i > from { v.spacer(APART[i], .Fixed(look.FOOTER_GAP), .Fixed(1.0)) }
+            let hint = p.hints[i]
+            v.row(hint.label, ui.Box { w: .Fixed(hint_w(mut v, hint)), align: .Center }) { mut v =>
+                if hint.keys == "⌘K" { v.on_click(.Actions) }
+                look.hint(mut v, hint.label, hint.keys, hint.keys == "↵", c)
+            }
         }
     }
 }
 
-priv const APART: [str; 8] = ["apart 1", "apart 2", "apart 3", "apart 4", "apart 5", "apart 6", "apart 7", "apart 8"]
-priv const BETWEEN: [str; 4] = ["between 1", "between 2", "between 3", "between 4"]
-
-priv fn draw_hint(mut v: ui.View<Msg>, c: look.Colors, hint: launcher.Hint, whole: bool, primary: bool) {
-    v.row(hint.label, ui.Box { w: .Fixed(hint_w(mut v, hint, whole)), align: .Center }) { mut v => look.hint(mut v, hint.label, hint.keys, whole, hint_gap(whole), primary, c) }
-}
+priv const APART: [str; 4] = ["apart 1", "apart 2", "apart 3", "apart 4"]
 
 priv fn draw_preview(p: Palette, mut v: ui.View<Msg>, c: look.Colors, preview: launcher.Preview) {
     let name = ink(mut v, ui.Font.sized(look.TYPE_LABEL, ui.FACE_MEDIUM), c.title)

@@ -84,7 +84,6 @@ priv fn command(c: launcher.Command) -> std.json.Value {
 priv fn state(s: Session, now: u64) -> std.json.Value {
     let l = s.launcher
     let empty = l.empty()
-    let footer = l.mode.footer()
     let preview: std.json.Value = match l.preview(now) {
         .None => .Null,
         .Some(.Nothing) => string("No selection"),
@@ -97,14 +96,12 @@ priv fn state(s: Session, now: u64) -> std.json.Value {
         ("items", list([if l.item(i) is .Some(item) { string("$item") } else { .Null } for i in 0..l.len()])),
         ("label", string(l.mode.label())), ("placeholder", string(l.mode.placeholder())), ("message", string(l.message)), ("error", string(l.error)),
         ("question", string(l.question())), ("empty", strings([empty.title.clone(), empty.hint.clone()])),
-        ("footer", list([hints(footer.left), hints(footer.right)])), ("preview", preview),
+        ("preview", preview),
         ("tick", if l.next_tick() is .Some(at) { number(at) } else { .Null }),
         ("recents", list([list([string(r.key), number(r.at_ms)]) for r in l.recents.items])),
         ("requests", list([request(r) for r in s.out])),
     ])
 }
-
-priv fn hints(all: Vec<launcher.Hint>) -> std.json.Value { list([strings([h.keys.clone(), h.label.clone()]) for h in all]) }
 
 priv fn view(v: launcher.View) -> std.json.Value {
     match v {

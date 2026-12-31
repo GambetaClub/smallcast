@@ -82,7 +82,7 @@ The goal was ten times faster, lighter and smaller. It got to a bit over half th
 | Processor time for the whole test | 2.6 s | 1.1 s | Switchblade, less than half |
 | Memory after use | 73 MB | 84 MB | smallcast, 13% less |
 
-<sub>30 and 31 December 2026. Sizes are of smallcast 0.5.0 and Switchblade 0.1.21. Times, processor and memory are of smallcast 0.4.0 and Switchblade 0.1.12, the versions at the time of the test. The two apps searched different sets of files. [How it was measured](docs/speed.md#next-to-switchblade).</sub>
+<sub>30 and 31 December 2026. Sizes are of smallcast 0.5.1 and Switchblade 0.1.21. Times, processor and memory are of smallcast 0.4.0 and Switchblade 0.1.12, the versions at the time of the test. The two apps searched different sets of files. [How it was measured](docs/speed.md#next-to-switchblade).</sub>
 
 ## How it works
 

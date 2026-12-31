@@ -35,32 +35,3 @@ pub fn Mode.placeholder(m: Mode) -> str {
         .Skills => "Search skills",
     }
 }
-
-pub struct Hint { pub keys: str, pub label: str }
-
-pub struct Footer { pub left: Vec<Hint>, pub right: Vec<Hint> }
-
-pub fn Mode.footer(m: Mode) -> Footer {
-    let close = Hint { keys: "Esc", label: "Close" }
-    match m {
-        .Screenshots | .Skills => Footer {
-            left: [
-                Hint { keys: "↵", label: "Copy" }
-                Hint { keys: "⌘⇧C", label: if m == .Skills { "Contents" } else { "Image" } }
-                Hint { keys: "⌘↵", label: "Open" }
-                Hint { keys: "⌘R", label: "Reveal" }
-            ]
-            right: [close]
-        }
-        _ => Footer {
-            left: [
-                Hint { keys: "↵", label: "Run" }
-                Hint { keys: "⌃N/⌃P", label: "Nav" }
-                Hint { keys: "⌘N", label: "New" }
-                Hint { keys: "⌘E", label: "Edit" }
-                Hint { keys: "⌘⌫", label: "Delete" }
-            ]
-            right: [Hint { keys: shortcuts.CLIPBOARD.label, label: "Clipboard" }, close]
-        }
-    }
-}
