@@ -3,18 +3,21 @@ import { session, KEY, MOD } from './session.js'
 import { painter, font } from './paint.js'
 import { desk } from './windows.js'
 
-/** What a tab does, as a person would: type, go down to the row of that name, press Return, and go on from there. */
+/** Command K, which opens the Actions menu. */
+const MENU = [107, MOD.cmd]
+/** What a tab does, as a person would: type, go down to the row of that name and press Return if there is one, and go on from there. */
 const VIEWS = [
-  { tab: 'v1', shows: s => s.view === 'list' && s.mode === 'All' },
-  { tab: 'v2', shows: s => s.mode === 'Clipboard', type: 'clipboard', run: 'Show Clipboard History' },
-  { tab: 'v3', shows: s => s.mode === 'Files', type: 'find files', run: 'Find Files', then: ['plan'] },
-  { tab: 'v4', shows: s => s.mode === 'Snippets', type: 'snippets', run: 'Search Snippets' },
-  { tab: 'v5', shows: s => s.view === 'monitor' || s.view === 'processes', type: 'system monitor', run: 'System Monitor' },
-  { tab: 'v6', shows: s => s.view === 'preferences', type: 'preferences', run: 'Open Preferences', then: [KEY.ArrowDown, KEY.ArrowDown], until: ['blood', KEY.ArrowRight] },
+  { tab: 'v1', shows: s => s.view === 'list' && s.mode === 'All' && !s.menu },
+  { tab: 'v2', shows: s => s.view === 'list' && s.mode === 'All' && s.menu, type: 'floor', then: [MENU, KEY.ArrowDown, KEY.ArrowDown, KEY.ArrowDown] },
+  { tab: 'v3', shows: s => s.mode === 'Clipboard', type: 'clipboard', run: 'Show Clipboard History' },
+  { tab: 'v4', shows: s => s.mode === 'Files', type: 'find files', run: 'Find Files', then: ['plan'] },
+  { tab: 'v5', shows: s => s.mode === 'Snippets', type: 'snippets', run: 'Search Snippets' },
+  { tab: 'v6', shows: s => s.view === 'monitor' || s.view === 'processes', type: 'system monitor', run: 'System Monitor' },
+  { tab: 'v7', shows: s => s.view === 'preferences', type: 'preferences', run: 'Open Preferences', then: [KEY.ArrowDown, KEY.ArrowDown], until: ['blood', KEY.ArrowRight] },
 ]
-const LETTER_MS = 42, KEY_MS = 150, BEGIN_MS = 220, SAID_MS = 6000
-// Reload, a new window and their like stay with the browser.
-const COMMANDS = 'eco,'
+const LETTER_MS = 42, KEY_MS = 150, BEGIN_MS = 220, SAID_MS = 6000, HOLD_MS = 500, FINGER = 8
+// Reload, open, save, a new window and their like stay with the browser.
+const COMMANDS = 'ec,'
 const ROLE = { heading: 5, button: 7, field: 8, switch: 9 }, STATE = { on: 1, selected: 4, choice: 16 }
 
 const mac = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform)
@@ -51,10 +54,11 @@ export async function mount(shots, pressed) {
   const canvas = el('canvas')
   const field = el('input', 'sc-field', { type: 'text', autocomplete: 'off', spellcheck: false, enterKeyHint: 'go' })
   set(field, { autocapitalize: 'none', autocorrect: 'off', 'aria-describedby': 'sc-about' })
-  const about = el('p', 'sc-unseen', { id: 'sc-about', textContent: 'smallcast’s own panel, compiled for the browser, on invented data. Type to search, use the arrow keys to move and Return to choose.' })
+  const about = el('p', 'sc-unseen', { id: 'sc-about', textContent: 'smallcast’s own panel, compiled for the browser, on invented data. Type to search, use the arrow keys to move and Return to choose. Command K, or Control K, shows what the chosen row can do.' })
   const heard = el('p', 'sc-unseen', { role: 'status' })
   const list = el('div', 'sc-read', { id: 'sc-list' })
-  const glass = el('div', 'sc-glass', {}, list, field)
+  const menu = el('div', 'sc-read', { id: 'sc-menu', role: 'listbox', hidden: true })
+  const glass = el('div', 'sc-glass', {}, list, menu, field)
   const said = el('span'), took = el('span')
   const foot = el('p', 'sc-foot', {}, said, took)
   const root = el('div', 'live', { role: 'group', ariaLabel: 'smallcast, live, on invented data' }, canvas, glass, about, heard, foot)
@@ -71,7 +75,7 @@ export async function mount(shots, pressed) {
   const began = performance.now(), clock = () => performance.now() - began
 
   let now, quiet = still.matches, seen = true, dead = false, moving = false, scheduled = false, timer, hover = null
-  let turn = 0, acting = false, chosen = false, byKey = false, hush, spoken = 0
+  let turn = 0, acting = false, chosen = false, byKey = false, finger = null, hush, spoken = 0
   let pen, frames = 0
   const app = await session(wasm, world, clock, {
     reduced: quiet, measure: (...text) => pen.measure(...text),
@@ -106,7 +110,10 @@ export async function mount(shots, pressed) {
         hover = null
         return act(() => app.move(x, y))
       }
+      const moved = moving
       paint()
+      // What has come to rest has its last place only now.
+      if (moved && !moving) act(() => {})
     })
   }
 
@@ -149,36 +156,62 @@ export async function mount(shots, pressed) {
 
   const composing = () => field.matches('.sc-composing')
   function layField() {
-    const f = now.field, listed = now.view === 'list'
+    const f = now.field, listed = now.view === 'list' && !now.menu
     field.classList.toggle('sc-off', !f)
     if (f) {
-      const [text, name, [x, y, w, h]] = f, [search, label, pad, tall] = look.type, big = h >= tall
-      field.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px;padding:0 ${big ? 0 : pad}px;font:${font(big ? search : label, 0)};font-variant-numeric:inherit`
+      const [text, name, [x, y, w, h], size, pad] = f
+      field.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px;padding:0 ${pad}px;font:${font(size, 0)};font-variant-numeric:inherit`
       if (!composing() && field.value !== text) field.value = text
-      set(field, { 'aria-label': listed ? 'Search in smallcast' : name })
+      set(field, { 'aria-label': now.menu ? now.menu.filter : listed ? 'Search in smallcast' : name })
     } else {
       field.value = ''
       set(field, { 'aria-label': 'smallcast. Escape goes back.' })
     }
-    set(field, listed
-      ? { role: 'combobox', 'aria-expanded': String(now.rows.length > 0), 'aria-controls': 'sc-list', 'aria-autocomplete': 'list' }
+    const [of, id, entry] = now.menu ? [now.menu, 'sc-menu', 'sc-entry'] : [listed ? now : null, 'sc-list', 'sc']
+    set(field, of
+      ? { role: 'combobox', 'aria-expanded': String(of.rows.length > 0), 'aria-controls': id, 'aria-autocomplete': 'list', 'aria-activedescendant': of.rows.length ? `${entry}-${of.selected}` : null }
       : { role: null, 'aria-expanded': null, 'aria-controls': null, 'aria-autocomplete': null, 'aria-activedescendant': null })
-    if (listed) set(field, { 'aria-activedescendant': now.rows.length ? `sc-${now.selected}` : null })
+  }
+
+  function fill(box, text, make) {
+    if (box.shown === text) return
+    box.shown = text
+    box.replaceChildren(...make())
+  }
+  function choose(box, id) {
+    box.querySelector('[aria-selected=true]')?.setAttribute('aria-selected', 'false')
+    box.querySelector(id)?.setAttribute('aria-selected', 'true')
   }
 
   /** The canvas is only a picture, so a screen reader gets the same things in the same places. */
   function read() {
     const listed = now.view === 'list'
+    readMenu()
     set(list, listed ? { role: 'listbox', 'aria-label': now.label || 'Results' } : { role: 'group', 'aria-label': now.view })
-    const text = JSON.stringify(listed ? [now.rows, now.title, now.hint] : now.nodes)
     list.style.transform = listed ? `translateY(${look.measures.search - now.offset}px)` : ''
-    if (list.shown !== text) {
-      list.shown = text
-      list.replaceChildren(...(listed ? options() : now.nodes.map(node)))
-    }
-    if (!listed) return
-    list.querySelector('[aria-selected=true]')?.setAttribute('aria-selected', 'false')
-    list.querySelector(`#sc-${now.selected}`)?.setAttribute('aria-selected', 'true')
+    fill(list, JSON.stringify(listed ? [now.rows, now.title, now.hint] : now.nodes), () => listed ? options() : now.nodes.map(node))
+    if (listed) choose(list, `#sc-${now.selected}`)
+  }
+  function readMenu() {
+    const m = now.menu, count = m?.rows.length, words = m ? `${m.name}, ${count === 1 ? '1 entry' : count ? `${count} entries` : 'no matching entries'}` : ''
+    // While a menu lies over the list, only the menu can be used.
+    set(list, { 'aria-hidden': m ? 'true' : null })
+    menu.hidden = !m
+    if (menu.words !== words) heard.textContent = words || (menu.words ? 'Menu closed' : '')
+    menu.words = words
+    if (!m) return
+    set(menu, { 'aria-label': m.name })
+    fill(menu, JSON.stringify(m.rows), () => m.rows.map(([name, keys, at], i) => {
+      const option = el('div', '', { id: `sc-entry-${i}`, role: 'option', ariaLabel: [name, keys].filter(Boolean).join(', '), ariaSelected: 'false' })
+      if (at) lay(option, at)
+      return option
+    }))
+    choose(menu, `#sc-entry-${m.selected}`)
+  }
+  /** Puts `e` at its place. A click that a screen reader gives it is a click there. */
+  function lay(e, [x, y, w, h]) {
+    e.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`
+    e.addEventListener('click', event => { event.stopPropagation(); press(x + w / 2, y + h / 2) })
   }
   function options() {
     if (!now.rows.length) return [el('p', '', { textContent: [now.title, now.hint].filter(Boolean).join('. ') })]
@@ -192,18 +225,15 @@ export async function mount(shots, pressed) {
     })
     return groups
   }
-  function node([role, name, value, flags, [x, y, w, h]]) {
+  function node([role, name, value, flags, at]) {
     const pressed = role === ROLE.button || role === ROLE.switch
     const e = el(pressed ? 'button' : 'span', '', { textContent: [name, value].filter(Boolean).join(', ') })
     if (role === ROLE.field) e.hidden = true
     if (role === ROLE.heading) set(e, { role: 'heading', 'aria-level': '3' })
     if (role === ROLE.switch) set(e, { role: 'switch', 'aria-checked': String(Boolean(flags & STATE.on)) })
     if (flags & STATE.choice) set(e, { 'aria-pressed': String(Boolean(flags & STATE.selected)) })
-    if (pressed) {
-      Object.assign(e, { type: 'button', tabIndex: -1 })
-      e.addEventListener('click', event => { event.stopPropagation(); press(x + w / 2, y + h / 2) })
-    }
-    e.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`
+    if (pressed) Object.assign(e, { type: 'button', tabIndex: -1 })
+    lay(e, at)
     return e
   }
 
@@ -213,9 +243,9 @@ export async function mount(shots, pressed) {
     picture: path => pictures[path] && at(pictures[path]),
   })
   function tell({ outcome, news }) {
-    const opened = news.some(([what, of]) => windows.open(what, of))
+    const opened = news.map(([what, of]) => windows.hear(what, of)).includes(true)
     const text = outcome && outcome[0].toLowerCase() + outcome.slice(1)
-    said.textContent = !text || opened ? '' : `On your Mac: ${text}. Nothing opens here.`
+    said.textContent = !text || opened ? '' : `On your Mac: ${text}${text.endsWith('?') ? '' : '.'} Nothing happens here.`
     if (outcome) heard.textContent = opened ? outcome : said.textContent
     foot.classList.toggle('sc-told', Boolean(said.textContent))
     clearTimeout(hush)
@@ -244,15 +274,16 @@ export async function mount(shots, pressed) {
     yield BEGIN_MS
     if (!type) return
     yield* typing(type)
-    if (!run) return
     yield KEY_MS
-    const row = now.rows.findIndex(([title]) => title === run)
-    while (now.selected < row) { key(KEY.ArrowDown); yield KEY_MS }
-    key(KEY.Enter)
-    yield KEY_MS
+    if (run) {
+      const row = now.rows.findIndex(([title]) => title === run)
+      while (now.selected < row) { key(KEY.ArrowDown); yield KEY_MS }
+      key(KEY.Enter)
+      yield KEY_MS
+    }
     for (const next of then) {
       if (typeof next === 'string') yield* typing(next)
-      else { key(next); yield KEY_MS }
+      else { key(...[next].flat()); yield KEY_MS }
     }
     for (let i = 0; until && now.shade !== until[0] && i < 4; i++) { key(until[1]); yield KEY_MS * 3 }
   }
@@ -305,13 +336,30 @@ export async function mount(shots, pressed) {
   glass.addEventListener('mousedown', e => { if (e.target !== field) e.preventDefault() })
   glass.addEventListener('pointerdown', e => {
     interrupt(false)
-    if (e.pointerType === 'touch' || e.target === field) return
+    if (e.target === field) return
+    if (e.pointerType === 'touch') return touchDown(e)
     field.focus({ preventScroll: true })
-    if (e.button === 0 || e.button === 2) press(...point(e), e.button === 2 ? MOD.right : 0)
+    if (e.button === 0 || e.button === 2) press(...point(e), e.button === 2 || mac && e.ctrlKey ? MOD.right : 0)
   })
+  // A finger has no right button and no wheel: held on a row it opens the menu, and drawn over the menu it moves the entries.
+  function touchDown(e) {
+    const at = point(e)
+    clearTimeout(finger?.timer)
+    finger = { y: at[1], used: false, timer: setTimeout(() => { finger.used = true; press(...at, MOD.right) }, HOLD_MS) }
+  }
+  glass.addEventListener('pointermove', e => {
+    if (e.pointerType !== 'touch' || !finger) return
+    const [x, y] = point(e), by = y - finger.y
+    if (Math.abs(by) < FINGER && !finger.drawn) return
+    clearTimeout(finger.timer)
+    if (finger.used && !finger.drawn || !now.menu) return
+    Object.assign(finger, { y, used: true, drawn: true })
+    act(() => { app.move(x, y); app.scroll(0, by) })
+  })
+  for (const end of ['pointerup', 'pointercancel']) glass.addEventListener(end, () => clearTimeout(finger?.timer))
   // A tap on a row must not call up the keyboard of a phone. A tap on the field does.
   glass.addEventListener('click', e => {
-    if (e.target === field || !(e.pointerType === 'touch' || !e.pointerType && touch.matches)) return
+    if (e.target === field || finger?.used || !(e.pointerType === 'touch' || !e.pointerType && touch.matches)) return
     press(...point(e))
     act(() => app.move(-1, -1))
   })
@@ -323,23 +371,24 @@ export async function mount(shots, pressed) {
     act(() => app.move(...point(e)))
     const before = frames
     act(() => app.scroll(-e.deltaX * unit, -e.deltaY * unit))
-    if (frames > before) e.preventDefault()
+    if (now.menu || frames > before) e.preventDefault()
   }, { passive: false })
 
   field.addEventListener('keydown', e => {
     if (e.isComposing || e.keyCode === 229) return
     const cmd = mac ? e.metaKey : e.ctrlKey, letter = e.key.length === 1 ? e.key.toLowerCase() : ''
-    const mods = (cmd && MOD.cmd) | (e.shiftKey && MOD.shift) | (e.altKey && MOD.alt) | (mac && e.ctrlKey && MOD.ctrl)
+    const mods = (cmd && MOD.cmd) | (e.shiftKey && MOD.shift) | (e.altKey && MOD.alt) | (mac && e.ctrlKey && MOD.ctrl) | (e.repeat && MOD.repeat)
     if (e.key !== 'Tab' && !['Shift', 'Meta', 'Control', 'Alt'].includes(e.key)) interrupt(Boolean(letter) && !cmd)
     if (e.key === 'Tab') return
-    if (e.key === 'Escape' && now.view === 'list' && now.mode === 'All' && !now.query) return field.blur()
-    const listed = now.view === 'list', empty = !field.value
+    if (e.key === 'Escape' && !now.menu && now.view === 'list' && now.mode === 'All' && !now.query) return field.blur()
+    const listed = now.view === 'list' && !now.menu, empty = !field.value
     let code
     if (['Enter', 'Escape', 'ArrowUp', 'ArrowDown'].includes(e.key)) code = !listed || !e.altKey && !e.shiftKey ? KEY[e.key] : 0
     else if (['PageUp', 'PageDown'].includes(e.key)) code = listed ? 0 : KEY[e.key]
-    else if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) code = !listed && empty && KEY[e.key]
+    else if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) code = (now.menu || !listed && empty) && KEY[e.key]
     else if (e.key === 'Backspace') code = empty && KEY.Backspace
-    else if (mac && mods === MOD.ctrl && 'npjku'.includes(letter)) code = letter.charCodeAt(0)
+    else if (mac && (mods & ~MOD.repeat) === MOD.ctrl && 'npjku'.includes(letter)) code = letter.charCodeAt(0)
+    else if (cmd && letter === 'k' && !e.shiftKey && !e.altKey) [code] = MENU
     else if (cmd && letter && COMMANDS.includes(letter) && field.selectionStart === field.selectionEnd) code = letter.charCodeAt(0)
     if (!code) return
     e.preventDefault()
@@ -349,7 +398,7 @@ export async function mount(shots, pressed) {
   field.addEventListener('compositionend', () => { field.classList.remove('sc-composing'); layField() })
   field.addEventListener('beforeinput', () => interrupt(true))
   field.addEventListener('input', () => {
-    if (now.view === 'list') search(field.value)
+    if (now.view === 'list' && !now.menu) search(field.value)
     else act(() => app.edit(field.value))
   })
   // A ring only for who comes with the Tab key: a text field always counts as :focus-visible.

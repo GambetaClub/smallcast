@@ -100,21 +100,23 @@
     <div class="show col" id="app">
       <div class="shots">
         <img class="s1" src="./pictures/view-1.webp" width="1500" height="920" fetchpriority="high" alt="The smallcast panel: a search field above a list of apps, files, links and snippets.">
-        <img class="s2" src="./pictures/view-2.webp" width="1500" height="920" loading="lazy" alt="The clipboard history: copied texts, each with its length and age.">
-        <img class="s3" src="./pictures/view-3.webp" width="1500" height="920" loading="lazy" alt="Files found by name, with their folder, size and age.">
-        <img class="s4" src="./pictures/view-4.webp" width="1500" height="920" loading="lazy" alt="A list of snippets, most with a short keyword.">
-        <img class="s5" src="./pictures/view-5.webp" width="1500" height="920" loading="lazy" alt="System Monitor in the smallcast panel.">
-        <img class="s6" src="./pictures/view-6.webp" width="1500" height="920" loading="lazy" alt="The smallcast panel in the Blood theme: black, with a dark red row.">
+        <img class="s2" src="./pictures/view-2.webp" width="1500" height="920" loading="lazy" alt="The Actions menu over the list: what can be done with the chosen file, and a field to filter that.">
+        <img class="s3" src="./pictures/view-3.webp" width="1500" height="920" loading="lazy" alt="The clipboard history: copied texts, each with its length and age.">
+        <img class="s4" src="./pictures/view-4.webp" width="1500" height="920" loading="lazy" alt="Files found by name, with their folder, size and age.">
+        <img class="s5" src="./pictures/view-5.webp" width="1500" height="920" loading="lazy" alt="A list of snippets, most with a short keyword.">
+        <img class="s6" src="./pictures/view-6.webp" width="1500" height="920" loading="lazy" alt="System Monitor in the smallcast panel.">
+        <img class="s7" src="./pictures/view-7.webp" width="1500" height="920" loading="lazy" alt="The smallcast panel in the Blood theme: black, with a dark red row.">
       </div>
       <div class="pick">
         <fieldset class="views">
           <legend class="vh">Choose a view</legend>
           <label><input type="radio" name="view" id="v1" checked>Search</label>
-          <label><input type="radio" name="view" id="v2">Clipboard</label>
-          <label><input type="radio" name="view" id="v3">Files</label>
-          <label><input type="radio" name="view" id="v4">Snippets</label>
-          <label><input type="radio" name="view" id="v5">System Monitor</label>
-          <label><input type="radio" name="view" id="v6">Themes</label>
+          <label><input type="radio" name="view" id="v2">Actions</label>
+          <label><input type="radio" name="view" id="v3">Clipboard</label>
+          <label><input type="radio" name="view" id="v4">Files</label>
+          <label><input type="radio" name="view" id="v5">Snippets</label>
+          <label><input type="radio" name="view" id="v6">System Monitor</label>
+          <label><input type="radio" name="view" id="v7">Themes</label>
         </fieldset>
         <div class="step" hidden>
           <button type="button" data-step="-1" aria-label="Previous view">←</button>
@@ -123,11 +125,12 @@
       </div>
       <div class="says">
         <p class="s1">Apps, files, snippets, links and System Settings in one list. Small typing mistakes are fine.</p>
-        <p class="s2">⌘⇧V lists the last 200 texts you copied. Return pastes one again.</p>
-        <p class="s3">Add <code>:pdf</code> for one kind or <code>:newest</code> for the latest, and drag a row into any app.</p>
-        <p class="s4">Save a text you write often, and paste it at the cursor by its name or keyword.</p>
-        <p class="s5">Processor, memory and network of the last minute, with free disk space and the battery.</p>
-        <p class="s6">System follows the look of macOS. Light and Dark stay that way, and Blood is dark with red.</p>
+        <p class="s2">⌘K or a right click shows everything a row can do. Type to find an entry, and press Return.</p>
+        <p class="s3">⌘⇧V lists the last 200 texts you copied. Return pastes one again.</p>
+        <p class="s4">Add <code>:pdf</code> for one kind or <code>:newest</code> for the latest, and drag a row into any app.</p>
+        <p class="s5">Save a text you write often, and paste it at the cursor by its name or keyword.</p>
+        <p class="s6">Processor, memory and network of the last minute, with free disk space and the battery.</p>
+        <p class="s7">System follows the look of macOS. Light and Dark stay that way, and Blood is dark with red.</p>
       </div>
     </div>
 
@@ -340,6 +343,7 @@ clipboard.json  snippets.private.json</code></pre>
     <section class="col" aria-labelledby="inside">
       <h2 id="inside">Also inside</h2>
       <dl class="rows">
+        <div><dt>Actions</dt><dd>Look into a file, copy its path, open it in another app or move it to the Trash. For an app that runs: hide, restart or quit it.</dd></div>
         <div><dt>Screenshots</dt><dd>The newest come first, with a large preview. Return copies the picture.</dd></div>
         <div><dt>Processes</dt><dd>Find one by its name, its PID or a port such as <code>:3000</code>, and quit it.</dd></div>
         <div><dt>Mac commands</dt><dd>Lock, sleep, restart, shut down, log out and empty the Trash. The ones that close or delete something ask you first.</dd></div>

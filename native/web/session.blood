@@ -2,7 +2,6 @@ namespace smallcast.web
 
 const NS_IN_MS: f64 = 1000000.0
 const NODES: u64 = 128
-const RIGHT_BUTTON: u32 = 0x10000
 
 /// The page's stand-in for `smallcast.Panel`, with the same palette, scene and order of work.
 struct Session {
@@ -21,6 +20,7 @@ struct Session {
     copied: str = ""
     config: store.Config
     preferring: bool = false
+    picking: bool = false
     monitoring: monitor.Screen = .None
     later: Vec<(f64, monitor.Request)> = []
     sample: Sample = Sample {}
@@ -42,6 +42,7 @@ fn Session.new(move w: World) -> Session needs { Host } {
         icon += 1
     }
     let s = Session { palette: move p, scene: ui.Scene.open<smallcast.Msg>(NODES, look.WIDTH, look.HEIGHT), shell: ui.Window.headless(.Dark), out: move out, now: w.made_ms, world: move w, config }
+    s.look_at_apps()
     s.step(.Opened { session: "web", clipboard: false })
     s.send(.Focus)
     s
@@ -74,20 +75,12 @@ fn Session.follow_look(mut s: Session) {
 fn Session.route(mut s: Session, kind: u32, mods: u32, a: i32, b: i32) needs { Host } {
     let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: (s.since * NS_IN_MS).to_u64() }
     let over_list = s.scene.eph.pointer_y >= look.SEARCH_H && s.scene.eph.pointer_y < look.HEIGHT - look.FOOTER_H
-    if mods & RIGHT_BUTTON != 0 {
-        let (x, y) = (a.to_f32() / 16.0, b.to_f32() / 16.0)
-        if kind == ui.engine.EV_DOWN && s.palette.launcher.view is .Palette { s.send(.Menu { x, y, row_y: y - look.SEARCH_H }) }
-        s.settle()
-        return
-    }
-    if kind == ui.engine.EV_SCROLL && s.palette.launcher.view is .Palette && !over_list {
+    if kind == ui.engine.EV_SCROLL && s.palette.launcher.view is .Palette && !s.palette.is_covered() && !over_list {
         // On a page the wheel turns the list from anywhere in the panel, or the page would move instead.
         s.send(.Wheel { dy: 0.0 - b.to_f32() / 16.0, y: -1.0 })
         return
     }
-    if ui.engine.route_event_tick_with(ev, mut s.scene, mut s.palette, smallcast.draw, smallcast.update) && ev.input(s.scene.eph.pointer_x, s.scene.eph.pointer_y) is .Some(input) {
-        s.scene.input_with(mut s.palette, input, smallcast.draw, smallcast.update)
-    }
+    let _ = s.shell.route_event_with(ev, mut s.scene, mut s.palette, smallcast.draw, smallcast.update)
     s.settle()
 }
 
@@ -101,7 +94,9 @@ fn Session.type_in(mut s: Session, move text: str) needs { Host } {
 
 fn Session.open(mut s: Session) needs { Host } {
     if !(s.palette.launcher.view is .Palette) { s.step(.Back) }
+    s.palette.menu.close()
     s.step(.Opened { session: "web", clipboard: false })
+    s.send(.Focus)
 }
 
 /// Hands `input` to the launcher and answers what it asks for, without drawing or listing anything.
@@ -115,14 +110,14 @@ fn Session.search(mut s: Session, move text: str) needs { Host } { s.think(.Quer
 
 fn Session.found(mut s: Session) needs { Host } {
     s.palette.hovered = .None
-    s.show(.Lists, true)
+    s.show(.Nothing, true)
     s.settle()
 }
 
 fn Session.step(mut s: Session, move input: launcher.Input) needs { Host } {
+    // The files are found in the same step, so no row may stay from the list before.
     let kept: smallcast.Kept = match input {
-        .Pointed { .. } | .Tick | .RightClicked { .. } | .MenuClosed => .Scroll
-        .Query { .. } | .Key { .. } => .Lists
+        .Pointed { .. } | .Tick | .AppsOpen { .. } | .Openers { .. } | .OpenInCard { .. } => .Scroll
         _ => .Nothing
     }
     let listed = s.palette.launcher.view is .Palette
@@ -151,6 +146,11 @@ priv fn Session.show(mut s: Session, kept: smallcast.Kept, listed: bool) needs {
         s.scene.eph.scroll.clear()
         s.send(.Focus)
     }
+    let picking = s.palette.launcher.open_in.open
+    if picking != s.picking {
+        s.picking = picking
+        s.send(.Focus)
+    }
     s.scene.invalidate()
 }
 
@@ -160,7 +160,7 @@ fn Session.settle(mut s: Session) needs { Host } {
         if s.hidden {
             s.hidden = false
             s.step(.Hidden)
-            s.step(.Opened { session: "web", clipboard: false })
+            s.open()
         }
         for wish in move std.mem.take(mut s.palette.wishes) {
             match move wish {
@@ -169,6 +169,7 @@ fn Session.settle(mut s: Session) needs { Host } {
                 .Monitor { request } => s.serve_monitor(move request)
                 .Report { msg } => for request in s.palette.reports.update(move msg) { if request is .Close { s.step(.Back) } }
                 .Scroll { dy } => s.scene.input_with(mut s.palette, .Wheel { x: look.WIDTH / 2.0, y: look.HEIGHT / 2.0, dy }, smallcast.draw, smallcast.update)
+                .Actions => s.send(.Actions)
                 // The browser zooms the page, and a file cannot leave it.
                 .Zoom { .. } | .Drag { .. } | .Form { .. } => {}
             }
@@ -199,7 +200,10 @@ fn Session.next_tick(s: Session) -> Option<f64> {
 }
 
 fn Session.draw_frame(mut s: Session) -> bool needs { Host, Page } {
-    s.scene.now_ns = (s.since * NS_IN_MS).to_u64()
+    let now_ns = (s.since * NS_IN_MS).to_u64()
+    // What moves only goes on with a tick, which on a Mac the display sends.
+    if s.scene.wants_frame_now() { let _ = s.shell.route_event_with(ui.engine.HostEvent { kind: ui.engine.EV_TICK, mods: 0, a: 0, b: 0, t_ns: now_ns }, mut s.scene, mut s.palette, smallcast.draw, smallcast.update) }
+    s.scene.now_ns = now_ns
     let kind = s.scene.step_host_text_with(s.palette, mut s.shell, ui.engine.HostText { handle: 1 }, smallcast.draw)
     if !(kind is .Idle) {
         let fb = s.shell.core.fb

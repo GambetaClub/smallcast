@@ -1,4 +1,4 @@
-// Takes the six stills of the website from the live panel, each the first frame that it draws: node stills.mjs <address of the page>
+// Takes the seven stills of the website from the live panel, each the first frame that it draws: node stills.mjs <address of the page>
 // Needs cwebp and Playwright, by NODE_PATH. On a Mac the text is in the system font, elsewhere in the page's Inter.
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 const { chromium } = createRequire(import.meta.url)('playwright')
 const out = fileURLToPath(new URL('../../site/pictures/', import.meta.url)), work = mkdtempSync(join(tmpdir(), 'stills-'))
 const browser = await chromium.launch()
-await Promise.all([1, 2, 3, 4, 5, 6].map(async n => {
+await Promise.all([1, 2, 3, 4, 5, 6, 7].map(async n => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 2, reducedMotion: 'reduce' })
   // System Monitor reads again after a second, which would be its second frame.
   await page.addInitScript(() => { const later = setTimeout; window.setTimeout = (run, ms, ...rest) => ms > 500 ? 0 : later(run, ms, ...rest) })

@@ -62,7 +62,7 @@ function page(address) {
 /** Opens windows over the page. `from` is the panel, out of which they come. */
 export function desk({ from, focus, quiet, touch, picture: pictureAt }) {
   const open = new Map()
-  let layer, top = 0, count = 0
+  let layer, top = 0, count = 0, copied = ''
 
   const moves = motion({
     quiet,
@@ -148,6 +148,12 @@ export function desk({ from, focus, quiet, touch, picture: pictureAt }) {
   function make(name, content) {
     if (!layer) {
       layer = document.body.appendChild(el('div', 'desk'))
+      layer.addEventListener('paste', e => {
+        const w = [...open.values()].find(one => one.paste && one.node.contains(e.target))
+        if (!copied || !w) return
+        e.preventDefault()
+        w.paste(copied)
+      })
       addEventListener('resize', () => { for (const w of open.values()) if (shown(w)) moves.settle(w) })
       document.addEventListener('pointerdown', e => { if (!e.target.closest('.win')) for (const w of open.values()) w.node.classList.remove('front') }, true)
     }
@@ -171,6 +177,11 @@ export function desk({ from, focus, quiet, touch, picture: pictureAt }) {
     return w
   }
 
+  // What was copied in the panel can be pasted in these windows, until the visitor copies something for real.
+  const forget = () => { copied = '' }
+  for (const copy of ['copy', 'cut']) document.addEventListener(copy, forget)
+  addEventListener('blur', forget)
+
   const message = () => writing('Message', 'New message', '')
   /** What each kind of window is called, and what is in it. */
   const kinds = {
@@ -190,8 +201,15 @@ export function desk({ from, focus, quiet, touch, picture: pictureAt }) {
   }
 
   return {
-    /** Says whether there is a window for this. */
-    open(what, of) {
+    /** Does on the page what has happened on the invented Mac, and says whether a window opened for it. */
+    hear(what, of) {
+      if (what === 'copy') { copied = of; return false }
+      if (what === 'hide' || what === 'quit') {
+        const w = open.get(kinds.app(of)?.[0])
+        if (w && shown(w)) vanish(w, what === 'hide')
+        else if (w && what === 'quit') { open.delete(w.name); w.node.remove() }
+        return false
+      }
       if (what === 'paste') {
         // Into the text that was in front, as on the Mac, or into a new message.
         const w = topmost([...open.values()].filter(one => one.paste))

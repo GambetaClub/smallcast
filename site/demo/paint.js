@@ -101,7 +101,8 @@ export function painter(canvas, look, pictures, files, ask) {
     const under = ([x, y, w, h]) => laid.findLast(([bx, by, bw, bh]) => x >= bx - .01 && y >= by - .01 && x + w <= bx + bw + .01 && y + h <= by + bh + .01)?.[4] ?? laid[0][4]
     const enter = (slot, plain) => {
       c.save()
-      const at = slot === undefined || slot === NO_CLIP ? -1 : slot * SIZE.clips
+      if (slot === NO_CLIP) return
+      const at = slot === undefined ? -1 : slot * SIZE.clips
       const box = at < 0 ? plain : four(clips, at)
       if (!box || !box.some(Boolean)) return
       const radii = at < 0 ? [0] : four(clips, at + 16)

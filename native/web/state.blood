@@ -17,7 +17,7 @@ priv fn decimal(n: f64) -> std.json.Value { std.json.Value.from_f64(n) }
 priv fn place(r: ui.Rect) -> std.json.Value { list([decimal(x.to_f64()) for x in [r.x, r.y, r.w, r.h]]) }
 
 /// The field that has the keyboard, for the real one that the page lays over it.
-struct Field { at: ui.Rect, text: str, name: str }
+struct Field { at: ui.Rect, text: str, name: str, size: f32, pad: f32 }
 
 fn Session.field(s: Session) -> Option<Field> {
     let focus = s.scene.eph.focus
@@ -28,7 +28,10 @@ fn Session.field(s: Session) -> Option<Field> {
         let from = decl.text_at[node].to_u64()
         let text = std.text.from_utf8_lossy(decl.bytes.view_of()[from..from + f.value_len.to_u64()])
         let name = if s.scene.a11y.node(focus) is .Some(sem) { s.said(sem.label_at, sem.label_len) } else { "" }
-        return .Some(Field { at: s.scene.slab.shown.presented[node], text, name })
+        let at = s.scene.slab.shown.presented[node]
+        let (size, pad): (f32, f32) = if s.palette.menu.open { (look.TYPE_BODY, 0.0) } else if s.palette.launcher.open_in.open { (look.TYPE_UI, 0.0) }
+            else if at.h >= look.SEARCH_FIELD_H { (look.TYPE_SEARCH, 0.0) } else { (look.TYPE_LABEL, look.FIELD_PAD_X) }
+        return .Some(Field { at, text, name, size, pad })
     }
     .None
 }
@@ -49,6 +52,49 @@ priv fn Session.nodes(s: Session) -> std.json.Value {
     list(move out)
 }
 
+/// The Actions menu or the card that picks an app, when one is open: its name, the chosen entry, and the name, keys and place of each.
+priv fn Session.menu(s: Session) -> std.json.Value {
+    let m = s.palette.menu
+    let o = s.palette.launcher.open_in
+    if !s.palette.is_covered() { return .Null }
+    let entries: Vec<(str, str)> = if m.open {
+        [(m.actions[m.index(i)].title.clone(), m.actions[m.index(i)].shortcut.clone()) for i in 0..m.count()]
+    } else { [(o.apps[at.to_u64()].name.clone(), if o.apps[at.to_u64()].is_default { "Default" } else { "" }) for at in o.found] }
+    let first = if m.open { m.scroll } else { 0 }
+    let places = s.last_choices(std.num.min(entries.len() - first, if m.open { actions.PAGE } else { entries.len() }))
+    let rows: Vec<std.json.Value> = []
+    for i in 0..entries.len() {
+        let at: std.json.Value = if i >= first && i - first < places.len() { place(places[i - first]) } else { .Null }
+        rows.push(list([string(entries[i].0), string(entries[i].1), at]))
+    }
+    object([
+        ("name", string(if m.open { "Actions for ${s.subject()}" } else { "Open ${o.file_name} in" })), ("filter", string(if m.open { "Filter actions" } else { "Filter apps" }))
+        ("selected", number(if m.open { m.selected } else { o.selected })), ("rows", list(move rows))
+    ])
+}
+
+/// What the menu was opened for. Nothing else can be chosen while it is open.
+priv fn Session.subject(s: Session) -> str {
+    let l = s.palette.launcher
+    let m = s.palette.monitor
+    match m.screen {
+        .Monitor => "System Monitor"
+        .Processes => if m.selected < m.rows.len() { m.processes[m.rows[m.selected]].name.clone() } else { "Processes" }
+        .None => if l.row(l.selected, s.now) is .Some(r) { r.title } else { l.mode.label() }
+    }
+}
+
+/// Where the last `count` things to choose stand. What lies over a screen is drawn after it.
+priv fn Session.last_choices(s: Session, count: u64) -> Vec<ui.Rect> {
+    let shown = s.scene.slab.shown
+    let out: Vec<ui.Rect> = []
+    for i in 0..s.scene.slab.v.decl.len() {
+        if s.scene.a11y.node(shown.id[i]) is .Some(sem) && sem.flags & ui.SELECTABLE != 0 { out.push(shown.presented[i]) }
+    }
+    if out.len() < count { return [] }
+    [out[i] for i in out.len() - count..out.len()]
+}
+
 priv fn view_name(v: launcher.View) -> str {
     match v { .Palette => "list", .Placeholder { .. } => "question", .Preferences => "preferences", .Help => "help", .Monitor => "monitor", .Processes => "processes", _ => "" }
 }
@@ -67,10 +113,10 @@ fn Session.describe(mut s: Session) -> std.json.Value {
         ("query", string(l.query)), ("selected", number(l.selected)), ("label", string(l.mode.label()))
         ("rows", if listed { list([if l.row(i, s.now) is .Some(r) { row(p, i, r) } else { .Null } for i in 0..l.len()]) } else { list([]) })
         ("title", string(empty.title)), ("hint", string(empty.hint))
-        ("message", string(l.message)), ("question", string(l.question())), ("error", string(l.error)), ("outcome", string(outcome)), ("news", list(move news))
+        ("message", string(if l.message.is_empty() { p.monitor.toast } else { l.message })), ("question", string(l.question())), ("error", string(l.error)), ("outcome", string(outcome)), ("news", list(move news))
         ("tick", if s.next_tick() is .Some(at) { decimal(at) } else { .Null }), ("offset", decimal(p.offset.to_f64()))
-        ("field", if s.field() is .Some(f) { list([string(f.text), string(f.name), place(f.at)]) } else { .Null })
-        ("nodes", if listed { list([]) } else { s.nodes() })
+        ("field", if s.field() is .Some(f) { list([string(f.text), string(f.name), place(f.at), decimal(f.size.to_f64()), decimal(f.pad.to_f64())]) } else { .Null })
+        ("nodes", if listed { list([]) } else { s.nodes() }), ("menu", s.menu())
     ])
 }
 
@@ -86,7 +132,6 @@ priv fn look_of_all() -> std.json.Value {
     let measures: [(str, f32); 4] = [("width", look.WIDTH), ("height", look.HEIGHT), ("radius", look.RADIUS), ("search", look.SEARCH_H)]
     object([
         ("shapes", list([list([string(name), string(svg)]) for (name, svg) in smallcast.SHAPES])), ("measures", object([(name.clone(), decimal(n.to_f64())) for (name, n) in measures]))
-        ("type", list([decimal(look.TYPE_SEARCH.to_f64()), decimal(look.TYPE_LABEL.to_f64()), decimal(look.FIELD_PAD_X.to_f64()), decimal(look.SEARCH_FIELD_H.to_f64())]))
         ("light", shade(.Light)), ("dark", shade(.Dark)), ("blood", shade(.Blood))
     ])
 }

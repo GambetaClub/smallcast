@@ -10,7 +10,9 @@
 .sc-read{position:absolute;inset:0;pointer-events:none}
 .sc-read *{position:absolute;overflow:hidden;white-space:nowrap;color:transparent;font-size:12px}
 .sc-read [role=group]{position:static}
-.sc-read [role=option]{left:12px;right:12px}
+#sc-list [role=option]{left:12px;right:12px}
+.sc-read[hidden]{display:none}
+.sc-glass:has(#sc-menu:not([hidden])){touch-action:none}
 .sc-unseen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 /* The light edge of a dark window. A click makes it brighter, and the Tab key adds a ring. */
 .live::before,.live::after{content:"";position:absolute;inset:0;border-radius:2.94% / 4.79%;pointer-events:none;z-index:3}

@@ -62,7 +62,7 @@ h1{font-size:78px;line-height:1.04;letter-spacing:-.038em;word-spacing:.05em;fon
 .get p a,.rows dd a,.pane p a,.fine a{color:#CFCCCE;text-decoration:underline;text-decoration-color:rgba(255,255,255,.22);text-underline-offset:3px;transition:text-decoration-color .15s}
 .get p a:hover,.rows dd a:hover,.pane p a:hover,.fine a:hover{text-decoration-color:currentColor}
 
-/* the launcher at its true size, 750 by 460; v7 is ready for the next view */
+/* the launcher at its true size, 750 by 460 */
 .show{padding-top:56px}
 /* every view has the same outline, so one still image casts the shadow for all of them */
 .shots{position:relative;aspect-ratio:1500/920}
@@ -147,7 +147,7 @@ h3{margin-top:40px;font-size:13px;line-height:1.5;font-weight:500;color:var(--st
   .hero{padding-top:32px} .icon{width:96px;height:96px;margin-bottom:24px}
   .lead{font-size:17px} .show{padding-top:48px}
   .shots{margin-inline:-10px}
-  .step{display:none} .show .views{flex:1;display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;gap:0 24px} .views label{justify-self:start;padding-block:10px} .views label:has(:checked)::after{bottom:7px}
+  .step{display:none} .show .views{flex:1;display:grid;grid-template-columns:repeat(4,auto);justify-content:space-between;gap:0 12px} .views label{justify-self:start;padding-block:10px} .views label:has(:checked)::after{bottom:7px}
   .pick{margin-top:16px} .says{min-height:3.2em}
   section{padding-top:112px;scroll-margin-top:-56px} .foot{margin-top:112px} h2{font-size:26px}
   .rows:not(.asks)>div{grid-template-columns:minmax(0,1fr)}

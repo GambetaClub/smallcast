@@ -17,6 +17,31 @@ priv fn Session.finish(mut s: Session, number: u64, outcome: str) needs { Host }
 /// The page may have a window for this.
 priv fn Session.tell(mut s: Session, what: str, of: str) { s.news.push((what.clone(), of.clone())) }
 
+/// Kept for the page's own windows. It never reaches the visitor's clipboard.
+priv fn Session.take_copy(mut s: Session, text: str) {
+    s.tell("copy", text)
+    s.copied = text.clone()
+}
+
+fn Session.look_at_apps(mut s: Session) needs { Host } { s.reply(.AppsOpen(s.sample.open_apps(s.world.apps))) }
+
+priv fn Session.begin(mut s: Session, path: str) needs { Host } {
+    s.sample.begin(app_name(path), path)
+    s.look_at_apps()
+}
+
+/// Ends a process. An app takes its window on the page along.
+priv fn Session.end(mut s: Session, pid: u64) needs { Host } {
+    if s.sample.end(pid) is .Some(name) { s.tell("quit", name) }
+    s.look_at_apps()
+}
+
+priv fn app_name(path: str) -> str { file_name(path).replace(".app", "") }
+
+priv fn openers() -> Vec<actions.AppChoice> {
+    [actions.AppChoice { name: name.clone(), path: "/Applications/$name.app", is_default: name == "Plain Reader" } for name in ["Plain Reader", "Paper Desk", "Picture Box"]]
+}
+
 priv fn file_name(path: str) -> str { std.path.file_name(path) ?? path.clone() }
 
 priv fn Session.answer(mut s: Session, move request: launcher.Request) needs { Host } {
@@ -32,9 +57,24 @@ priv fn Session.answer(mut s: Session, move request: launcher.Request) needs { H
         .LoadSkills { number } => s.reply(.Skills { number, skills: [] })
         .Hide => s.hidden = true
         .RunApp { number, path } => {
-            let name = file_name(path).replace(".app", "")
+            let name = app_name(path)
+            s.begin(path)
             s.tell("app", name)
             s.finish(number, "Opens $name")
+        }
+        .HideApp { number, name, .. } => {
+            s.tell("hide", name)
+            s.finish(number, "")
+        }
+        .QuitApp { number, process, .. } => {
+            s.end(process.pid)
+            s.finish(number, "")
+        }
+        .RestartApp { number, name, path, process } => {
+            s.end(process.pid)
+            s.begin(path)
+            s.tell("app", name)
+            s.finish(number, "Restarts $name")
         }
         .OpenQuicklink { number, url, answers, .. } => {
             let address = match (try live.open_quicklink(url, answers, .Default)) { .Ok(action) => action.args[0].clone(), .Err(_) => url.clone() }
@@ -46,10 +86,37 @@ priv fn Session.answer(mut s: Session, move request: launcher.Request) needs { H
             s.tell("file", path)
             s.finish(number, "Opens ${file_name(path)}")
         }
+        .OpenFileIn { number, path, app } => {
+            if app != "Terminal" { s.tell("file", path) }
+            s.finish(number, "Opens ${file_name(path)} in ${app_name(app)}")
+        }
+        .EditFile { number, path } => s.finish(number, "Opens ${file_name(path)} in your editor")
+        .QuickLook { number, path } => {
+            s.tell("file", path)
+            s.finish(number, "Shows ${file_name(path)} in Quick Look")
+        }
         .RevealFile { number, path } => s.finish(number, "Shows ${file_name(path)} in Finder")
-        .CopyText { number, text, .. } => {
-            s.copied = move text
+        .LoadOpeners { number, path } => s.reply(.Openers { number, path, apps: openers() })
+        .LookAtFile { number, path } => {
+            let name = file_name(path)
+            match s.world.look_at(path) {
+                .Some(mark) => s.reply(.LookedAt { number, path, mark })
+                .None => s.reply(.Failed { number, why: smallcast.not_trashed(name, storage.PROTECTED) })
+            }
+        }
+        .TrashFile { number, path, .. } => {
+            s.world.trash(path)
             s.finish(number, "")
+        }
+        .CopyText { number, text, .. } => {
+            s.take_copy(text)
+            s.finish(number, "")
+        }
+        // As in Finder, a file that is pasted where only text goes leaves its name.
+        .CopyFile { number, path } => {
+            let name = file_name(path)
+            s.take_copy(name)
+            s.finish(number, "Copies $name")
         }
         .CopyImage { number, .. } | .CopySkill { number, .. } => s.finish(number, "")
         .Paste { number } => {
@@ -73,10 +140,12 @@ priv fn Session.answer(mut s: Session, move request: launcher.Request) needs { H
             s.world.clipboard.retain { x => x.id != id }
             s.finish(number, "")
         }
+        .ClearClipboard { number } => {
+            s.world.clipboard.clear()
+            s.finish(number, "")
+        }
         .CheckUpdates { number } => s.finish(number, "Looks for an update")
         .Record { .. } | .SaveRecents => {}
-        // Only the Actions menu and its keys ask for the rest, and the website has neither.
-        other => s.finish(smallcast.number_of(other), "")
     }
 }
 
@@ -152,10 +221,10 @@ fn Session.serve_now(mut s: Session, move request: monitor.Request) needs { Host
         }
         .ReadProcesses { visit, .. } => for next in move s.palette.monitor.listed(visit, .Some(s.sample.listing(s.since))) { s.serve_monitor(move next) }
         .Kill { pid, force, .. } => {
-            s.sample.ended.push(pid)
+            s.end(pid)
             s.palette.tell_monitor(.Killed { pid, force, ok: true })
         }
-        .Copy { text } => s.copied = move text
+        .Copy { text } => s.take_copy(text)
         .OpenUrl { url } => {
             s.tell("web", url)
             s.outcome = "Opens $url"
@@ -164,6 +233,7 @@ fn Session.serve_now(mut s: Session, move request: monitor.Request) needs { Host
         .Expire { serial, .. } => s.palette.tell_monitor(.Expired(serial))
         .EndScroll { serial, .. } => s.palette.tell_monitor(.ScrollDone(serial))
         .FocusSearch => s.send(.Focus)
+        .ShowActions => s.send(.Actions)
         .Close => s.step(.Back)
     }
     s.scene.invalidate()

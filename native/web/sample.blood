@@ -7,6 +7,8 @@ priv const SECOND_NS: u64 = 1_000_000_000
 priv const PAGE: u64 = 16_384
 priv const GB: u64 = 1_073_741_824
 priv const DISK: u64 = 994_662_584_320
+// No PID is used twice here, so every process may have begun at one moment.
+priv const BEGAN: u64 = 1
 
 /// The invented Mac at work: counters that go on by one second at each reading.
 struct Sample {
@@ -15,8 +17,11 @@ struct Sample {
     priv idle: [u32; 8] = [0; 8]
     priv received: u64 = 0
     priv sent: u64 = 0
-    ended: Vec<u64> = []
+    priv running: Vec<Task> = at_the_start()
+    priv last_pid: u64 = 8200
 }
+
+priv struct Task { pid: u64, share: u64, mem_mb: u64, port: u64, name: str, command: str }
 
 // Two waves that never meet at the same place, with a rise now and then. Between 0 and 1.
 priv fn wave(second: u64, phase: f64) -> f64 {
@@ -59,13 +64,13 @@ fn Sample.next(mut s: Sample) -> monitor.Reading {
     r
 }
 
-// PID, share of a core in tenths of a percent, megabytes, port, name, command.
+// What runs from the start, of the apps in the world only Mail, Calendar and Notes. PID, share of a core in tenths of a percent, megabytes, port, name, command.
 priv const RUNNING: [(u64, u64, u64, u64, str, str); 12] = [
     (4821, 142, 218, 3000, "node", "/usr/local/bin/node serve --port 3000"),
     (5104, 86, 312, 5173, "preview", "/usr/local/bin/preview --watch site"),
     (612, 61, 402, 0, "WindowServer", "/System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer -daemon"),
     (2910, 44, 480, 4096, "orbit-server", "/usr/local/bin/orbit-server --port 4096"),
-    (7731, 31, 540, 0, "Photos", "/System/Applications/Photos.app/Contents/MacOS/Photos"),
+    (7731, 31, 540, 0, "media-index", "/usr/local/bin/media-index --watch"),
     (6211, 18, 96, 8080, "python3", "/usr/bin/python3 -m http.server 8080"),
     (3307, 14, 188, 0, "Mail", "/System/Applications/Mail.app/Contents/MacOS/Mail"),
     (3312, 9, 164, 0, "Calendar", "/System/Applications/Calendar.app/Contents/MacOS/Calendar"),
@@ -75,17 +80,44 @@ priv const RUNNING: [(u64, u64, u64, u64, str, str); 12] = [
     (5533, 1, 24, 5432, "postgres", "/usr/local/bin/postgres -D /usr/local/var/postgres"),
 ]
 
+priv fn at_the_start() -> Vec<Task> { [Task { pid: r.0, share: r.1, mem_mb: r.2, port: r.3, name: r.4.clone(), command: r.5.clone() } for r in RUNNING] }
+
 fn Sample.listing(s: Sample, since: f64) -> monitor.Listing {
     // So that the first listing is not at the very start of its clock.
     let mono_ns = (since * NS_IN_MS).to_u64() + SECOND_NS
     let out: Vec<monitor.Process> = []
-    for (pid, share, mem_mb, port, name, command) in RUNNING {
-        if s.ended.contains(pid) { continue }
-        let p = monitor.Process.new(pid, name.clone(), command.clone())
-        p.cpu_ns = mono_ns / 1000 * share
-        p.mem_mb = mem_mb
-        p.port = port
+    for t in s.running {
+        let p = monitor.Process.new(t.pid, t.name.clone(), t.command.clone())
+        p.cpu_ns = mono_ns / 1000 * t.share
+        p.mem_mb = t.mem_mb
+        p.port = t.port
+        p.started = BEGAN
         out.push(move p)
     }
     monitor.Listing { mono_ns, processes: move out }
+}
+
+priv fn program_of(path: str) -> str { "$path/Contents/MacOS/" }
+
+/// The apps of `apps` that run now.
+fn Sample.open_apps(s: Sample, apps: Vec<launcher.App>) -> Vec<launcher.OpenApp> {
+    let out: Vec<launcher.OpenApp> = []
+    for app in apps {
+        if s.running.find_index({ t => t.command.starts_with(program_of(app.path)) }) is .Some(at) {
+            out.push(launcher.OpenApp { path: app.path.clone(), process: launcher.Process { pid: s.running[at].pid, started: BEGAN } })
+        }
+    }
+    out
+}
+
+fn Sample.begin(mut s: Sample, name: str, path: str) {
+    if (s.running.any { t => t.command.starts_with(program_of(path)) }) { return }
+    s.last_pid += 7
+    s.running.push(Task { pid: s.last_pid, share: 6, mem_mb: 120, port: 0, name: name.clone(), command: "${program_of(path)}$name" })
+}
+
+/// The name of the app, if `pid` was one.
+fn Sample.end(mut s: Sample, pid: u64) -> Option<str> {
+    let ended = s.running.try_remove(s.running.find_index { t => t.pid == pid }?)?
+    if ended.command.contains(".app/Contents/MacOS/") { .Some(ended.name.clone()) } else { .None }
 }
