@@ -35,7 +35,7 @@ Words are in `GLOSSARY.md`, decisions in `docs/adr/`. What the app can do is lis
 | `native/pkg/shortcuts` | The two global shortcuts and their labels |
 | `native/pkg/migrate` | The one copy of the old app's data, at the first start |
 | `docs/readme` | `render.sh` draws the pictures of the README from the real app |
-| `native/web` | The live panel of the website: the launcher as WebAssembly. `build.sh` writes `site/demo`, `parity/run.sh` compares it with the native launcher. Run both after a change to `pkg/launcher`, `pkg/rank` or `pkg/look`. `stills.mjs <address>` then takes the six pictures that stand there until the panel has loaded; run it on a Mac |
+| `native/web` | The live panel of the website: the launcher as WebAssembly. `build.sh` writes `site/demo`, `parity/run.sh` compares it with the native launcher. Run both after a change to `pkg/launcher`, `pkg/rank` or `pkg/look`. `stills.mjs <address>` then takes the seven pictures that stand there until the panel has loaded; run it on a Mac |
 | `site` | The website with the download button, in the design of Switchblade's. The comparison is written into `index.html` by `node site/versus.mjs` from `versus.json`. Its numbers are those of the README and `docs/speed.md`; change all three |
 
 ## Commands
