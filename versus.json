@@ -1,0 +1,61 @@
+{
+  "slow": 20,
+  "mac": "an Apple M5 with 24 GB and macOS 26.6.2",
+  "apps": {
+    "smallcast": "https://github.com/GambetaClub/smallcast",
+    "Switchblade": "https://github.com/anomalyco/switchblade"
+  },
+  "measures": [
+    {
+      "tab": "Speed", "label": "Panel completely drawn", "says": "finishes opening sooner", "group": "times", "reads": "speed", "race": 1,
+      "unit": "ms", "digits": 1, "better": "lower", "date": "2026-12-30",
+      "smallcast": { "value": 35.7, "version": "0.4.0" }, "Switchblade": { "value": 75.5, "version": "0.1.12" }
+    },
+    {
+      "tab": "Speed", "label": "A letter, to the first change", "says": "reacts to a letter sooner", "group": "times", "reads": "speed", "race": 2,
+      "unit": "ms", "digits": 1, "better": "lower", "date": "2026-12-30",
+      "smallcast": { "value": 15.0, "version": "0.4.0" }, "Switchblade": { "value": 18.0, "version": "0.1.12" }
+    },
+    {
+      "tab": "Speed", "label": "A letter, to the final list", "says": "shows the final list sooner", "group": "times", "reads": "speed", "race": 2,
+      "unit": "ms", "digits": 1, "better": "lower", "date": "2026-12-30",
+      "smallcast": { "value": 21.0, "version": "0.4.0" }, "Switchblade": { "value": 18.1, "version": "0.1.12" }
+    },
+    {
+      "tab": "Speed", "label": "Slowest 5% of letters start at", "says": "is quicker on the slowest letters", "group": "times", "reads": "speed", "race": 3,
+      "unit": "ms", "digits": 1, "better": "lower", "date": "2026-12-30",
+      "smallcast": { "value": 112.9, "version": "0.4.0" }, "Switchblade": { "value": 40.0, "version": "0.1.12" }
+    },
+    {
+      "tab": "Speed", "label": "Processor time, whole test", "says": "uses less processor time", "group": "processor time", "reads": "amount",
+      "unit": "s", "digits": 1, "better": "lower", "date": "2026-12-30",
+      "smallcast": { "value": 2.6, "version": "0.4.0" }, "Switchblade": { "value": 1.1, "version": "0.1.12" }
+    },
+    {
+      "tab": "Memory", "label": "Memory after use", "says": "uses less memory", "group": "memory", "reads": "amount",
+      "unit": "MB", "digits": 0, "better": "lower", "date": "2026-12-30",
+      "smallcast": { "value": 73, "version": "0.4.0" }, "Switchblade": { "value": 84, "version": "0.1.12" }
+    },
+    {
+      "tab": "Size", "label": "Download", "says": "has the smaller download", "group": "sizes", "reads": "amount",
+      "unit": "MB", "digits": 1, "better": "lower", "date": "2026-12-31",
+      "smallcast": { "value": 4.4, "version": "0.5.0" }, "Switchblade": { "value": 9.7, "version": "0.1.21" }
+    },
+    {
+      "tab": "Size", "label": "App on disk", "says": "takes less disk space", "group": "sizes", "reads": "amount",
+      "unit": "MB", "digits": 1, "better": "lower", "date": "2026-12-31",
+      "smallcast": { "value": 8.8, "version": "0.5.0" }, "Switchblade": { "value": 16.0, "version": "0.1.21" }
+    }
+  ],
+  "appears": { "unit": "ms", "digits": 1, "smallcast": 35.7, "Switchblade": 33.3 },
+  "rewrite": {
+    "dates": ["2026-12-28", "2026-12-29"],
+    "rows": [
+      { "label": "Memory while hidden, after use", "detail": "4 processes before, 1 after", "reads": "amount", "unit": "MB", "digits": 0, "about": true, "before": 423, "after": [71, 82] },
+      { "label": "App on disk", "detail": "after, with the updater", "reads": "amount", "unit": "MB", "digits": 1, "before": 16.4, "after": 8.8 },
+      { "label": "A letter, to the final list", "reads": "speed", "unit": "ms", "digits": 0, "before": 59, "after": 27 },
+      { "label": "A letter, to the first change", "reads": "speed", "unit": "ms", "digits": 0, "before": 27, "after": 14 },
+      { "label": "Opening the panel", "reads": "speed", "unit": "ms", "digits": 0, "before": 25, "after": 28 }
+    ]
+  }
+}
