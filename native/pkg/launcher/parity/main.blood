@@ -94,7 +94,7 @@ priv fn state(s: Session, now: u64) -> std.json.Value {
         ("view", view(l.view)), ("mode", string(std.text.show(l.mode))), ("query", string(l.query)), ("selected", number(l.selected)),
         ("rows", list([if l.row(i, now) is .Some(r) { row(r) } else { .Null } for i in 0..l.len()])),
         ("items", list([if l.item(i) is .Some(item) { string("$item") } else { .Null } for i in 0..l.len()])),
-        ("label", string(l.mode.label())), ("placeholder", string(l.mode.placeholder())), ("message", string(l.message)), ("error", string(l.error)),
+        ("label", string(l.mode.label(l.lang))), ("placeholder", string(l.mode.placeholder(l.lang))), ("message", string(l.message)), ("error", string(l.error)),
         ("question", string(l.question())), ("empty", strings([empty.title.clone(), empty.hint.clone()])),
         ("preview", preview),
         ("tick", if l.next_tick() is .Some(at) { number(at) } else { .Null }),

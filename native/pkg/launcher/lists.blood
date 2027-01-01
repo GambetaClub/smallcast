@@ -39,7 +39,7 @@ fn Lists.unfiltered(l: Lists, s: Settings) -> Vec<Item> {
 
 fn Lists.entry(l: Lists, item: Item) -> rank.Entry {
     match item {
-        .Calc => .App { name: "", path: "", file: "" },
+        .Calc => .App { name: "", path: "", also: "" },
         .Command { at } => {
             let c = l.commands[at]
             .Command { id: c.id.clone(), name: c.name.clone(), subtitle: c.subtitle.clone(), keyword: c.keyword.clone() }
@@ -54,7 +54,7 @@ fn Lists.entry(l: Lists, item: Item) -> rank.Entry {
         }
         .App { at } => {
             let a = l.apps[at]
-            .App { name: a.name.clone(), path: a.path.clone(), file: if a.english == a.name { "" } else { a.english.clone() } }
+            .App { name: a.name.clone(), path: a.path.clone(), also: words.also(a.english, a.name) }
         }
         .Clipboard { at } => .Clipboard { id: l.clipboard[at].id.clone(), text: l.clipboard[at].text.clone() },
         .File { at } => .File { path: l.files[at].path.clone(), name: l.files[at].name.clone() },

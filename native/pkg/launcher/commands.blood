@@ -77,15 +77,13 @@ priv const PANES: [(str, str, str); 41] = [
 
 pub fn commands(lang: words.Lang) -> Vec<Command> {
     let out: Vec<Command> = []
-    for c in BUILT_IN { out.push(command(lang, c.0, c.1, words.tr(lang, c.2), c.3)) }
-    for p in PANES { out.push(command(lang, "$PANE${p.0}", p.1, words.tr(lang, "System Settings"), p.2)) }
+    for c in BUILT_IN {
+        out.push(command(c.0, words.command(lang, c.1), c.1, words.tr(lang, c.2), c.3))
+    }
+    for p in PANES { out.push(command("$PANE${p.0}", words.tr(lang, p.1), p.1, words.tr(lang, "System Settings"), p.2)) }
     out
 }
 
-/// Outside English its English name is one of the search words.
-priv fn command(lang: words.Lang, id: str, english: str, subtitle: str, keyword: str) -> Command {
-    Command {
-        id: id.clone(), name: words.tr(lang, english), english: english.clone(), subtitle: subtitle.clone()
-        keyword: if lang == .English { keyword.clone() } else { "$english $keyword".trim() }
-    }
+priv fn command(id: str, name: str, english: str, subtitle: str, keyword: str) -> Command {
+    Command { id: id.clone(), keyword: "${words.also(english, name)} $keyword".trim(), name: name.clone(), english: english.clone(), subtitle: subtitle.clone() }
 }

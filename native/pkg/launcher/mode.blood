@@ -14,7 +14,7 @@ fn Mode.kind(m: Mode) -> Option<rank.Kind> {
     }
 }
 
-pub fn Mode.label(m: Mode, lang: words.Lang = .English) -> str {
+pub fn Mode.label(m: Mode, lang: words.Lang) -> str {
     match m {
         .All => "",
         .Snippets => words.tr(lang, "Snippets"),
@@ -25,7 +25,7 @@ pub fn Mode.label(m: Mode, lang: words.Lang = .English) -> str {
     }
 }
 
-pub fn Mode.placeholder(m: Mode, lang: words.Lang = .English) -> str {
+pub fn Mode.placeholder(m: Mode, lang: words.Lang) -> str {
     match m {
         .All => words.tr(lang, "Search apps and files, / for folders"),
         .Snippets => words.tr(lang, "Search snippets"),
