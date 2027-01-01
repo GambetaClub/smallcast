@@ -7,23 +7,25 @@ pub const DATA: str = "Library/Application Support/smallcast-blood"
 pub struct Start { pub folder: Option<str>, pub notice: str = "" }
 
 /// Copies the old app's data once, before anything reads the folder.
-pub fn bring_over(folder: str, home: str) -> Start needs { std.sys.Fs, std.sys.Stdio } {
+pub fn bring_over(folder: str, home: str) -> Start needs { std.sys.Fs, std.sys.Stdio, NativeSys } {
+    let lang = words.Lang.chosen(.None, system_language())
     let old = std.path.join(home, "Library/Application Support/smallcast")
     let outcome = try { migrate.copy_once(old, folder, home)? } catch {
         std.sys.IoError { kind, path } => {
             std.sys.Stdio.eprintln("smallcast: could not copy the old data: $path: $kind")
-            return Start { folder: .None, notice: "Your data from the old smallcast could not be copied: $kind. Nothing is saved until it is. The next start tries again." }
+            return Start { folder: .None, notice: words.fill(lang, "Your data from the old smallcast could not be copied: {1}. Nothing is saved until it is. The next start tries again.", ["$kind"]) }
         }
     }
-    Start { folder: .Some(folder.clone()), notice: if outcome is .Copied(report) { left_behind(report) } else { "" } }
+    Start { folder: .Some(folder.clone()), notice: if outcome is .Copied(report) { left_behind(lang, report) } else { "" } }
 }
 
-priv fn left_behind(report: migrate.Report) -> str {
+priv fn left_behind(lang: words.Lang, report: migrate.Report) -> str {
     let count = report.problems.len()
     if count == 0 { return "" }
     let first = report.problems[0]
-    let more = if count == 1 { "" } else { ", and ${count - 1} more" }
-    "Not everything came over from the old smallcast: ${file_name(first.path)}: ${first.why}$more. The list is in migration/report.json."
+    let (name, why) = (file_name(first.path), first.text(lang))
+    if count == 1 { return words.fill(lang, "Not everything came over from the old smallcast: {1}: {2}. The list is in migration/report.json.", [name, why]) }
+    words.fill(lang, "Not everything came over from the old smallcast: {1}: {2}, and {3} more. The list is in migration/report.json.", [name, why, "${count - 1}"])
 }
 
 priv fn file_name(path: str) -> str { path[(path.rfind("/") catch { NotFound {} => return path.clone() }) + 1..path.len()].clone() }

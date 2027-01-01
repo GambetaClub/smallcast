@@ -1,0 +1,15 @@
+namespace smallcast
+
+const CODE_BYTES: u64 = 32
+
+/// The language macOS wants for this app, which System Settings can set for the app alone.
+pub fn system_language() -> str needs { NativeSys } {
+    let code = std.buf.filled<u8>(CODE_BYTES, 0)
+    let length = NativeSys.language(mut std.buf.slice_mut<u8>(mut code, 0, CODE_BYTES))
+    std.text.from_utf8_slice(std.buf.slice<u8>(code, 0, length)) ?? ""
+}
+
+/// The menu of the icon in the menu bar.
+pub fn name_menu(lang: words.Lang) needs { NativeSys } {
+    NativeSys.name_menu(std.bytes.of_str(words.tr(lang, "Open")), std.bytes.of_str(words.tr(lang, "Preferences…")), std.bytes.of_str(words.tr(lang, "Quit")))
+}

@@ -1,4 +1,4 @@
 Workspace {
-    members: ["app", "app/check", "pkg/rank", "pkg/rank/tools", "pkg/store", "pkg/live", "pkg/launcher", "pkg/look", "pkg/reports", "pkg/forms", "pkg/migrate", "pkg/backup", "pkg/preferences", "pkg/shortcuts", "pkg/emoji", "pkg/texttools", "pkg/timers", "pkg/monitor", "pkg/actions", "pkg/storage", "pkg/online", "pkg/items", "pkg/answers", "pkg/answers/tools", "pkg/templates", "pkg/windows", "pkg/clips", "pkg/words", "web", "web/parity"]
+    members: ["app", "app/check", "app/languages", "pkg/rank", "pkg/rank/tools", "pkg/store", "pkg/live", "pkg/launcher", "pkg/look", "pkg/reports", "pkg/forms", "pkg/migrate", "pkg/backup", "pkg/preferences", "pkg/shortcuts", "pkg/emoji", "pkg/texttools", "pkg/timers", "pkg/monitor", "pkg/actions", "pkg/storage", "pkg/online", "pkg/items", "pkg/answers", "pkg/answers/tools", "pkg/templates", "pkg/windows", "pkg/clips", "pkg/words", "web", "web/parity"]
     toolchain: "0.0.19"
 }

@@ -1,53 +1,63 @@
 namespace monitor
 
-pub fn percent(x10: u64) -> str { "${x10 / 10}.${x10 % 10}%" }
+// Each holds its own place for the number, as French writes Ko and some languages put a space before the sign.
+const UNITS: [str; 5] = ["{1} KB", "{1} MB", "{1} GB", "{1} TB", "{1} PB"]
+
+/// A number of tenths. Of these languages only English writes a point.
+pub fn decimal(lang: words.Lang, x10: u64) -> str { "${x10 / 10}${if lang == .English { "." } else { "," }}${x10 % 10}" }
+
+pub fn percent(lang: words.Lang, x10: u64) -> str { words.fill(lang, "{1}%", [decimal(lang, x10)]) }
 
 // One decimal under 100.
-fn scaled(v: u64, base: u64, per: str) -> str {
-    if v < base { return "$v B$per" }
-    let units = ["KB", "MB", "GB", "TB", "PB"]
+fn scaled(lang: words.Lang, v: u64, base: u64) -> str {
+    if v < base { return words.fill(lang, "{1} B", ["$v"]) }
     let div = base
     let i: u64 = 0
-    while i + 1 < units.len() && v / div >= base {
+    while i + 1 < UNITS.len() && v / div >= base {
         div *= base
         i += 1
     }
     let x10 = v / div * 10 + (v % div * 10 + div / 2) / div
-    if x10 >= 1000 { "${x10 / 10} ${units[i]}$per" } else { "${x10 / 10}.${x10 % 10} ${units[i]}$per" }
+    words.fill(lang, UNITS[i], [if x10 >= 1000 { "${x10 / 10}" } else { decimal(lang, x10) }])
 }
 
-pub fn memory_size(b: u64) -> str { scaled(b, 1024, "") }
+pub fn memory_size(lang: words.Lang, b: u64) -> str { scaled(lang, b, 1024) }
 /// In steps of 1000, as Finder counts.
-pub fn disk_size(b: u64) -> str { scaled(b, 1000, "") }
-pub fn link_rate(b: u64) -> str { scaled(b, 1000, "/s") }
+pub fn disk_size(lang: words.Lang, b: u64) -> str { scaled(lang, b, 1000) }
+pub fn link_rate(lang: words.Lang, b: u64) -> str { "${scaled(lang, b, 1000)}/s" }
 
-pub fn duration(minutes: i64) -> str {
+pub fn duration(lang: words.Lang, minutes: i64) -> str {
     if minutes < 0 { return "—" }
     let m = minutes.to_u64()
-    if m >= 60 { "${m / 60}h ${m % 60}m" } else { "${m}m" }
+    if m >= 60 { words.fill(lang, "{1}h {2}m", ["${m / 60}", "${m % 60}"]) } else { words.fill(lang, "{1}m", ["$m"]) }
 }
 
-pub fn pressure_name(p: Pressure) -> str {
-    match p { .Normal => "Normal", .Warn => "Elevated", .Critical => "Critical" }
+pub fn pressure_name(lang: words.Lang, p: Pressure) -> str {
+    match p { .Normal => words.tr(lang, "Normal pressure"), .Warn => words.tr(lang, "Elevated pressure"), .Critical => words.tr(lang, "Critical pressure") }
 }
 
-pub fn power_name(p: Power) -> str {
+pub fn power_name(lang: words.Lang, p: Power) -> str {
     match p {
-        .Absent => "No battery"
-        .Discharging => "On battery"
-        .Charging => "Charging"
-        .Charged => "Charged"
-        .OnAc => "Not charging"
+        .Absent => words.tr(lang, "No battery")
+        .Discharging => words.tr(lang, "On battery")
+        .Charging => words.tr(lang, "Charging")
+        .Charged => words.tr(lang, "Charged")
+        .OnAc => words.tr(lang, "Not charging")
     }
 }
 
 /// What Copy Summary copies.
-pub fn System.summary(s: System) -> str {
-    let cpu = if s.cpu.len() > 0 { percent(s.cpu_x10) } else { "—" }
-    let mem = if s.mem_total == 0 { "—" } else { "${memory_size(s.mem_used)} of ${memory_size(s.mem_total)} (${pressure_name(s.pressure)})" }
-    let disk = if s.disk_total == 0 { "—" } else { "${disk_size(s.disk_free)} free of ${disk_size(s.disk_total)}" }
+pub fn System.summary(s: System, lang: words.Lang) -> str {
+    let cpu = if s.cpu.len() > 0 { percent(lang, s.cpu_x10) } else { "—" }
+    let level = match s.pressure { .Normal => words.tr(lang, "Normal"), .Warn => words.tr(lang, "Elevated"), .Critical => words.tr(lang, "Critical") }
+    let mem = if s.mem_total == 0 { "—" } else { words.fill(lang, "{1} of {2} ({3})", [memory_size(lang, s.mem_used), memory_size(lang, s.mem_total), level]) }
+    let disk = if s.disk_total == 0 { "—" } else { words.fill(lang, "{1} free of {2}", [disk_size(lang, s.disk_free), disk_size(lang, s.disk_total)]) }
     let b = s.battery
-    let bat = if b.state == .Absent { "No battery" } else if b.percent < 0 { power_name(b.state) } else { "${b.percent}% ${power_name(b.state)}" }
-    let net = if s.received.len() > 0 { "↓ ${link_rate(s.rx_rate)} ↑ ${link_rate(s.tx_rate)}" } else { "—" }
-    "CPU: $cpu\nMemory: $mem\nDisk: $disk\nBattery: $bat\nNetwork: $net"
+    let state = power_name(lang, b.state)
+    let bat = if b.state == .Absent || b.percent < 0 { state } else { "${words.fill(lang, "{1}%", ["${b.percent}"])} $state" }
+    let net = if s.received.len() > 0 { "↓ ${link_rate(lang, s.rx_rate)} ↑ ${link_rate(lang, s.tx_rate)}" } else { "—" }
+    std.text.join([
+        words.fill(lang, "CPU: {1}", [cpu]), words.fill(lang, "Memory: {1}", [mem]), words.fill(lang, "Disk: {1}", [disk])
+        words.fill(lang, "Battery: {1}", [bat]), words.fill(lang, "Network: {1}", [net])
+    ], "\n")
 }

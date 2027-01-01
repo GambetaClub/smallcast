@@ -133,7 +133,7 @@ priv const INSTALLED: str = "/Applications/smallcast.app/Contents/MacOS/smallcas
 
 /// Why it did not work, if so.
 priv fn switch_login(home: str, on: bool) -> str needs { smallcast.NativeSys, std.sys.Fs } {
-    try { smallcast.start_at_login(home, on)?; "" } catch {
+    try { smallcast.start_at_login(.English, home, on)?; "" } catch {
         smallcast.LoginRefused { why } => why
         std.sys.IoError { kind, path } => "$path: $kind"
     }

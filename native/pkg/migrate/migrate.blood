@@ -4,6 +4,15 @@ namespace migrate
 @derive(std.Json)
 pub struct Problem { pub path: str, pub why: str }
 
+/// `why` is saved in English. The store's own reasons stay so.
+pub fn Problem.text(p: Problem, lang: words.Lang) -> str {
+    for reason in ["cannot be listed: {1}", "cannot be read: {1}"] {
+        let start = reason[0..reason.len() - "{1}".len()]
+        if p.why.starts_with(start) { return words.fill(lang, reason, [p.why[start.len()..p.why.len()].clone()]) }
+    }
+    words.tr(lang, p.why)
+}
+
 /// Damaged files and `extras`, which the new app does not know, are under `migration/kept` in the new folder.
 @derive(std.Json)
 pub struct Report { pub problems: Vec<Problem>, pub extras: Vec<str> }

@@ -26,6 +26,15 @@ int32_t sc_is_light(void) {
     return [look isEqualToString:NSAppearanceNameAqua];
 }
 
+size_t sc_language(uint8_t *code, size_t room) {
+    @autoreleasepool {
+        NSUInteger used = 0;
+        NSString *language = NSBundle.mainBundle.preferredLocalizations.firstObject;
+        [language getBytes:code maxLength:room usedLength:&used encoding:NSUTF8StringEncoding options:0 range:NSMakeRange(0, language.length) remainingRange:NULL];
+        return used;
+    }
+}
+
 @interface Watcher : NSObject
 @property uint64_t host;
 @property NSStatusItem *item;
@@ -102,13 +111,17 @@ static NSMenuItem *entry(NSString *title, SEL action, NSString *key, NSInteger t
     return item;
 }
 
-void sc_add_status_item(void) {
-    watcher.menu = [NSMenu new];
-    [watcher.menu addItem:entry(@"Open", @selector(picked:), @"", MENU_OPEN)];
-    [watcher.menu addItem:entry(@"Preferences…", @selector(picked:), @",", MENU_PREFERENCES)];
-    [watcher.menu addItem:NSMenuItem.separatorItem];
-    [watcher.menu addItem:entry(@"Quit", @selector(picked:), @"q", MENU_QUIT)];
+void sc_name_menu(const uint8_t *open, size_t open_length, const uint8_t *preferences, size_t preferences_length, const uint8_t *quit, size_t quit_length) {
+    @autoreleasepool {
+        watcher.menu = [NSMenu new];
+        [watcher.menu addItem:entry(sc_string(open, open_length), @selector(picked:), @"", MENU_OPEN)];
+        [watcher.menu addItem:entry(sc_string(preferences, preferences_length), @selector(picked:), @",", MENU_PREFERENCES)];
+        [watcher.menu addItem:NSMenuItem.separatorItem];
+        [watcher.menu addItem:entry(sc_string(quit, quit_length), @selector(picked:), @"q", MENU_QUIT)];
+    }
+}
 
+void sc_add_status_item(void) {
     watcher.item = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
     NSStatusBarButton *button = watcher.item.button;
     NSImage *image = [NSBundle.mainBundle imageForResource:@"tray"];

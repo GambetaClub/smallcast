@@ -15,6 +15,7 @@ cat > "$bundle/Contents/Info.plist" <<P
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleExecutable</key><string>smallcast-blood</string>
   <key>CFBundleIdentifier</key><string>com.smallcast.blood</string>
   <key>CFBundleName</key><string>smallcast</string>
@@ -25,11 +26,20 @@ cat > "$bundle/Contents/Info.plist" <<P
   <key>CFBundleVersion</key><string>$version</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>LSUIElement</key><true/>
-  <key>NSAppleEventsUsageDescription</key><string>smallcast asks other apps to come to the front, and macOS to sleep, lock, restart or log out.</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>
 P
+blood run --release smallcast.languages.main > build/languages
+plutil -insert CFBundleLocalizations -array "$bundle/Contents/Info.plist"
+while IFS='	' read -r code purpose; do
+  plutil -insert CFBundleLocalizations -string "$code" -append "$bundle/Contents/Info.plist"
+  mkdir "$bundle/Contents/Resources/$code.lproj"
+  plutil -create xml1 "$bundle/Contents/Resources/$code.lproj/InfoPlist.strings"
+  plutil -insert NSAppleEventsUsageDescription -string "$purpose" "$bundle/Contents/Resources/$code.lproj/InfoPlist.strings"
+done < build/languages
+# The text for every other language.
+plutil -insert NSAppleEventsUsageDescription -string "$(sed -n 's/^en	//p' build/languages)" "$bundle/Contents/Info.plist"
 plutil -lint "$bundle/Contents/Info.plist"
 codesign --force --sign - "$bundle"
 codesign --verify --strict "$bundle"
