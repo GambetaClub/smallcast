@@ -13,7 +13,6 @@ pub struct Status {
 }
 
 priv const ANALYTICS: str = "analytics.jsonl"
-priv const NOT_SET_UP: str = "Backup is not initialized — set up a remote in Preferences first."
 
 /// Whether to sync now without being asked. `changed` is only called when everything else says yes.
 pub fn is_due(c: store.BackupConfig, now_ms: u64, changed: () -> bool fails E) -> bool fails E {
@@ -27,8 +26,8 @@ pub fn is_due(c: store.BackupConfig, now_ms: u64, changed: () -> bool fails E) -
 
 /// Creates the repository, points it at the remote and pushes the first commit. Fails if the remote has the branch already.
 pub fn init(root: str, c: store.BackupConfig) needs { live.Programs, std.sys.Fs } fails { live.Failed, std.sys.IoError } {
-    if c.remote.trim().is_empty() { fail live.Failed { why: "Remote URL is required" } }
-    if is_program(c.remote) { fail live.Failed { why: "Not a remote address: ${c.remote}" } }
+    if c.remote.trim().is_empty() { fail failure(NO_REMOTE, []) }
+    if is_program(c.remote) { fail failure(NOT_AN_ADDRESS, [c.remote.clone()]) }
     let branch = full_name(c)?
     {
         let held = store.lock(root)?
@@ -40,9 +39,7 @@ pub fn init(root: str, c: store.BackupConfig) needs { live.Programs, std.sys.Fs 
         done(git(root, ["remote", "add", "origin", c.remote.clone()])?, "git remote add")?
     }
     if !said(git(root, ["ls-remote", "origin", branch.clone()])?, "git ls-remote")?.is_empty() {
-        fail live.Failed {
-            why: "Remote already has commits on `${c.branch}`. Either start from an empty repo, or click Force Push to overwrite the remote with your local store.",
-        }
+        fail failure(NOT_EMPTY, [c.branch.clone()])
     }
     {
         let held = store.lock(root)?
@@ -55,7 +52,7 @@ pub fn init(root: str, c: store.BackupConfig) needs { live.Programs, std.sys.Fs 
 
 /// Commits, takes in what other machines pushed, and pushes.
 pub fn sync(root: str, c: store.BackupConfig) needs { live.Programs, std.sys.Fs } fails { live.Failed, std.sys.IoError } {
-    if !is_initialized(root)? { fail live.Failed { why: NOT_SET_UP } }
+    if !is_initialized(root)? { fail failure(NOT_SET_UP, []) }
     let branch = full_name(c)?
     take_in(root, c, false)?
     done(git(root, ["push", "origin", "HEAD:$branch"])?, "git push")?
@@ -63,14 +60,14 @@ pub fn sync(root: str, c: store.BackupConfig) needs { live.Programs, std.sys.Fs 
 
 /// Commits here, then takes in what other machines pushed, even if one of them overwrote the remote.
 pub fn pull(root: str, c: store.BackupConfig) needs { live.Programs, std.sys.Fs } fails { live.Failed, std.sys.IoError } {
-    if !is_initialized(root)? { fail live.Failed { why: NOT_SET_UP } }
+    if !is_initialized(root)? { fail failure(NOT_SET_UP, []) }
     full_name(c)?
     take_in(root, c, true)?
 }
 
 /// Makes the remote a copy of this machine. Refused if the remote changed since it was last looked at.
 pub fn force_push(root: str, c: store.BackupConfig) needs { live.Programs, std.sys.Fs } fails { live.Failed, std.sys.IoError } {
-    if !is_initialized(root)? { fail live.Failed { why: NOT_SET_UP } }
+    if !is_initialized(root)? { fail failure(NOT_SET_UP, []) }
     let branch = full_name(c)?
     {
         let held = store.lock(root)?
@@ -123,7 +120,7 @@ priv fn is_program(remote: str) -> bool {
 
 priv fn full_name(c: store.BackupConfig) -> str needs { live.Programs } fails { live.Failed } {
     let name = "refs/heads/${c.branch}"
-    if !succeeded(plain_git(["check-ref-format", name.clone()])?) { fail live.Failed { why: "Not a branch name: ${c.branch}" } }
+    if !succeeded(plain_git(["check-ref-format", name.clone()])?) { fail failure(NOT_A_BRANCH, [c.branch.clone()]) }
     name
 }
 
@@ -165,7 +162,7 @@ priv fn commit(root: str, c: store.BackupConfig, first: Option<str>)
     needs { live.Programs, std.sys.Fs } fails { live.Failed, std.sys.IoError } {
     for unfinished in ["rebase-merge", "rebase-apply", "MERGE_HEAD"] {
         if std.sys.Fs.exists(std.path.join(git_dir(root), unfinished))? {
-            fail live.Failed { why: "A merge or rebase is unfinished — finish or abort it with `git` in ${git_dir(root)}." }
+            fail failure(UNFINISHED, [git_dir(root)])
         }
     }
     drop_stale_locks(root)?

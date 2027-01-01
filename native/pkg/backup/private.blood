@@ -27,7 +27,7 @@ priv fn private_here(root: str, blob: Blob) -> Vec<store.Snippet> needs { std.sy
 
 // Without the reason: the settings, which are backed up, keep the last error.
 priv fn damaged(path: str) -> live.Failed {
-    live.Failed { why: "$path is damaged, so there is no telling what in it is private. Nothing was backed up. Repair it or move it away, and sync again." }
+    failure(DAMAGED_HERE, [path.clone()])
 }
 
 // Call with the store's lock held.

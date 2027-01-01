@@ -17,9 +17,7 @@ priv fn rebase(root: str, c: store.BackupConfig, overwritten_too: bool)
     let base = shared.clone()
     if had is .Some(known) && !(shared is .Some(s) && s == known) {
         if !overwritten_too {
-            fail live.Failed {
-                why: "Another machine replaced the backup. Click Pull to take its version and lose what only this machine had backed up, or Force Push to put yours back.",
-            }
+            fail failure(REPLACED, [])
         }
         base = had.clone()
     }
@@ -45,15 +43,13 @@ priv fn rebase(root: str, c: store.BackupConfig, overwritten_too: bool)
     // No file here is ever renamed, but git takes a new one for a deleted one with the same text. Its default strategy cannot be told not to.
     let ran = git_in_merge(root, ["rebase", "--strategy=recursive", "-Xno-renames", "--onto", onto, from])?
     if !succeeded(ran) {
-        fail live.Failed {
-            why: "Pull/rebase failed — resolve manually with `git` in ${git_dir(root)}, or click Force Push to overwrite remote: ${complaint(ran)}",
-        }
+        fail failure(CONFLICT, [git_dir(root), complaint(ran)])
     }
     let after = said(git_in_merge(root, ["rev-parse", "HEAD"])?, "git rev-parse")?.trim()
     if after != ours {
         check_names(root)?
         // The store waits for the lock, but a person's editor does not.
-        if !unsaved(root, c)?.is_empty() { fail live.Failed { why: "Something changed a file during the sync. Nothing was replaced; sync again." } }
+        if !unsaved(root, c)?.is_empty() { fail failure(CHANGED, []) }
         apply(root, changes(root, c, ours, after)?)?
         // Last: until HEAD moves, a run cut short is committed as our own change, and the same rebase then settles it.
         done(git(root, ["reset", "--mixed", "--quiet", after])?, "git reset")?
@@ -66,9 +62,7 @@ priv fn check_names(root: str) needs { live.Programs } fails { live.Failed } {
     done(git_in_merge(root, ["reset", "--hard", "--quiet"])?, "git reset")?
     let mixed = said(git_in_merge(root, ["-c", "core.quotePath=false", "status", "--porcelain", "--untracked-files=no"])?, "git status")?
     if mixed.is_empty() { return }
-    fail live.Failed {
-        why: "Two files have names that are the same to this disk (${mixed.lines()[0][3..]}). Rename one of them, here or on the other machine, and sync again.",
-    }
+    fail failure(SAME_NAMES, [mixed.lines()[0][3..].clone()])
 }
 
 priv fn clear_merge(root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -107,13 +101,13 @@ priv fn apply(root: str, all: Vec<Change>) needs { std.sys.Fs } fails { live.Fai
 priv fn check(root: str, x: Change, all: Vec<Change>) needs { std.sys.Fs } fails { live.Failed, std.sys.IoError } {
     let live_path = std.path.join(root, x.path)
     if x.added && file_at(live_path) is .Some(here) && !all.any({ r => r.removed && is_file(here, std.path.join(root, r.path)) }) {
-        fail live.Failed { why: "The backup has ${x.path}, and the one here was never backed up because git ignores it. Move it away first." }
+        fail failure(IGNORED, [x.path.clone()])
     }
     if !x.path.ends_with(".json") || x.path.starts_with("themes/") { return }
     // Another machine can have pushed conflict markers, and the store refuses to open such a file.
     let bytes = std.sys.Fs.read(std.path.join(merge_dir(root), x.path))?
     let _ = std.json.Doc.parse_bytes_with(bytes, std.json.ParseOptions { surrogates: .Reject }) catch {
-        e => fail live.Failed { why: "The backup's ${x.path} is damaged (${e.format_in(bytes)}). Click Force Push to overwrite remote." }
+        e => fail failure(DAMAGED_THERE, [x.path.clone(), e.format_in(bytes)])
     }
 }
 
