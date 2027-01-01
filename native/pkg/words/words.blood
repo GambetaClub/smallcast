@@ -12,6 +12,9 @@ fn Lang.at(l: Lang) -> u64 { LANGS.find_index { x => x == l } ?? 0 }
 
 pub fn Lang.code(l: Lang) -> str { CODES[l.at()].clone() }
 
+/// As macOS and the folders of an app name it.
+pub fn Lang.macos_code(l: Lang) -> str { if l == .Portuguese { "pt-BR" } else { l.code() } }
+
 pub fn Lang.name(l: Lang) -> str { NAMES[l.at()].clone() }
 
 /// `es`, `es-AR` and `es_419` are all Spanish.
@@ -45,6 +48,11 @@ pub fn tr(lang: Lang, english: str) -> str {
     english.clone()
 }
 
+/// The name of a command. English calls one of them as it calls a page of System Settings; other languages have two names.
+pub fn command(lang: Lang, english: str) -> str {
+    tr(lang, if lang != .English && english == "Lock Screen" { "Lock Screen (command)" } else { english })
+}
+
 /// `tr`, with `args` in the places `{1}`, `{2}` and so on. What an argument holds is never read as a place.
 pub fn fill(lang: Lang, english: str, args: Vec<str>) -> str {
     let text = tr(lang, english)
@@ -69,4 +77,24 @@ pub fn fill(lang: Lang, english: str, args: Vec<str>) -> str {
 /// `one` or `many`, with the number at `{1}`. French counts zero as one.
 pub fn count(lang: Lang, n: u64, one: str, many: str) -> str {
     fill(lang, if n == 1 || (n == 0 && lang == .French) { one } else { many }, ["$n"])
+}
+
+priv const PLAIN: [(str, str); 15] = [
+    ("àáâãä", "a"), ("èéêë", "e"), ("ìíîï", "i"), ("òóôõö", "o"), ("ùúûü", "u"), ("ç", "c"), ("ñ", "n"),
+    ("ÀÁÂÃÄ", "A"), ("ÈÉÊË", "E"), ("ÌÍÎÏ", "I"), ("ÒÓÔÕÖ", "O"), ("ÙÚÛÜ", "U"), ("œ", "oe"), ("ß", "ss"), ("’", "'"),
+]
+
+/// What else finds something that is shown as `name`: its English name, and its name as it is typed without accents.
+pub fn also(english: str, name: str) -> str {
+    if name == english { return "" }
+    let typed = ""
+    let at = 0u64
+    while at < name.len() {
+        let end = at + std.text.decode_char(name, at).len
+        let letter = name[at..end].clone()
+        for (accented, plain) in PLAIN { if accented.contains(letter) { letter = plain.clone() } }
+        typed.push(letter)
+        at = end
+    }
+    if typed == name { english.clone() } else { "$english $typed" }
 }

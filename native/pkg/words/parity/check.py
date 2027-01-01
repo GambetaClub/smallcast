@@ -7,7 +7,8 @@ NATIVE = Path(__file__).resolve().parents[3]
 STRING = r'"((?:[^"\\]|\\.)*)"'
 # A call with a text from elsewhere: the file, what stands in the call, and where its texts are.
 TABLES = {
-    ("pkg/launcher/commands.blood", "english"): [("pkg/launcher/commands.blood", rf'^    \("[^"]+", {STRING}')],
+    ("pkg/launcher/commands.blood", "c.1"): [("pkg/launcher/commands.blood", rf'^    \("[a-z_.]+", {STRING}')],
+    ("pkg/launcher/commands.blood", "p.1"): [("pkg/launcher/commands.blood", rf'^    \("com\.apple\.[^"]+", {STRING}')],
     ("pkg/launcher/commands.blood", "c.2"): [("pkg/launcher/commands.blood", rf'^    \("[a-z_.]+", "[^"]*", {STRING}')],
     ("pkg/backup/messages.blood", "text"): [("pkg/backup/messages.blood", rf'^priv const [A-Z_0-9]+: str = {STRING}')],
     ("pkg/preferences/screen.blood", "name"): [("pkg/look/colors.blood", r'^pub const THEME_NAMES: .*?= \[(.*)\]$')],
@@ -17,7 +18,9 @@ TABLES = {
     ("pkg/reports/help.blood", "f.description"): [("pkg/reports/help.blood", rf'\bdescription: {STRING}')],
     ("pkg/monitor/text.blood", "UNITS[i]"): [("pkg/monitor/text.blood", r'^const UNITS: .*?= \[(.*)\]$')],
     ("pkg/migrate/migrate.blood", "reason"): [("pkg/migrate/migrate.blood", r'for reason in \[(.*)\]')],
-    ("pkg/migrate/migrate.blood", "p.why"): [("pkg/migrate/copy.blood", rf'\bwhy: {STRING}'), ("pkg/migrate/web.blood", rf'\bwhy: {STRING}')],
+    ("pkg/migrate/migrate.blood", "p.why"): [("pkg/migrate/copy.blood", rf'\b(?:problem\(mut c, .*|set_aside\(name), {STRING}\)'), ("pkg/migrate/web.blood", rf'\bwhy: {STRING}'), ("pkg/migrate/web.blood", rf'\bproblem\(mut c, .*, {STRING}\)')],
+    ("pkg/monitor/draw.blood", "m.sort_title()"): [("pkg/monitor/monitor.blood", rf'sort_title\(.*\{{ {STRING} \}} else'), ("pkg/monitor/monitor.blood", rf'sort_title\(.*else \{{ {STRING} \}}')],
+    ("pkg/monitor/monitor.blood", "english"): [("pkg/monitor/monitor.blood", rf'\badd\(mut out, m\.lang, \.\w+, {STRING}')],
 }
 KEYS = "⌘⇧⌥⌃⌫⎋⇥↵↑↓←→✓⚠🔒"
 faults = []
@@ -54,14 +57,16 @@ def texts_of(file, pattern):
         found += re.findall(STRING, m[1]) if '", "' in m[1] else [m[1].strip('"')]
     if not found:
         faults.append(f"{file}: nothing matches {pattern}")
-    return [unescaped(t) for t in found if t]
+    # A reason with a value in it is translated by the table of its beginnings.
+    return [unescaped(t) for t in found if t and "$" not in t]
 
 
-sources = [f for f in sorted(NATIVE.rglob("*.blood")) if "parity" not in f.parts and ".blood" not in f.parts and "pkg/words" not in str(f)]
-used, tables = {}, set()
+sources = [f for f in sorted(NATIVE.rglob("*.blood")) if not {"parity", "check"} & set(f.parts) and ".blood" not in f.parts and "pkg/words" not in str(f)]
+# The one text that `words.command` adds.
+used, tables = {"Lock Screen (command)": "pkg/words/words.blood"}, set()
 for f in sources:
     text, name = f.read_text(), str(f.relative_to(NATIVE))
-    for m in re.finditer(r"\bwords\.(tr|fill|count)\(", text):
+    for m in re.finditer(r"\bwords\.(tr|fill|count|command)\(", text):
         where = f"{name}:{text.count(chr(10), 0, m.start()) + 1}"
         args = arguments(text, m.end())
         for a in args[2:4] if m[1] == "count" else args[1:2]:

@@ -1,11 +1,9 @@
 namespace words.parity
 
 pub fn main() -> u8 {
-    provide { std.sys.Host } {
-        for l in words.LANGS {
-            std.sys.Stdio.eprintln("${l.code()} ${words.tr(l, "Empty Trash")} | ${words.fill(l, "{1} files", ["{1}"])} | ${words.tr(l, "not there")}")
-        }
-        let ok = words.Lang.chosen(.None, "es-AR") == .Spanish && words.Lang.chosen(.Some("nl"), "es") == .Dutch && words.Lang.chosen(.Some("system"), "ja-JP") == .English && words.Lang.chosen(.None, "est") == .English
-        if ok { 0 } else { 1 }
-    }
+    let chosen = words.Lang.chosen(.None, "es-AR") == .Spanish && words.Lang.chosen(.None, "pt-BR") == .Portuguese && words.Lang.chosen(.Some("nl"), "es") == .Dutch
+        && words.Lang.chosen(.Some("ja"), "de-AT") == .German && words.Lang.chosen(.None, "ja-JP") == .English && words.Lang.chosen(.None, "est") == .English
+    let filled = words.fill(.German, "{1} has no text", ["{1} {2}"]).contains("{1} {2}") && words.tr(.German, "not in the catalogue") == "not in the catalogue"
+    let found = words.also("Camera", "Câmera") == "Camera Camera" && words.also("System Settings", "Réglages Système") == "System Settings Reglages Systeme" && words.also("Notes", "Notes") == ""
+    if chosen && filled && found { 0 } else { 1 }
 }
