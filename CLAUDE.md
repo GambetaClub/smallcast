@@ -10,7 +10,7 @@ Words are in `GLOSSARY.md`, decisions in `docs/adr/`. What the app can do is lis
 
 | Folder | What it does |
 |---|---|
-| `native/app` | The program: window, drawing, workers, files. `mac/` is the Objective-C, `check/` the app check |
+| `native/app` | The program: window, drawing, workers, files. `mac/` is the Objective-C, `check/` the app check, `languages/` prints for `bundle.sh` the text with which macOS asks the user for permission, in each language |
 | `native/old-app.sh` | Downloads the old app's code for the harnesses |
 | `native/parity/reference.py` | Gets Switchblade and Blood 0.0.28 for the harnesses that compare with it |
 | `native/pkg/launcher` | Lists, search, keys and actions, without a window |

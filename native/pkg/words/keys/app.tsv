@@ -106,7 +106,7 @@ Protected process (OpenCode server)	Message at the foot when this process may no
 Protected system process	The same for a process of macOS	
 Press ↵ again to quit {1}	Question at the foot before a process that listens on a port is ended. About 450 points for all of it	{1}: such as node :3000 (PID 4242)
 Press ⌘↵ again to force kill {1}	The same for ending it by force	{1}: such as node :3000 (PID 4242)
-Open Processes	Entry of the Actions menu, which is about 300 points wide: opens the process list. TABLE: this and the next ten are the `add` calls of `Monitor.actions` and `Monitor.sort_title` in pkg/monitor/monitor.blood, translated in `add`	
+Open Processes	Entry of the Actions menu, which is 288 points wide with its icons and keys: opens the process list. TABLE: this and the next ten are the `add` calls of `Monitor.actions` and `Monitor.sort_title` in pkg/monitor/monitor.blood, translated in `add`	
 Copy Summary	The same menu	
 Refresh	The same menu: reads everything again. A verb	
 Open {1}	The same menu: opens the address in the browser	{1}: such as http://localhost:3000

@@ -369,7 +369,7 @@ priv fn Panel.serve_preferences(mut p: Panel, desk: Desk, move request: preferen
     match move request {
         .ConfirmForcePush { question } => {
             p.hide()
-            ask(p.window.host_handle(), FORCE_PUSH, words.tr(p.palette.lang, "Overwrite the remote?"), question, words.tr(p.palette.lang, "Force push"), words.tr(p.palette.lang, "Cancel"))
+            ask(p.palette.lang, p.window.host_handle(), FORCE_PUSH, words.tr(p.palette.lang, "Overwrite the remote?"), question, words.tr(p.palette.lang, "Force push"))
         }
         .ChooseFiles { title, extension } => {
             p.hide()
@@ -403,7 +403,7 @@ priv fn Panel.carry(mut p: Panel, desk: Desk) needs { Front } {
                 .Ok(_) => .Done(number)
                 .Err(why) => .Failed { number, why: why.text(p.palette.lang) }
             }))
-            .Confirm { title, message, yes, .. } => ask(p.window.host_handle(), number, title, message, yes, words.tr(p.palette.lang, "Cancel"))
+            .Confirm { title, message, yes, .. } => ask(p.palette.lang, p.window.host_handle(), number, title, message, yes)
             .Record { event } => p.log.push(event)
             .SaveRecents => { let _ = desk.chores.try_send(.Recents(p.palette.launcher.recents.clone())) }
             .QuickLook { path, .. } => p.palette.wishes.push(.Step(if Machine.preview(p.window.host_handle(), path) { .Done(number) } else { .Failed { number, why: words.fill(p.palette.lang, "could not read {1}", [path]) } }))
