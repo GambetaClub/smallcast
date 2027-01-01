@@ -27,7 +27,7 @@ This app shows the final list about twice as soon while typing. Opening is not f
 | Opening the panel, middle value | 8 ms, 10 ms after a rest | not measured this way |
 | Memory while hidden, just started | 56 MB | not measured |
 | Memory while hidden, after use | 71 MB and 82 MB in two running copies | about 423 MB in 4 processes |
-| App on disk, version 0.5.1 | 8.8 MB: 6.8 MB of program, 1.3 MB of updater and 0.7 MB of icon | 16.4 MB |
+| App on disk, version 0.6.0 | 9.1 MB: 7.1 MB of program, 1.3 MB of updater and 0.7 MB of icon | 16.4 MB |
 
 "Slowest 5% start at" means that 95 of 100 keys were quicker.
 
@@ -44,14 +44,14 @@ This app shows the final list about twice as soon while typing. Opening is not f
 | Processor time for the whole test | 2.6 s | 1.1 s |
 | Memory after use | 73 MB | 84 MB |
 
-| | smallcast 0.5.1 | Switchblade 0.1.21 |
+| | smallcast 0.6.0 | Switchblade 0.1.40 |
 |---|---|---|
-| Download, disk image | 4.4 MB | 9.7 MB |
-| App on disk, all files added up | 8.8 MB | 16.0 MB |
+| Download, disk image | 4.5 MB | 10.4 MB |
+| App on disk, all files added up | 9.1 MB | 17.6 MB |
 
 - The keys, the clock and the words typed were those of "On the screen" below.
 - The apps searched different sets of files, so the rows about typing and processor time are not an exact comparison.
-- Switchblade released nine versions after the one that was timed. Its newer versions were not timed, and neither was smallcast 0.5.1.
+- Switchblade released 28 versions after the one that was timed. Its newer versions were not timed, and neither was smallcast 0.6.0.
 
 ## The slowest letters
 
