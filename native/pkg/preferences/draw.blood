@@ -38,9 +38,9 @@ priv fn list(p: Preferences, mut v: ui.View<Input>, c: look.Colors) {
         let inner = look.rim_box(mut v, c)
         v.col("rim", inner) { mut v =>
             v.row("header", look.header_box()) { mut v =>
-                look.back(mut v, c, .Close)
+                look.back_in(mut v, p.lang, c, .Close)
                 v.col("search", ui.Box { w: .Fill }) { mut v =>
-                    look.search_field(mut v, "filter", "Filter preferences…", p.at.filter, c) { move change => .Filter(change) }
+                    look.search_field(mut v, "filter", words.tr(p.lang, "Filter preferences…"), p.at.filter, c) { move change => .Filter(change) }
                     arrows(mut v, rows)
                     if p.at.filter.value.is_empty() { v.on_key(.Backspace, ui.Mods {}, .Close) }
                     if cycles {
@@ -51,20 +51,20 @@ priv fn list(p: Preferences, mut v: ui.View<Input>, c: look.Colors) {
                 if !p.at.filter.value.is_empty() {
                     let count = v.style(ui.Style { font: ui.Font.aligned(look.TYPE_MICRO, ui.FACE_REGULAR, .Right), color: .Some(c.faint) })
                     let n = choosable(rows)
-                    v.text_box("count", if n == 1 { "1 match" } else { "$n matches" }, .Fixed(COUNT_W), .Hug, count)
+                    v.text_box("count", words.count(p.lang, n, "{1} match", "{1} matches"), .Fixed(COUNT_W), .Hug, count)
                 }
             }
             tabs(p, mut v, c)
             v.spacer("under tabs", .Fill, .Fixed(LIST_Y - look.SEARCH_H - look.TAB_H))
             if rows.is_empty() {
-                look.empty(mut v, "none", SYMBOL, "No matching preferences", "Try another word, like backup or theme", p.height - LIST_Y - look.FOOTER_H, c)
+                look.empty(mut v, "none", SYMBOL, words.tr(p.lang, "No matching preferences"), words.tr(p.lang, "Try another word, like backup or theme"), p.height - LIST_Y - look.FOOTER_H, c)
             } else {
                 rows_of(p, mut v, c, rows, at)
                 if at is .Some(i) { help(mut v, rows[i].row, c) }
             }
             if !rows.is_empty() { v.spacer("rest", .Fill, .Fill) }
             // A result takes the footer's place for the name, as a toast does.
-            look.footer(mut v, c, hints(controls, p.at.pill), SYMBOL, if p.imported.is_empty() { TITLE } else { "✓ ${p.imported}" })
+            look.footer(mut v, c, hints(p.lang, controls, p.at.pill), SYMBOL, if p.imported is .Some(n) { "✓ ${import_result(p.lang, n)}" } else { words.tr(p.lang, "Preferences") })
         }
     }
 }
@@ -79,7 +79,7 @@ priv fn arrows(mut v: ui.View<Input>, rows: Vec<Shown>) {
 }
 
 priv fn tabs(p: Preferences, mut v: ui.View<Input>, c: look.Colors) {
-    let names = [s.title.clone() for s in sections(p)]
+    let names = [s.title.clone() for s in sections(p, p.lang)]
     // While the filter shows matches of every section, none is lit.
     let on = if p.at.filter.value.is_empty() { p.at.tab } else { names.len() }
     v.row("strip", ui.Box { h: .Fixed(look.TAB_H), pad: ui.Insets { left: look.SPINE_X, top: 0.0, right: look.SPINE_X, bottom: 0.0 } }) { mut v =>
@@ -133,7 +133,7 @@ priv fn draw_row(p: Preferences, mut v: ui.View<Input>, c: look.Colors, rows: Ve
             for i in 0..r.controls.len() {
                 match r.controls[i] {
                     .Switch { on: checked, .. } => look.track(mut v, checked, c, owner),
-                    .Themes { chosen } => v.text_box("theme", look.THEME_NAMES[look.THEMES.find_index { t => t == chosen } ?? 0], .Hug, .Hug, quiet),
+                    .Choice { shown, .. } => v.text_box("choice", shown, .Hug, .Hug, quiet),
                     .Field { .. } => {
                         let style = v.style(ui.Style { color: .Some(ink) })
                         v.icon_styled("open", "chevron.right", ui.Size { w: 12.0, h: 13.0 }, ui.IconSpec { pt_size: 11.0, weight: 2 }, style)
@@ -173,15 +173,15 @@ priv fn help(mut v: ui.View<Input>, r: Row, c: look.Colors) {
 }
 
 /// Whether Left and Right go through something in the chosen row.
-priv fn has_choice(controls: Vec<Control>) -> bool { controls.len() > 1 || (controls.get_view(0) is .Some(.Themes { .. })) }
+priv fn has_choice(controls: Vec<Control>) -> bool { controls.len() > 1 || (controls.get_view(0) is .Some(.Choice { .. })) }
 
-priv fn hints(controls: Vec<Control>, at: u64) -> Vec<look.Hint> {
-    let out: Vec<look.Hint> = [look.Hint { keys: "⇥", what: "Section" }]
-    if has_choice(controls) { out.push(look.Hint { keys: "←→", what: "Change" }) }
+priv fn hints(lang: words.Lang, controls: Vec<Control>, at: u64) -> Vec<look.Hint> {
+    let out: Vec<look.Hint> = [look.Hint { keys: "⇥", what: words.tr(lang, "Section") }]
+    if has_choice(controls) { out.push(look.Hint { keys: "←→", what: words.tr(lang, "Change") }) }
     let what: str = match controls.get_view(std.num.min(at, controls.len().saturating_sub(1))) {
-        .Some(.Switch { .. }) => "Toggle"
-        .Some(.Themes { .. }) => "Next"
-        .Some(.Field { .. }) => "Edit"
+        .Some(.Switch { .. }) => words.tr(lang, "Toggle")
+        .Some(.Choice { .. }) => words.tr(lang, "Next")
+        .Some(.Field { .. }) => words.tr(lang, "Edit")
         .Some(.Button { label, .. }) => label.clone()
         .None => ""
     }
@@ -194,9 +194,9 @@ priv fn page(p: Preferences, mut v: ui.View<Input>, c: look.Colors, field: Field
     v.key(.Enter, ui.Mods {}, .Commit)
     v.key(.Char('s'), CMD, .Commit)
     let (title, placeholder, tip) = match field {
-        .ScreenshotDirs => ("Screenshot folders", "/Users/you/Desktop, /Users/you/Pictures/Screenshots", "More folders for Find Screenshots, with commas between them. The folder where macOS saves screenshots, the Desktop and ~/Screenshots are searched anyway.")
-        .BackupRemote => ("Remote URL", REMOTE_EXAMPLE, "The address of an empty repository, such as $REMOTE_EXAMPLE. Connect makes the first copy.")
-        .BackupBranch => ("Branch", "Branch", "If this is empty, main is used.")
+        .ScreenshotDirs => (words.tr(p.lang, "Screenshot folders"), "/Users/you/Desktop, /Users/you/Pictures/Screenshots", words.tr(p.lang, "More folders for Find Screenshots, with commas between them. The folder where macOS saves screenshots, the Desktop and ~/Screenshots are searched anyway."))
+        .BackupRemote => (words.tr(p.lang, "Remote URL"), REMOTE_EXAMPLE, words.fill(p.lang, "The address of an empty repository, such as {1}. Connect makes the first copy.", [REMOTE_EXAMPLE.clone()]))
+        .BackupBranch => (words.tr(p.lang, "Branch"), words.tr(p.lang, "Branch"), words.tr(p.lang, "If this is empty, main is used."))
     }
     let outer = look.frame_box(mut v, c)
     let side = (look.WIDTH - PAGE_W) / 2.0
@@ -205,7 +205,7 @@ priv fn page(p: Preferences, mut v: ui.View<Input>, c: look.Colors, field: Field
         v.col("rim", inner) { mut v =>
             v.col("header", ui.Box { h: .Fixed(PAGE_NOTE_Y - 8.0 - look.BORDER) }) { mut v =>
                 v.row("bar", look.header_box()) { mut v =>
-                    look.back(mut v, c, .Cancel)
+                    look.back_in(mut v, p.lang, c, .Cancel)
                     let name = look.text_style(mut v, look.TYPE_HEADLINE, look.WEIGHT_HEADLINE, c.title_selected)
                     v.text_box("title", title, .Fill, .Hug, name)
                 }
@@ -218,7 +218,7 @@ priv fn page(p: Preferences, mut v: ui.View<Input>, c: look.Colors, field: Field
             let note = look.text_style(mut v, look.TYPE_MICRO, ui.FACE_REGULAR, c.faint)
             v.col("note", ui.Box { pad: ui.Insets { left: side + look.FIELD_PAD_X, top: 0.0, right: side + look.FIELD_PAD_X, bottom: 0.0 } }) { mut v => v.text("text", tip, note) }
             v.spacer("rest", .Fill, .Fill)
-            look.footer(mut v, c, [look.Hint { keys: "⎋", what: "Cancel" }, look.Hint { keys: "↵", what: "Save" }], SYMBOL, TITLE)
+            look.footer(mut v, c, [look.Hint { keys: "⎋", what: words.tr(p.lang, "Cancel") }, look.Hint { keys: "↵", what: words.tr(p.lang, "Save") }], SYMBOL, words.tr(p.lang, "Preferences"))
         }
     }
 }

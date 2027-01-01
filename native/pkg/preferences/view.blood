@@ -13,19 +13,22 @@ priv struct Cursor {
 /// The rows on the screen: those of the open section, or every match of the filter.
 priv struct Shown { row: Row, top: f32 }
 
-priv fn matches(r: Row, query: str) -> bool {
-    std.text.ascii_lower_str("${r.title}\n${r.help}").contains(query)
-}
+priv fn matches(r: Row, lang: words.Lang, query: str) -> bool { folded("${r.title}\n${r.help}", lang).contains(query) }
+
+priv fn folded(text: str, lang: words.Lang) -> str { if lang == .English { std.text.ascii_lower_str(text) } else { std.text.lower(text) } }
 
 priv fn listed(p: Preferences) -> Vec<Shown> {
-    let query = std.text.ascii_lower_str(rank.trim(p.at.filter.value).to_owned())
-    let all = sections(p)
+    let query = folded(rank.trim(p.at.filter.value).to_owned(), p.lang)
+    let all = sections(p, p.lang)
+    // Each row is also found by its English words.
+    let english = if query.is_empty() || p.lang == .English { [] } else { sections(p, .English) }
     let out: Vec<Shown> = []
     let top: f32 = 0.0
     for i in 0..all.len() {
         if query.is_empty() && i != p.at.tab { continue }
-        for r in all[i].rows {
-            if !query.is_empty() && (r.heading || !matches(r, query)) { continue }
+        for j in 0..all[i].rows.len() {
+            let r = all[i].rows[j]
+            if !query.is_empty() && (r.heading || !(matches(r, p.lang, query) || (!english.is_empty() && matches(english[i].rows[j], p.lang, query)))) { continue }
             let h = height(r)
             out.push(Shown { row: r.clone(), top })
             top += h
@@ -113,7 +116,7 @@ fn Preferences.navigate(mut p: Preferences, move input: Input) -> Option<Input> 
             }
         }
         .Section { forward } => {
-            let n = sections(p).len()
+            let n = sections(p, p.lang).len()
             p.show_tab((p.at.tab + if forward { 1 } else { n - 1 }) % n)
         }
         .ShowSection(tab) => p.show_tab(tab),
@@ -125,7 +128,7 @@ fn Preferences.navigate(mut p: Preferences, move input: Input) -> Option<Input> 
             }
         }
         .Cycle { forward } => match control_of(p).get_view(p.at.pill) {
-            .Some(.Themes { chosen }) => return .Some(.PickTheme(next_theme(chosen, forward))),
+            .Some(.Choice { next, last, .. }) => return .Some(if forward { next.clone() } else { last.clone() }),
             _ => {
                 let n = control_of(p).len()
                 if n > 1 { p.at.pill = (p.at.pill + if forward { 1 } else { n - 1 }) % n }
@@ -135,7 +138,7 @@ fn Preferences.navigate(mut p: Preferences, move input: Input) -> Option<Input> 
             let controls = control_of(p)
             match controls.get_view(std.num.min(p.at.pill, controls.len().saturating_sub(1))) {
                 .Some(.Switch { press, .. }) => return .Some(press.clone()),
-                .Some(.Themes { chosen }) => return .Some(.PickTheme(next_theme(chosen, true))),
+                .Some(.Choice { next, .. }) => return .Some(next.clone()),
                 .Some(.Field { field }) => p.at.page = .Some(field),
                 .Some(.Button { enabled, press, .. }) => if enabled { return .Some(press.clone()) },
                 .None => {},
@@ -167,9 +170,4 @@ fn Preferences.navigate(mut p: Preferences, move input: Input) -> Option<Input> 
         other => return .Some(other),
     }
     .None
-}
-
-priv fn next_theme(chosen: look.Theme, forward: bool) -> look.Theme {
-    let at = look.THEMES.find_index { t => t == chosen } ?? 0
-    look.THEMES[(at + if forward { 1 } else { look.THEMES.len() - 1 }) % look.THEMES.len()]
 }

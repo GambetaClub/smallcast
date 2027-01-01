@@ -8,5 +8,6 @@ Package {
         Dep { name: "shortcuts", source: .Path { path: "../shortcuts" } }
         Dep { name: "store", source: .Path { path: "../store" } }
         Dep { name: "live", source: .Path { path: "../live" }, allow_ffi: true }
+        Dep { name: "words", source: .Path { path: "../words" } }
     ]
 }

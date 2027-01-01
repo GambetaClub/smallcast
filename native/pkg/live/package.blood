@@ -1,5 +1,6 @@
 Package {
     name: "live"
     entry: "live.parity.main"
+    deps: [Dep { name: "words", source: .Path { path: "../words" } }]
     ffi: Ffi { symbols: ["waitid"] }
 }

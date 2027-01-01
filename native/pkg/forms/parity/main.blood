@@ -113,8 +113,8 @@ priv fn Desk.press_on(mut d: Desk, id: ui.Id) {
 
 priv fn Desk.click(mut d: Desk, what: str) {
     let page = ui.key("form").child("page")
-    if what == "snippet" { d.press_on(page.child("header").child("kind").child("Snippet")) }
-    if what == "quicklink" { d.press_on(page.child("header").child("kind").child("Quicklink")) }
+    if what == "snippet" { d.press_on(page.child("header").child("kind").child("0")) }
+    if what == "quicklink" { d.press_on(page.child("header").child("kind").child("1")) }
     if what == "title" { d.press_on(page.child("header").child("title")) }
     if what == "text label" { d.press_on(page.child("body").child("text").child("label").child("name")) }
     for (stop, name) in STOPS {
@@ -146,7 +146,7 @@ priv fn Desk.play(mut d: Desk, op: std.json.Value) {
     let what = text(op, "op")
     let key: ui.KeyIn = if text(op, "key") == "Backspace" { .Backspace } else { .Delete }
     if what == "click" { d.click(text(op, "on")) }
-    if what == "choose" { d.press_on(d.form.within.child("form").child("page").child("body").child("open in").child("input").child("choice").child(forms.BROWSER_NAMES[number(op, "choice")])) }
+    if what == "choose" { d.press_on(d.form.within.child("form").child("page").child("body").child("open in").child("input").child("choice").child("${number(op, "choice")}")) }
     if what == "type" && d.select(op) {
         for c in text(op, "text").chars() { d.input(.Commit { text: std.text.from_scalar(c) }) }
     }

@@ -54,6 +54,7 @@ priv enum FilesOf { Nothing, Query { text: str }, Screenshots }
 priv struct Session { id: str, started_ms: u64 }
 
 pub struct Launcher {
+    pub lang: words.Lang = .English
     pub view: View = .Palette
     pub mode: Mode = .All
     /// The app's text field must follow this: running a command empties it.
@@ -125,7 +126,7 @@ pub fn Launcher.item(l: Launcher, row: u64) -> Option<Item> {
 
 pub fn Launcher.row(l: Launcher, row: u64, now_ms: u64) -> Option<Row> {
     let item = l.item(row)?
-    .Some(l.lists.row(item, l.results.calc, now_ms))
+    .Some(l.lists.row(l.lang, item, l.results.calc, now_ms))
 }
 
 /// When `step` wants a `Tick` at the latest.
@@ -176,6 +177,14 @@ pub fn Launcher.step(mut l: Launcher, move input: Input, now_ms: u64, mut out: V
         }
         .Changed => l.load_lists(mut out),
         .Tick => {}
+        .Spoken { lang } => {
+            let kept: Option<str> = if l.item(l.selected) is .Some(item) { .Some(l.key(item)) } else { .None }
+            l.lang = lang
+            l.open_in.lang = lang
+            l.lists.commands = commands(lang)
+            l.index(.All, l.lists.unfiltered(l.settings))
+            l.show(kept, now_ms)
+        }
         .Lists { number, snippets, quicklinks, apps, settings } => if number > l.asked.lists_shown {
             l.asked.lists_shown = number
             let kept = l.kept()
@@ -224,12 +233,12 @@ pub fn Launcher.step(mut l: Launcher, move input: Input, now_ms: u64, mut out: V
         .Done { number } => if l.take_running(number) is .Some(run) { l.succeed(move run, now_ms, mut out) }
         .Declined { number } => if l.take_running(number) is .Some(run) { l.finish(move run, .Cancelled, now_ms, mut out) }
         .UpToDate { number, version } => if l.take_running(number) is .Some(run) {
-            run.message = "You're up to date (v$version)."
+            run.message = words.fill(l.lang, "You're up to date (v{1}).", [version])
             run.message_ms = ERROR_MS
             l.succeed(move run, now_ms, mut out)
         }
         .Updating { number, version } => if l.take_running(number) is .Some(run) {
-            run.message = "v$version installs itself while you are away, or when you quit."
+            run.message = words.fill(l.lang, "v{1} installs itself while you are away, or when you quit.", [version])
             run.message_ms = ERROR_MS
             l.succeed(move run, now_ms, mut out)
         }
@@ -238,7 +247,7 @@ pub fn Launcher.step(mut l: Launcher, move input: Input, now_ms: u64, mut out: V
         .Openers { number, path, apps } => if l.take_running(number).is_some() && l.shows_rows() {
             let name = std.path.file_name(path) ?? path.clone()
             if apps.is_empty() {
-                l.show_error("No apps can open $name", now_ms)
+                l.show_error(words.fill(l.lang, "No apps can open {1}", [name]), now_ms)
             } else {
                 l.opening = path
                 l.open_in.open_for(name, move apps)
@@ -367,13 +376,21 @@ fn Launcher.rank(mut l: Launcher) needs { rank.Libm } {
         let slot = l.mode.slot()
         if l.listings[slot].ranking != l.ranking {
             l.listings[slot].index.set_recents(l.recents)
-            l.listings[slot].index.set_usage(l.usage)
+            l.listings[slot].index.set_usage(l.usage_by_name())
             l.listings[slot].ranking = l.ranking
         }
         let files = if l.files_fit() { l.lists.files.len() } else { 0 }
         l.listings[slot].index.query(l.query, l.mode.kind(), files, mut l.results)
     }
     l.selected = std.num.min(l.selected, l.len().saturating_sub(1))
+}
+
+/// The analytics name a command in English, and the index looks it up by the name it has here.
+priv fn Launcher.usage_by_name(l: Launcher) -> Map<str, f32> {
+    let usage = l.usage.clone()
+    if l.lang == .English { return usage }
+    for c in l.lists.commands { if (try l.usage.get("command:${c.english}")) is .Ok(score) { usage.insert("command:${c.name}", score) } }
+    usage
 }
 
 fn Launcher.index(mut l: Launcher, mode: Mode, move items: Vec<Item>) {

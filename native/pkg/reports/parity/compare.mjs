@@ -49,7 +49,8 @@ const REMOVED = ["show.agents", "show.vite", "show.docker", "show.stats"];
 // Its filter leaves together with the panel, so Escape only closes.
 const RENAMED = { "Clear filter / close": "Close" };
 // Only in the new app, right after Open Preferences.
-const ADDED = ["Theme", "Preferences → General. System follows the light or dark look of macOS. Light and Dark stay that way. Blood is always dark, with red."];
+const ADDED = ["Theme", "Preferences → General. System follows the light or dark look of macOS. Light and Dark stay that way. Blood is always dark, with red.",
+  "Language", "Preferences → General. System follows the language of macOS. Names of apps, files and your own snippets stay as they are."];
 
 // Decided in docs/adr/0004: two commands that the old app never had, right after Log Out.
 const ADDED_COMMANDS = [["System Monitor", "show.monitor"], ["Processes", "show.processes"]];

@@ -45,7 +45,7 @@ priv fn done(ran: live.Ran, what: str) fails { live.Failed } {
 
 priv fn said(ran: live.Ran, what: str) -> str fails { live.Failed } {
     done(ran, what)?
-    ran.out.to_str() catch { std.Malformed { .. } => fail live.Failed { why: "$what: a file name is not UTF-8" } }
+    ran.out.to_str() catch { std.Malformed { .. } => fail failure(NOT_UTF8, [what.clone()]) }
 }
 
 priv fn complaint(ran: live.Ran) -> str { std.text.from_utf8_lossy(ran.err).trim() }

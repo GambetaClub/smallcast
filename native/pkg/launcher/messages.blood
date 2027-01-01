@@ -41,6 +41,8 @@ pub enum Input {
     /// The lists on disk have changed; the view stays.
     Changed
     Tick
+    /// The language of everything that is shown, from now on.
+    Spoken { lang: words.Lang }
 
     Lists { number: u64, snippets: Vec<store.Snippet>, quicklinks: Vec<store.Quicklink>, apps: Vec<App>, settings: Settings }
     Usage { number: u64, scores: Map<str, f32> }

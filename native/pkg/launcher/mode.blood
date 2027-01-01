@@ -14,24 +14,24 @@ fn Mode.kind(m: Mode) -> Option<rank.Kind> {
     }
 }
 
-pub fn Mode.label(m: Mode) -> str {
+pub fn Mode.label(m: Mode, lang: words.Lang = .English) -> str {
     match m {
         .All => "",
-        .Snippets => "Snippets",
-        .Quicklinks => "Quicklinks",
-        .Clipboard => "Clipboard",
-        .Files | .Screenshots => "Files",
-        .Skills => "Skills",
+        .Snippets => words.tr(lang, "Snippets"),
+        .Quicklinks => words.tr(lang, "Quicklinks"),
+        .Clipboard => words.tr(lang, "Clipboard"),
+        .Files | .Screenshots => words.tr(lang, "Files"),
+        .Skills => words.tr(lang, "Skills"),
     }
 }
 
-pub fn Mode.placeholder(m: Mode) -> str {
+pub fn Mode.placeholder(m: Mode, lang: words.Lang = .English) -> str {
     match m {
-        .All => "Search apps and files, / for folders",
-        .Snippets => "Search snippets",
-        .Quicklinks => "Search quicklinks",
-        .Clipboard => "Search clipboard",
-        .Files | .Screenshots => "Search files, / for folders",
-        .Skills => "Search skills",
+        .All => words.tr(lang, "Search apps and files, / for folders"),
+        .Snippets => words.tr(lang, "Search snippets"),
+        .Quicklinks => words.tr(lang, "Search quicklinks"),
+        .Clipboard => words.tr(lang, "Search clipboard"),
+        .Files | .Screenshots => words.tr(lang, "Search files, / for folders"),
+        .Skills => words.tr(lang, "Search skills"),
     }
 }
