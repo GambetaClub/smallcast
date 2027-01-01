@@ -6,6 +6,11 @@ data="$home/Library/Application Support/smallcast-blood"
 bin=$3
 mkdir -p "$data/workspaces/default" "$home/.local/bin" "$home/Documents/Blue folder" "$home/Screenshots" "$home/Applications/Blue Thing.app" "$home/Applications/Green Thing.app" \
   "$home/.claude/skills/paint" "$home/Greenshots"
+# An app that was renamed: its file has another name than the one it was made with.
+renamed="$home/Applications/Green Thing.app/Contents"
+mkdir -p "$renamed/Resources/pt-BR.lproj"
+printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleName</key><string>Red Thing</string></dict></plist>' > "$renamed/Info.plist"
+echo '"CFBundleName" = "Coisa";' > "$renamed/Resources/pt-BR.lproj/InfoPlist.strings"
 at='"created_at":"2026-01-02T03:04:05Z","updated_at":"2026-01-02T03:04:05Z"'
 cat > "$data/config.json" <<EOF
 {"active_workspace":"default","workspaces":[{"id":"default","name":"Default"}],"github_repos":["acme/blue"],"screenshot_dirs":[],"enable_recommendations":true,
