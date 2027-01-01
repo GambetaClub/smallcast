@@ -16,7 +16,7 @@ static Question *open_question;
 }
 @end
 
-void sc_ask(uint64_t host, uint64_t event, int64_t number, const uint8_t *title, size_t title_length, const uint8_t *detail, size_t detail_length, const uint8_t *yes, size_t yes_length) {
+void sc_ask(uint64_t host, uint64_t event, int64_t number, const uint8_t *title, size_t title_length, const uint8_t *detail, size_t detail_length, const uint8_t *yes, size_t yes_length, const uint8_t *no, size_t no_length) {
     @autoreleasepool {
         if (open_question) [open_question answered:nil];
         Question *question = open_question = [Question new];
@@ -28,7 +28,7 @@ void sc_ask(uint64_t host, uint64_t event, int64_t number, const uint8_t *title,
         alert.window.appearance = ((__bridge NSWindow *)blood_mac_nswindow(host)).appearance;
         alert.messageText = sc_string(title, title_length);
         alert.informativeText = sc_string(detail, detail_length);
-        NSButton *go = [alert addButtonWithTitle:sc_string(yes, yes_length)], *cancel = [alert addButtonWithTitle:@"Cancel"];
+        NSButton *go = [alert addButtonWithTitle:sc_string(yes, yes_length)], *cancel = [alert addButtonWithTitle:sc_string(no, no_length)];
         go.hasDestructiveAction = YES;
         [alert layout];
         // Return must do nothing: the Return that chose the command can still be held down.

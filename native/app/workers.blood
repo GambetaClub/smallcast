@@ -69,15 +69,15 @@ priv fn run_errands(desk: Desk) needs { Work } {
             .Ask { request } => desk.reply(.Step(answer(desk, request)))
             .Icons { ink, zoom } => desk.reply(.Icons(draw_icons(ink, zoom)))
             .Prefer { request } => if prefer(desk, request) is .Some(done) { desk.reply(.Preferences(done)) }
-            .OpenPage { url } => if open_page(url) is .Some(why) { desk.reply(.Step(.Notice(why))) }
+            .OpenPage { url } => if open_page(desk, url) is .Some(why) { desk.reply(.Step(.Notice(why))) }
         }
     }
 }
 
-priv fn open_page(url: str) -> Option<str> needs { Work } {
+priv fn open_page(desk: Desk, url: str) -> Option<str> needs { Work } {
     try { live.perform(live.open_quicklink(url, [], .Default)?)? } catch {
-        live.Failed { why } => return .Some(why)
-        live.BadTarget { target } => return .Some("cannot open $target")
+        live.Failed { why } => return .Some(why.tr(desk.language()))
+        live.BadTarget { target } => return .Some(words.fill(desk.language(), "cannot open {1}", [target]))
     }
     .None
 }
@@ -113,9 +113,9 @@ priv fn prefer(desk: Desk, request: preferences.Request) -> Option<preferences.I
         }
         .None
     } catch {
-        LoginRefused { why } => .Some(.Failed { request: request.clone(), why })
-        live.Failed { why } => .Some(.Failed { request: request.clone(), why })
-        live.BadTarget { target } => .Some(.Failed { request: request.clone(), why: "cannot open $target" })
+        LoginRefused { why } => .Some(.Failed { request: request.clone(), why: why.tr(desk.language()) })
+        live.Failed { why } => .Some(.Failed { request: request.clone(), why: why.tr(desk.language()) })
+        live.BadTarget { target } => .Some(.Failed { request: request.clone(), why: words.fill(desk.language(), "cannot open {1}", [target]) })
         std.sys.IoError { kind, path } => .Some(.Failed { request: request.clone(), why: "$path: $kind" })
     }
 }
@@ -143,11 +143,11 @@ priv fn answer(desk: Desk, request: launcher.Request) -> launcher.Input needs { 
     let number = number_of(request)
     try { find(desk, number, request)? } catch {
         live.Failed { why } => .Failed { number, why }
-        live.BadTarget { target } => .Failed { number, why: "cannot open $target" }
-        NotCopied { path } => .Failed { number, why: "could not read $path" }
-        std.sys.IoError { kind, path } => .Failed { number, why: "$path: $kind" }
+        live.BadTarget { target } => .Failed { number, why: words.said("cannot open {1}", [target]) }
+        NotCopied { path } => .Failed { number, why: words.said("could not read {1}", [path]) }
+        std.sys.IoError { kind, path } => .Failed { number, why: words.raw("$path: $kind") }
         NotDone { why } => .Failed { number, why }
-        std.Malformed { .. } => .Failed { number, why: "this file is no text" }
+        std.Malformed { .. } => .Failed { number, why: words.said("this file is no text", []) }
     }
 }
 
@@ -178,7 +178,7 @@ priv fn find(desk: Desk, number: u64, request: launcher.Request) -> launcher.Inp
         .HideApp { name, process, .. } => {
             let hid = Machine.hide_app(process)
             read_apps(desk)
-            if !hid { fail NotDone { why: if Machine.is_running(process) { "Couldn’t hide $name" } else { "$name isn’t running" } } }
+            if !hid { fail NotDone { why: if Machine.is_running(process) { words.said("Couldn’t hide {1}", [name.clone()]) } else { not_running(name) } } }
         }
         .QuitApp { name, process, force, .. } => end_app(desk, name, process, force)?
         .RestartApp { name, path, process, .. } => {
@@ -201,24 +201,26 @@ priv fn find(desk: Desk, number: u64, request: launcher.Request) -> launcher.Inp
     .Done(number)
 }
 
-priv struct NotDone { why: str }
+priv struct NotDone { why: words.Said }
 
 priv const QUIT_MS: u64 = 8000
 priv const QUIT_LOOK_MS: u64 = 50
 
 pub fn read_apps(desk: Desk) { let _ = desk.processes.try_send(.Apps) }
 
+priv fn not_running(name: str) -> words.Said { words.said("{1} isn’t running", [name.clone()]) }
+
 /// Ends once the app has ended, or says that it goes on.
 priv fn end_app(desk: Desk, name: str, process: launcher.Process, force: bool) needs { Work } fails { NotDone } {
     if !Machine.is_running(process) {
         read_apps(desk)
-        fail NotDone { why: "$name isn’t running" }
+        fail NotDone { why: not_running(name) }
     }
     let refused = if force { !Machine.quit(process.pid, process.started, true) } else { Machine.ask_to_quit(process) == .Refused }
-    if refused { fail NotDone { why: "Couldn’t quit $name" } }
+    if refused { fail NotDone { why: words.said("Couldn’t quit {1}", [name.clone()]) } }
     let waited = 0u64
     while Machine.is_running(process) {
-        if waited >= QUIT_MS || std.tasks.scope_cancelled() { fail NotDone { why: "Quit timed out — $name is still running" } }
+        if waited >= QUIT_MS || std.tasks.scope_cancelled() { fail NotDone { why: words.said("Quit timed out — {1} is still running", [name.clone()]) } }
         std.tasks.sleep(std.time.millis(QUIT_LOOK_MS.to_i64())) ?? ()
         waited += QUIT_LOOK_MS
     }

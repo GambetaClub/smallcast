@@ -53,12 +53,12 @@ pub struct Editing { pub id: str, pub name: str }
 
 const CONFIRM_SECONDS: i64 = 4
 pub const BROWSERS: [store.OpenIn; 3] = [store.OpenIn.DefaultBrowser, store.OpenIn.Chrome, store.OpenIn.Safari]
-pub const BROWSER_NAMES: [str; 3] = ["Default browser", "Google Chrome", "Safari"]
 
 pub struct Form {
     /// The `ui.View.scope` the app draws the form in.
     pub within: ui.Id = ui.Id.root(),
     pub shade: look.Shade = look.Shade.Dark,
+    pub lang: words.Lang = .English,
     pub width: f32 = look.WIDTH,
     pub editing: Option<Editing> = .None,
     pub kind: Kind,
@@ -112,13 +112,13 @@ pub fn Form.browser(f: Form) -> u64 {
 pub fn Form.id_of(f: Form, stop: Stop) -> ui.Id {
     let body = f.within.child("form").child("page").child("body")
     match stop {
-        .Kind => f.within.child("form").child("page").child("header").child("kind").child(if f.kind is .Snippet { "Snippet" } else { "Quicklink" })
+        .Kind => f.within.child("form").child("page").child("header").child("kind").child(if f.kind is .Snippet { "0" } else { "1" })
         .Name => body.child("name").child("input").child("field")
         .Peek => body.child("text").child("label").child("peek row").child("peek")
         .Text => body.child("text").child("field")
         .Sensitive => body.child("sensitive").child("switch").child("switch")
         .Url => body.child("url").child("input").child("field")
-        .OpenIn => body.child("open in").child("input").child("choice").child(BROWSER_NAMES[f.browser()])
+        .OpenIn => body.child("open in").child("input").child("choice").child("${f.browser()}")
         .Keyword => body.child("keyword").child("input").child("field")
     }
 }
@@ -144,10 +144,10 @@ priv fn looks_like_url(text: str) -> bool {
 }
 
 priv fn Form.missing(f: Form) -> Option<(str, Stop)> {
-    if rank.trim(f.name.value).is_empty() { return .Some(("Name is required", .Name)) }
+    if rank.trim(f.name.value).is_empty() { return .Some((words.tr(f.lang, "Name is required"), .Name)) }
     match f.kind {
-        .Snippet => if rank.trim(f.text.text()).is_empty() { .Some(("Text is required for snippets", .Text)) } else { .None }
-        .Quicklink => if rank.trim(f.url.value).is_empty() { .Some(("URL is required for quicklinks", .Url)) } else { .None }
+        .Snippet => if rank.trim(f.text.text()).is_empty() { .Some((words.tr(f.lang, "Text is required for snippets"), .Text)) } else { .None }
+        .Quicklink => if rank.trim(f.url.value).is_empty() { .Some((words.tr(f.lang, "URL is required for quicklinks"), .Url)) } else { .None }
     }
 }
 

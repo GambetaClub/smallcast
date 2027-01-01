@@ -218,18 +218,18 @@ pub fn filter(all: Vec<Process>, query: str, by_memory: bool) -> Vec<u64> {
 
 pub fn title(p: Process) -> str { if p.port > 0 { "${p.name}  :${p.port}" } else { p.name.clone() } }
 
-pub fn meta(p: Process) -> str { "PID ${p.pid} · ${percent(p.cpu_x10)} · ${p.mem_mb} MB" }
+pub fn meta(lang: words.Lang, p: Process) -> str { "PID ${p.pid} · ${percent(lang, p.cpu_x10)} · ${words.fill(lang, "{1} MB", ["${p.mem_mb}"])}" }
 
 fn opencode_server(p: Process) -> bool { (p.port == 4096 || p.port == 49374) && p.name_lower.starts_with("opencode") }
 
 /// Why this process is never signalled.
-pub fn refusal(p: Process) -> Option<str> {
-    if opencode_server(p) { return .Some("Protected process (OpenCode server)") }
-    if p.pid <= 1 { return .Some("Protected system process") }
+pub fn refusal(lang: words.Lang, p: Process) -> Option<str> {
+    if opencode_server(p) { return .Some(words.tr(lang, "Protected process (OpenCode server)")) }
+    if p.pid <= 1 { return .Some(words.tr(lang, "Protected system process")) }
     .None
 }
 
-pub fn confirm_text(p: Process, force: bool) -> str {
+pub fn confirm_text(lang: words.Lang, p: Process, force: bool) -> str {
     let target = "${p.name} :${p.port} (PID ${p.pid})"
-    if force { "Press ⌘↵ again to force kill $target" } else { "Press ↵ again to quit $target" }
+    if force { words.fill(lang, "Press ⌘↵ again to force kill {1}", [target]) } else { words.fill(lang, "Press ↵ again to quit {1}", [target]) }
 }

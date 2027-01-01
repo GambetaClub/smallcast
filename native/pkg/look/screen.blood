@@ -18,20 +18,20 @@ pub fn rim_box<Msg>(mut v: ui.View<Msg>, c: Colors) -> ui.Box {
 }
 
 @inline
-pub fn screen<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, title: str, c: Colors, close: Msg, body: |mut ui.View<Msg>| -> ()) {
+pub fn screen<Msg: std.Clone>(mut v: ui.View<Msg>, lang: words.Lang, key: str, title: str, c: Colors, close: Msg, body: |mut ui.View<Msg>| -> ()) {
     v.key(.Escape, ui.Mods {}, close.clone())
     let outer = frame_box(mut v, c)
     let inner = rim_box(mut v, c)
     v.col(key, outer) { mut v => v.col("rim", inner) { mut v =>
         v.row("topbar", header_box()) { mut v =>
-            back(mut v, c, close.clone())
+            back(mut v, lang, c, close.clone())
             let name = text_style(mut v, TYPE_HEADLINE, WEIGHT_HEADLINE, c.title_selected)
             v.text_box("title", title, .Fill, .Hug, name)
             let quiet = v.style(ui.Style {
                 font: ui.Font.sized(TYPE_CHIP, ui.FACE_REGULAR), color: .Some(c.faint), hover_color: .Some(c.title), bg: .Some(ui.Color.clear()),
                 pad: ui.Insets.zero(),
             })
-            v.button_styled("back", "esc to close", quiet, close.clone())
+            v.button_styled("back", words.tr(lang, "esc to close"), quiet, close.clone())
         }
         v.scroll("body", ui.Box { h: .Fill, pad: ui.Insets { left: SPINE_X, top: 0.0, right: SPINE_X, bottom: SPINE_X } }) { mut v => body(mut v) }
     } }
@@ -46,14 +46,14 @@ pub fn header_box() -> ui.Box {
 }
 
 /// The way back, for the pointer: Escape does the same.
-pub fn back<Msg>(mut v: ui.View<Msg>, c: Colors, move close: Msg) {
+pub fn back<Msg>(mut v: ui.View<Msg>, lang: words.Lang, c: Colors, move close: Msg) {
     let disc = v.style(ui.Style { corners: .Circle, bg: .Some(ui.Color.clear()), hover_bg: .Some(c.fill_4) })
     v.row("back disc", ui.Box { w: .Fixed(PILL_H), h: .Fixed(PILL_H), align: .Center, justify: .Center, style: disc }) { mut v =>
         let ink = v.style(ui.Style { color: .Some(c.dim_selected), hover_color: .Some(c.title), inherit_hover: true })
         v.icon_styled("chevron", "chevron.left", ui.Size { w: SYMBOL, h: SYMBOL }, ui.IconSpec { pt_size: SYMBOL, weight: 1 }, ink)
     }
     v.on_click(move close)
-    v.describe(0, "Back")
+    v.describe(0, words.tr(lang, "Back"))
 }
 
 /// An SF Symbol.

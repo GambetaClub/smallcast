@@ -5,19 +5,36 @@ const DEEPEST: u64 = 2
 
 priv struct Found { folded: str, app: launcher.App }
 
-priv fn add(mut found: Vec<Found>, path: str, file: str) {
-    let name = file[0..file.len() - ".app".len()].clone()
-    found.push(Found { folded: std.text.lower(name), app: launcher.App { name, path: path.clone() } })
+/// What macOS calls the apps in one language, by their paths. Reading them all takes a tenth of a second.
+priv struct Names { lang: words.Lang = .English, known: Map<str, str> = Map.new<str, str>() }
+
+priv const NAME_BYTES: u64 = 256
+
+priv fn Names.of(mut n: Names, path: str, english: str) -> str needs { NativeSys } {
+    if n.lang == .English { return english.clone() }
+    if n.known.lookup(path) is .Some(name) { return name }
+    let out = storage.scratch(NAME_BYTES)
+    let length = NativeSys.app_name(std.bytes.of_str(path), std.bytes.of_str(n.lang.macos_code()), mut out)
+    let said = storage.text_of(out, length).trim()
+    let name = if said.is_empty() { english.clone() } else { said }
+    n.known.insert(path.clone(), name.clone())
+    name
 }
 
-priv fn collect(folder: str, depth: u64, mut found: Vec<Found>) needs { std.sys.Fs } {
+priv fn add(mut found: Vec<Found>, mut names: Names, path: str, file: str) needs { NativeSys } {
+    let english = file[0..file.len() - ".app".len()].clone()
+    let name = names.of(path, english)
+    found.push(Found { folded: std.text.lower(name), app: launcher.App { name, english, path: path.clone() } })
+}
+
+priv fn collect(folder: str, depth: u64, mut found: Vec<Found>, mut names: Names) needs { std.sys.Fs, NativeSys } {
     let entries = try { std.sys.Fs.list(folder)? } catch { std.sys.IoError { .. } => return }
     for entry in entries {
         let path = std.path.join(folder, entry.name)
         if entry.name.ends_with(".app") {
-            add(mut found, path, entry.name)
+            add(mut found, mut names, path, entry.name)
         } else if entry.kind is .Dir && depth < DEEPEST {
-            collect(path, depth + 1, mut found)
+            collect(path, depth + 1, mut found, mut names)
         }
     }
 }
@@ -32,10 +49,11 @@ pub fn find_app(home: str, file: str) -> Option<str> needs { std.sys.Fs } {
     .None
 }
 
-pub fn installed_apps(home: str) -> Vec<launcher.App> needs { std.sys.Fs } {
+priv fn installed_apps(home: str, mut names: Names, lang: words.Lang) -> Vec<launcher.App> needs { std.sys.Fs, NativeSys } {
+    if lang != names.lang { names = Names { lang } }
     let found: Vec<Found> = []
-    for root in folders(home) { collect(root, 0, mut found) }
-    add(mut found, FINDER, "Finder.app")
+    for root in folders(home) { collect(root, 0, mut found, mut names) }
+    add(mut found, mut names, FINDER, "Finder.app")
     found.sort_by { a, b => a.folded.cmp(b.folded).then(a.app.path.cmp(b.app.path)) }
     let apps: Vec<launcher.App> = []
     for f in move found { apps.push(f.app) }

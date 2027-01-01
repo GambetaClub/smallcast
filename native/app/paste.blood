@@ -20,9 +20,9 @@ pub layer Typist.Keyboard: Typist needs { NativeSys } {
     }
 }
 
-pub fn PasteError.text(e: PasteError) -> str {
+pub fn PasteError.said(e: PasteError) -> words.Said {
     match e {
-        .NotAllowed => "paste failed — grant Accessibility permission to smallcast in System Settings"
-        .NoKey => "paste failed — this keyboard layout has no V; the text is on the clipboard"
+        .NotAllowed => words.said("paste failed — grant Accessibility permission to smallcast in System Settings", [])
+        .NoKey => words.said("paste failed — this keyboard layout has no V; the text is on the clipboard", [])
     }
 }

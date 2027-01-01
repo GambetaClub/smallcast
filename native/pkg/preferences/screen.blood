@@ -20,25 +20,24 @@ priv enum Tone { Dim, Warning, Danger }
 
 priv enum Control {
     Switch { on: bool, press: Input },
-    Themes { chosen: look.Theme },
+    /// Goes round through a few values. `next` and `last` pick the ones beside what is shown.
+    Choice { shown: str, next: Input, last: Input },
     Field { field: Field },
     Button { label: str, kind: look.ButtonKind, enabled: bool, hint: str = "", press: Input },
 }
 
-priv const TITLE: str = "Preferences"
 priv const SYMBOL: str = "gearshape"
 
 priv const LIST_Y: f32 = look.SEARCH_H + look.TAB_H + 8.0
 priv const HELP_H: f32 = 64.0
 
 priv const REMOTE_EXAMPLE: str = "git@github.com:you/smallcast-backup.git"
-priv const FORCE_PUSH: str = "This replaces everything in the remote repository with the data of this Mac. What other Macs pushed there is lost. Go on?"
 priv const FEATURES: [str; 7] = ["bias", "frequency", "recency", "time_of_day", "day_of_week", "same_session", "kind_prior"]
 
-priv fn sections(p: Preferences) -> Vec<Section> {
+priv fn sections(p: Preferences, lang: words.Lang) -> Vec<Section> {
     let s = shown(p)
     [
-        general(p, s), search(s), plugins(p), recommendations(p, s), backup(p, s), imports(p),
+        general(p, lang, s), search(lang, s), plugins(p, lang), recommendations(p, lang, s), backup(p, lang, s), imports(p, lang),
     ]
 }
 
@@ -49,124 +48,144 @@ priv fn switch_row(s: Settings, switch: Switch, symbol: str, title: str, help: s
     }
 }
 
+priv fn choice_row(symbol: str, title: str, help: str, values: Vec<str>, at: u64, pick: |u64| -> Input) -> Row {
+    let n = values.len()
+    Row {
+        title: title.clone(), symbol: symbol.clone(), help: help.clone(),
+        controls: [.Choice { shown: values[at].clone(), next: pick((at + 1) % n), last: pick((at + n - 1) % n) }],
+    }
+}
+
+/// None is System, also for a language this version does not have.
+priv fn language(c: store.Config) -> Option<words.Lang> { if c.language is .Some(code) { words.Lang.from_code(code) } else { .None } }
+
 priv fn button(label: str, kind: look.ButtonKind, enabled: bool, move press: Input) -> Control {
     .Button { label: label.clone(), kind, enabled, press }
 }
 
-priv fn general(p: Preferences, s: Settings) -> Section {
-    Section { title: "General", rows: [
-        switch_row(s, .Login, "power", "Launch at login", "Opens smallcast, out of sight, each time you log in to this Mac."),
-        Row { title: "Global hotkey", symbol: "command", value: shortcuts.PALETTE.label, help: "${shortcuts.PALETTE.label} shows and hides the panel in every app. It cannot be changed yet." },
-        Row {
-            title: "Theme", symbol: "circle.lefthalf.filled", help: "System follows the light or dark look of macOS. Light and Dark stay that way. Blood is always dark, with red.",
-            controls: [.Themes { chosen: look.Theme.from_text(s.config.theme) }],
-        },
+priv fn general(p: Preferences, lang: words.Lang, s: Settings) -> Section {
+    let languages: Vec<str> = [words.tr(lang, "System")]
+    for name in words.NAMES { languages.push(name.clone()) }
+    Section { title: words.tr(lang, "General"), rows: [
+        switch_row(s, .Login, "power", words.tr(lang, "Launch at login"), words.tr(lang, "Opens smallcast, out of sight, each time you log in to this Mac.")),
+        Row { title: words.tr(lang, "Global hotkey"), symbol: "command", value: shortcuts.PALETTE.label, help: words.fill(lang, "{1} shows and hides the panel in every app. It cannot be changed yet.", [shortcuts.PALETTE.label.clone()]) },
+        choice_row(
+            "circle.lefthalf.filled", words.tr(lang, "Theme"), words.tr(lang, "System follows the light or dark look of macOS. Light and Dark stay that way. Blood is always dark, with red."),
+            [words.tr(lang, name) for name in look.THEME_NAMES], look.THEMES.find_index { t => t == look.Theme.from_text(s.config.theme) } ?? 0,
+        ) { i => .PickTheme(look.THEMES[i]) },
+        choice_row(
+            "globe", words.tr(lang, "Language"), words.tr(lang, "System follows the language of macOS. Apps get the names macOS gives them in that language, and their English names still find them."),
+            languages, if language(s.config) is .Some(l) { (words.LANGS.find_index { x => x == l } ?? 0) + 1 } else { 0 },
+        ) { i => .PickLanguage(if i == 0 { .None } else { .Some(words.LANGS[i - 1]) }) },
         switch_row(
-            s, .Updates, "arrow.down.circle", "Update automatically",
-            "Looks for a new version once a day and installs it while you are away from the Mac or when you quit. The command Check for Updates looks at once.",
+            s, .Updates, "arrow.down.circle", words.tr(lang, "Update automatically"),
+            words.tr(lang, "Looks for a new version once a day and installs it while you are away from the Mac or when you quit. The command Check for Updates looks at once."),
         ),
-        Row { title: "Store: ${p.folder}", symbol: "internaldrive" },
+        Row { title: words.fill(lang, "Store: {1}", [p.folder.clone()]), symbol: "internaldrive" },
     ] }
 }
 
-priv fn search(s: Settings) -> Section {
-    Section { title: "Search", rows: [
+priv fn search(lang: words.Lang, s: Settings) -> Section {
+    Section { title: words.tr(lang, "Search"), rows: [
         switch_row(
-            s, .Snippets, "text.quote", "Include snippets in search",
-            "Shows your snippets in the first list, among apps and commands. Search Snippets always finds them.",
+            s, .Snippets, "text.quote", words.tr(lang, "Include snippets in search"),
+            words.tr(lang, "Shows your snippets in the first list, among apps and commands. Search Snippets always finds them."),
         ),
         switch_row(
-            s, .Quicklinks, "link", "Include quicklinks in search", "Shows your quicklinks in the first list too. Search Quicklinks always finds them.",
+            s, .Quicklinks, "link", words.tr(lang, "Include quicklinks in search"), words.tr(lang, "Shows your quicklinks in the first list too. Search Quicklinks always finds them."),
         ),
     ] }
 }
 
-priv fn plugins(p: Preferences) -> Section {
-    Section { title: "Plugins", rows: [
+priv fn plugins(p: Preferences, lang: words.Lang) -> Section {
+    Section { title: words.tr(lang, "Plugins"), rows: [
         Row {
-            title: "Screenshot folders", symbol: "folder",
-            help: "More folders for Find Screenshots, with commas between them. The folder where macOS saves screenshots, the Desktop and ~/Screenshots are searched anyway.",
+            title: words.tr(lang, "Screenshot folders"), symbol: "folder",
+            help: words.tr(lang, "More folders for Find Screenshots, with commas between them. The folder where macOS saves screenshots, the Desktop and ~/Screenshots are searched anyway."),
             value: p.dirs_text.value.clone(), controls: [.Field { field: .ScreenshotDirs }],
         },
     ] }
 }
 
-priv fn recommendations(p: Preferences, s: Settings) -> Section {
+priv fn recommendations(p: Preferences, lang: words.Lang, s: Settings) -> Section {
     let rows: Vec<Row> = [switch_row(
-        s, .Recommendations, "sparkles", "Smart palette ranking",
-        "Puts what you are likely to want first, before you type. It learns on this Mac from the usage log: what you opened, how often, how recently and at what time of day.",
+        s, .Recommendations, "sparkles", words.tr(lang, "Smart palette ranking"),
+        words.tr(lang, "Puts what you are likely to want first, before you type. It learns on this Mac from the usage log: what you opened, how often, how recently and at what time of day."),
     )]
     if s.config.enable_recommendations {
         let idle = p.model_work is .Idle
         rows.push(Row {
-            title: "Model status", symbol: "chart.bar", value: if p.model is .Some(m) { m.summary(p.now_ms) } else { "Loading…" },
+            title: words.tr(lang, "Model status"), symbol: "chart.bar", value: if p.model is .Some(m) { m.summary(lang, p.now_ms) } else { words.tr(lang, "Loading…") },
             controls: [
-                button(if p.model_work is .Training { .. } { "Training…" } else { "Retrain now" }, .Normal, idle, .Train),
+                button(if p.model_work is .Training { .. } { words.tr(lang, "Training…") } else { words.tr(lang, "Retrain now") }, .Normal, idle, .Train),
                 .Button {
-                    label: if p.model_work is .Clearing | .Rereading { .. } { "Clearing…" } else { "Reset model" }, kind: .Dangerous, enabled: idle,
-                    hint: "Forgets what was learned. The usage log stays.", press: .ClearModel,
+                    label: if p.model_work is .Clearing | .Rereading { .. } { words.tr(lang, "Clearing…") } else { words.tr(lang, "Reset model") }, kind: .Dangerous, enabled: idle,
+                    hint: words.tr(lang, "Forgets what was learned. The usage log stays."), press: .ClearModel,
                 },
             ],
         })
-        if p.model is .Some(m) && m.trained { rows.append_move(learned(m)) }
+        if p.model is .Some(m) && m.trained { rows.append_move(learned(lang, m)) }
     }
-    Section { title: "Recommendations", rows }
+    Section { title: words.tr(lang, "Recommendations"), rows }
 }
 
-priv fn ModelStatus.summary(m: ModelStatus, now_ms: u64) -> str {
+priv fn ModelStatus.summary(m: ModelStatus, lang: words.Lang, now_ms: u64) -> str {
     if !m.trained {
-        return "Nothing learned yet: ${m.train_examples} uses in the log, and $ENOUGH_EVENTS are needed."
+        return words.fill(lang, "Nothing learned yet: {1} uses in the log, and {2} are needed.", ["${m.train_examples}", "$ENOUGH_EVENTS"])
     }
-    let at = if m.trained_at_ms > 0 { ago(m.trained_at_ms, now_ms) } else { "never" }
-    "Last training: $at, with ${m.train_examples} uses of ${m.item_count} items."
+    let at = if m.trained_at_ms > 0 { ago(lang, m.trained_at_ms, now_ms) } else { words.tr(lang, "never") }
+    words.fill(lang, "Last training: {1}, with {2} uses of {3} items.", [at, "${m.train_examples}", "${m.item_count}"])
 }
 
-priv fn learned(m: ModelStatus) -> Vec<Row> {
+priv fn learned(lang: words.Lang, m: ModelStatus) -> Vec<Row> {
     let rows: Vec<Row> = []
     if !m.top.is_empty() {
-        let help = "The best scores at this time of day. A score lies between 0 and 1 and is shown as a percentage, with the number of uses after it."
-        rows.push(Row { heading: true, title: "Likely to be wanted now" })
+        let help = words.tr(lang, "The best scores at this time of day. A score lies between 0 and 1 and is shown as a percentage, with the number of uses after it.")
+        rows.push(Row { heading: true, title: words.tr(lang, "Likely to be wanted now") })
         for t in m.top {
-            rows.push(Row { title: t.key.clone(), symbol: "star", value: "${fixed(t.score, 100.0, 0)}% · ${t.exec_count}×", help: help.clone(), note: "The first list starts with these, as long as nothing is typed." })
+            rows.push(Row { title: t.key.clone(), symbol: "star", value: "${look.percentage(lang, fixed(t.score, 100.0, 0))} · ${t.exec_count}×", help: help.clone(), note: words.tr(lang, "The first list starts with these, as long as nothing is typed.") })
         }
     }
     let most = m.top.clone()
     most.sort_by { a, b => b.exec_count.cmp(a.exec_count) }
     most.truncate(5)
     let names = std.text.join(["${t.key} (${t.exec_count}×)" for t in most], " · ")
-    rows.push(Row { heading: true, title: "Learned weights" })
+    rows.push(Row { heading: true, title: words.tr(lang, "Learned weights") })
     for i in 0..FEATURES.len() {
         rows.push(Row {
-            title: FEATURES[i].clone(), symbol: "slider.horizontal.3", value: fixed(m.weights[i], 1.0, 3),
-            help: "How much each signal counts in the score. Above zero it moves an item up the list, below zero down.",
-            note: if most.is_empty() { "" } else { "Used most among these: $names" },
+            title: FEATURES[i].clone(), symbol: "slider.horizontal.3", value: look.number(lang, fixed(m.weights[i], 1.0, 3)),
+            help: words.tr(lang, "How much each signal counts in the score. Above zero it moves an item up the list, below zero down."),
+            note: if most.is_empty() { "" } else { words.fill(lang, "Used most among these: {1}", [names.clone()]) },
         })
     }
     rows
 }
 
-priv fn backup(p: Preferences, s: Settings) -> Section {
+priv fn backup(p: Preferences, lang: words.Lang, s: Settings) -> Section {
     let rows: Vec<Row> = [
         switch_row(
-            s, .Backup, "externaldrive", "Enable git backup",
-            "Copies ${p.folder} to a git repository of yours, without the texts of sensitive snippets and the clipboard. It logs in the way git in a terminal does, and smallcast keeps no password.",
+            s, .Backup, "externaldrive", words.tr(lang, "Enable git backup"),
+            words.fill(lang, "Copies {1} to a git repository of yours, without the texts of sensitive snippets and the clipboard. It logs in the way git in a terminal does, and smallcast keeps no password.", [p.folder.clone()]),
         ),
         Row {
-            title: "Remote URL", symbol: "network", help: "The address of an empty repository, such as $REMOTE_EXAMPLE. Connect makes the first copy.",
+            title: words.tr(lang, "Remote URL"), symbol: "network", help: words.fill(lang, "The address of an empty repository, such as {1}. Connect makes the first copy.", [REMOTE_EXAMPLE.clone()]),
             value: p.remote_text.value.clone(), controls: [.Field { field: .BackupRemote }],
         },
         Row {
-            title: "Branch", symbol: "arrow.triangle.branch", help: "If this is empty, main is used.",
+            title: words.tr(lang, "Branch"), symbol: "arrow.triangle.branch", help: words.tr(lang, "If this is empty, main is used."),
             value: p.branch_text.value.clone(), controls: [.Field { field: .BackupBranch }],
         },
         switch_row(
-            s, .BackupAnalytics, "chart.bar", "Include analytics.jsonl",
-            "Adds the usage log to the copy. It holds everything you typed in the search field.",
+            s, .BackupAnalytics, "chart.bar", words.tr(lang, "Include analytics.jsonl"),
+            words.tr(lang, "Adds the usage log to the copy. It holds everything you typed in the search field."),
         ),
     ]
     if p.backup is .Some(b) {
-        rows.push(b.status_row(p.now_ms))
-        if b.last_error is .Some(e) && !e.is_empty() { rows.push(Row { title: "Last error: $e", symbol: "exclamationmark.triangle", help: "Last error: $e", tone: .Danger }) }
+        rows.push(b.status_row(lang, p.now_ms))
+        if b.last_error is .Some(e) && !e.is_empty() {
+            let why = words.fill(lang, "Last error: {1}", [backup.told(lang, e)])
+            rows.push(Row { title: why.clone(), symbol: "exclamationmark.triangle", help: why, tone: .Danger })
+        }
         let idle = p.backup_work is .Idle
         let running: Option<BackupAction> = match p.backup_work {
             .Running { action } | .Rereading { action, .. } => .Some(action),
@@ -175,56 +194,55 @@ priv fn backup(p: Preferences, s: Settings) -> Section {
         let buttons: Vec<Control> = []
         // A connected backup goes on using the address it was connected with until it is connected again.
         if !b.initialized || (b.remote is .Some(at) && at != s.config.backup.remote) {
-            buttons.push(button(if running == .Some(.Connect) { "Connecting…" } else { "Connect" }, .Primary, idle && !rank.trim(p.remote_text.value).is_empty(), .Backup(.Connect)))
+            buttons.push(button(if running == .Some(.Connect) { words.tr(lang, "Connecting…") } else { words.tr(lang, "Connect") }, .Primary, idle && !rank.trim(p.remote_text.value).is_empty(), .Backup(.Connect)))
         }
         if b.initialized {
-            buttons.push(button(if running == .Some(.Sync) { "Syncing…" } else { "Sync now" }, .Primary, idle, .Backup(.Sync)))
-            buttons.push(button(if running == .Some(.Pull) { "Pulling…" } else { "Pull" }, .Normal, idle, .Backup(.Pull)))
-            buttons.push(button(if running == .Some(.ForcePush) { "Pushing…" } else { "Force push" }, .Dangerous, idle, .Backup(.ForcePush)))
+            buttons.push(button(if running == .Some(.Sync) { words.tr(lang, "Syncing…") } else { words.tr(lang, "Sync now") }, .Primary, idle, .Backup(.Sync)))
+            buttons.push(button(if running == .Some(.Pull) { words.tr(lang, "Pulling…") } else { words.tr(lang, "Pull") }, .Normal, idle, .Backup(.Pull)))
+            buttons.push(button(if running == .Some(.ForcePush) { words.tr(lang, "Pushing…") } else { words.tr(lang, "Force push") }, .Dangerous, idle, .Backup(.ForcePush)))
         }
-        rows.push(Row { title: "Repository", symbol: "arrow.triangle.2.circlepath", controls: buttons })
+        rows.push(Row { title: words.tr(lang, "Repository"), symbol: "arrow.triangle.2.circlepath", controls: buttons })
     }
-    Section { title: "Backup (Git)", rows }
+    Section { title: words.tr(lang, "Backup (Git)"), rows }
 }
 
-priv fn backup.Status.status_row(b: backup.Status, now_ms: u64) -> Row {
-    let row = Row { title: "Status", symbol: "checkmark.circle" }
+priv fn backup.Status.status_row(b: backup.Status, lang: words.Lang, now_ms: u64) -> Row {
+    let row = Row { title: words.tr(lang, "Status"), symbol: "checkmark.circle" }
     if !b.initialized {
-        row.value = "No repository yet."
-        row.help = "Fill in its address above and press Connect."
+        row.value = words.tr(lang, "No repository yet.")
+        row.help = words.tr(lang, "Fill in its address above and press Connect.")
     } else if b.ahead > 0 && b.behind > 0 {
         row.tone = .Warning
-        row.help = "⚠ This Mac has ${b.ahead} new commit(s) and the remote ${b.behind}. Pull joins them. Force push keeps only those of this Mac."
+        row.help = words.fill(lang, "⚠ This Mac has {1} new commit(s) and the remote {2}. Pull joins them. Force push keeps only those of this Mac.", ["${b.ahead}", "${b.behind}"])
     } else {
-        let parts: Vec<str> = [if b.dirty_count == 0 { "✓ in sync" } else { "${b.dirty_count} change${if b.dirty_count == 1 { "" } else { "s" }} pending" }]
-        if b.ahead > 0 { parts.push("${b.ahead} ahead") }
-        if b.behind > 0 { parts.push("${b.behind} behind") }
-        if b.last_synced_ms is .Some(ms) && ms > 0 { parts.push("last pushed ${ago(ms, now_ms)}") }
+        let parts: Vec<str> = [if b.dirty_count == 0 { words.tr(lang, "✓ in sync") } else { words.count(lang, b.dirty_count, "{1} change pending", "{1} changes pending") }]
+        if b.ahead > 0 { parts.push(words.fill(lang, "{1} ahead", ["${b.ahead}"])) }
+        if b.behind > 0 { parts.push(words.fill(lang, "{1} behind", ["${b.behind}"])) }
+        if b.last_synced_ms is .Some(ms) && ms > 0 { parts.push(words.fill(lang, "last pushed {1}", [ago(lang, ms, now_ms)])) }
         row.value = std.text.join(parts, " · ")
     }
     row
 }
 
-priv fn imports(p: Preferences) -> Section {
+priv fn imports(p: Preferences, lang: words.Lang) -> Section {
+    let json = words.tr(lang, "A JSON file with a list. Entries with name and text become snippets, entries with name and link become quicklinks, as in the files Raycast exports.")
     let first = match p.raycast {
-        .Looking => Row { title: "Looking for Raycast…", symbol: "magnifyingglass", help: IMPORT_HELP },
-        .Missing => Row { title: "Import from JSON", symbol: "square.and.arrow.down", help: IMPORT_HELP },
+        .Looking => Row { title: words.tr(lang, "Looking for Raycast…"), symbol: "magnifyingglass", help: json },
+        .Missing => Row { title: words.tr(lang, "Import from JSON"), symbol: "square.and.arrow.down", help: json },
         .Found(_) => Row {
-            title: "Raycast detected", symbol: "square.and.arrow.down", help: RAYCAST_HELP, controls: [button("Open Raycast", .Normal, true, .OpenRaycast)],
+            title: words.tr(lang, "Raycast detected"), symbol: "square.and.arrow.down", help: words.tr(lang, "smallcast cannot read the data of Raycast itself, because it is encrypted. Raycast can export it:\n1. In Raycast, run Export Quicklinks and save the file.\n2. Do the same with Export Snippets.\n3. Press Choose files… below and choose both files."), controls: [button(words.tr(lang, "Open Raycast"), .Normal, true, .OpenRaycast)],
         },
     }
     let importing = p.import_work is .Running { .. }
     let rows: Vec<Row> = [first, Row {
-        title: "Pick export file(s)", symbol: "doc", help: "Hold ⌘ to choose several files.",
-        controls: [button(if importing { "Importing…" } else { "Choose files…" }, .Primary, !importing, .ChooseFiles)],
+        title: words.tr(lang, "Pick export file(s)"), symbol: "doc", help: words.tr(lang, "Hold ⌘ to choose several files."),
+        controls: [button(if importing { words.tr(lang, "Importing…") } else { words.tr(lang, "Choose files…") }, .Primary, !importing, .ChooseFiles)],
     }]
-    Section { title: "Import", rows }
+    Section { title: words.tr(lang, "Import"), rows }
 }
 
-priv const IMPORT_HELP: str = "A JSON file with a list. Entries with name and text become snippets, entries with name and link become quicklinks, as in the files Raycast exports."
-priv const RAYCAST_HELP: str = "smallcast cannot read the data of Raycast itself, because it is encrypted. Raycast can export it:\n1. In Raycast, run Export Quicklinks and save the file.\n2. Do the same with Export Snippets.\n3. Press Choose files… below and choose both files."
-
-priv fn import_result(n: store.Imported) -> str {
-    let skipped = if n.skipped > 0 { ", skipped ${n.skipped}" } else { "" }
-    "Imported ${n.snippets} snippet(s), ${n.quicklinks} quicklink(s)$skipped."
+priv fn import_result(lang: words.Lang, n: store.Imported) -> str {
+    let (snippets, quicklinks) = ("${n.snippets}", "${n.quicklinks}")
+    if n.skipped == 0 { return words.fill(lang, "Imported {1} snippet(s), {2} quicklink(s).", [snippets, quicklinks]) }
+    words.fill(lang, "Imported {1} snippet(s), {2} quicklink(s), skipped {3}.", [snippets, quicklinks, "${n.skipped}"])
 }

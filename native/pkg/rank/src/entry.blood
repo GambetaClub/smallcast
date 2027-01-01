@@ -8,7 +8,8 @@ pub enum Entry {
     Command { id: str, name: str, subtitle: str, @std.Json(default: true) keyword: str }
     Snippet { id: str, name: str, @std.Json(default: true) keyword: str, text: str }
     Quicklink { id: str, name: str, @std.Json(default: true) keyword: str, url: str }
-    App { name: str, path: str }
+    /// `also` holds other names that find it.
+    App { name: str, path: str, @std.Json(default: true) also: str }
     File { path: str, name: str }
     Clipboard { id: str, text: str }
     Skill { id: str, name: str, description: str, path: str }
@@ -111,7 +112,12 @@ fn Entry.push_fields(e: Entry, mut fields: Vec<Field>, mut table: Vec<u16>, mut 
             push_field(mut fields, mut table, mut units, 2.0, name)
             push_field(mut fields, mut table, mut units, 0.4, url)
         }
-        .App { name, path } | .File { path, name } => {
+        .App { name, path, also } => {
+            push_field(mut fields, mut table, mut units, 2.0, name)
+            push_field(mut fields, mut table, mut units, 2.0, also)
+            push_field(mut fields, mut table, mut units, 0.2, path)
+        }
+        .File { path, name } => {
             push_field(mut fields, mut table, mut units, 2.0, name)
             push_field(mut fields, mut table, mut units, 0.2, path)
         }

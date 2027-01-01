@@ -24,7 +24,7 @@ priv struct Running {
     message: str = ""
     message_ms: u64 = 0
     next: Next = .Nothing
-    trouble: str = ""
+    checks_updates: bool = false
     quiet: bool = false
     /// The message says that it is still at work.
     waiting: bool = false
@@ -137,7 +137,12 @@ fn Launcher.run(mut l: Launcher, item: Item, now_ms: u64, mut out: Vec<Request>)
     let named = entry.usage_key()
     let colon = named.find(":") ?? 0
     // A clip is named by its text, which may be a password.
-    let name = if item is .Clipboard { .. } { store.CLIPBOARD_ENTRY } else { named[colon + 1..named.len()].clone() }
+    let name = match item {
+        .Clipboard { .. } => store.CLIPBOARD_ENTRY,
+        .Command { at } => l.lists.commands[at].english.clone(),
+        .App { at } => l.lists.apps[at].english.clone(),
+        _ => named[colon + 1..named.len()].clone(),
+    }
     let run = Running {
         number: 0, recent
         execution: .Some(Execution {
@@ -152,14 +157,14 @@ fn Launcher.run(mut l: Launcher, item: Item, now_ms: u64, mut out: Vec<Request>)
             out.push(.RunApp { number: l.start(move run), path: l.lists.apps[at].path.clone() })
         }
         .Snippet { at } => {
-            run.message = "Copied to clipboard"
+            run.message = words.tr(l.lang, "Copied to clipboard")
             run.message_ms = 1100
             run.next = .PasteSoon
             out.push(.CopyText { number: l.start(move run), text: l.lists.snippets[at].text.clone(), private: true })
         }
         .Quicklink { at } => l.run_quicklink(at, move run, mut out),
         .Clipboard { at } => {
-            run.message = "Pasted from history"
+            run.message = words.tr(l.lang, "Pasted from history")
             run.message_ms = 800
             run.next = .Paste
             out.push(.CopyText { number: l.start(move run), text: l.lists.clipboard[at].text.clone(), private: true })
@@ -172,13 +177,13 @@ fn Launcher.run(mut l: Launcher, item: Item, now_ms: u64, mut out: Vec<Request>)
                 out.push(.OpenFile { number: l.start(move run), path })
                 return
             }
-            run.message = if image { "Screenshot copied to clipboard" } else { "Path copied" }
+            run.message = if image { words.tr(l.lang, "Screenshot copied to clipboard") } else { words.tr(l.lang, "Path copied") }
             run.message_ms = 1100
             let number = l.start(move run)
             out.push(if image { .CopyImage { number, path } } else { .CopyText { number, text: path, private: false } })
         }
         .Skill { at } => {
-            run.message = "Path copied"
+            run.message = words.tr(l.lang, "Path copied")
             run.message_ms = 700
             out.push(.Hide)
             out.push(.CopyText { number: l.start(move run), text: l.lists.skills[at].path.clone(), private: false })
@@ -186,7 +191,7 @@ fn Launcher.run(mut l: Launcher, item: Item, now_ms: u64, mut out: Vec<Request>)
         .Calc => {
             let .Some(sum) = l.results.calc else { return }
             let text = sum.result.clone()
-            run.message = "= $text copied"
+            run.message = words.fill(l.lang, "= {1} copied", [text.clone()])
             run.message_ms = 1100
             out.push(.CopyText { number: l.start(move run), text, private: false })
         }
@@ -220,13 +225,13 @@ priv fn view_of(command: str) -> Option<View> {
 
 priv struct Question { title: str, message: str, yes: str, action: live.SystemAction }
 
-priv fn question_of(command: str) -> Option<Question> {
-    let unsaved = "macOS will close all apps. Unsaved work may be lost."
+priv fn question_of(lang: words.Lang, command: str) -> Option<Question> {
+    let unsaved = words.tr(lang, "macOS will close all apps. Unsaved work may be lost.")
     match command {
-        "system.empty_trash" => .Some(Question { title: "Empty Trash?", message: "This permanently deletes everything in your Trash.", yes: "Empty Trash", action: .EmptyTrash }),
-        "system.restart" => .Some(Question { title: "Restart your Mac?", message: unsaved, yes: "Restart", action: .Restart }),
-        "system.shut_down" => .Some(Question { title: "Shut down your Mac?", message: unsaved, yes: "Shut Down", action: .ShutDown }),
-        "system.log_out" => .Some(Question { title: "Log out of your account?", message: "macOS will close all apps in this session.", yes: "Log Out", action: .LogOut }),
+        "system.empty_trash" => .Some(Question { title: words.tr(lang, "Empty Trash?"), message: words.tr(lang, "This permanently deletes everything in your Trash."), yes: words.tr(lang, "Empty Trash"), action: .EmptyTrash }),
+        "system.restart" => .Some(Question { title: words.tr(lang, "Restart your Mac?"), message: unsaved, yes: words.tr(lang, "Restart"), action: .Restart }),
+        "system.shut_down" => .Some(Question { title: words.tr(lang, "Shut down your Mac?"), message: unsaved, yes: words.tr(lang, "Shut Down"), action: .ShutDown }),
+        "system.log_out" => .Some(Question { title: words.tr(lang, "Log out of your account?"), message: words.tr(lang, "macOS will close all apps in this session."), yes: words.tr(lang, "Log Out"), action: .LogOut }),
         _ => .None,
     }
 }
@@ -243,7 +248,7 @@ fn Launcher.run_command(mut l: Launcher, id: str, move run: Running, now_ms: u64
         l.change_view(move view, now_ms, mut out)
         return
     }
-    if question_of(id) is .Some(question) {
+    if question_of(l.lang, id) is .Some(question) {
         run.next = .Confirmed(question.action)
         out.push(.Hide)
         out.push(.Confirm { number: l.start(move run), title: question.title, message: question.message, yes: question.yes })
@@ -255,7 +260,7 @@ fn Launcher.run_command(mut l: Launcher, id: str, move run: Running, now_ms: u64
             out.push(.LoadScreenshots { number: l.start(move run), limit: 1 })
         }
         "app.check_updates" => {
-            run.trouble = "Update check failed: "
+            run.checks_updates = true
             out.push(.CheckUpdates(l.start(move run)))
         }
         "system.lock" | "system.sleep" => {
@@ -309,11 +314,11 @@ fn Launcher.copy_latest(mut l: Launcher, number: u64, files: Vec<live.FileEntry>
     run.next = .Nothing
     run.message_ms = 1100
     if files.is_empty() {
-        run.message = "No screenshots found"
+        run.message = words.tr(l.lang, "No screenshots found")
         l.succeed(move run, now_ms, mut out)
         return
     }
-    run.message = "Copied: ${files[0].name}"
+    run.message = words.fill(l.lang, "Copied: {1}", [files[0].name.clone()])
     out.push(.Hide)
     out.push(.CopyText { number: l.start(move run), text: files[0].path.clone(), private: false })
 }
@@ -345,21 +350,22 @@ fn Launcher.paste(mut l: Launcher, mut out: Vec<Request>) {
     out.push(.Paste(l.start(Running { number: 0 })))
 }
 
-fn Launcher.fail(mut l: Launcher, number: u64, why: str, now_ms: u64, mut out: Vec<Request>) needs { rank.Libm } {
+fn Launcher.fail(mut l: Launcher, number: u64, why: words.Said, now_ms: u64, mut out: Vec<Request>) needs { rank.Libm } {
+    let told = why.tr(l.lang)
     if l.take_running(number) is .Some(run) {
         if run.next is .LoadClipboard { l.load_clipboard(mut out) }
         if run.waiting {
             l.message = ""
             l.message_until = .None
         }
-        if run.execution is .Some(e) { l.record_execution(e, .Executed, .Some(why.clone()), now_ms, mut out) }
-        l.show_error("${run.trouble}$why", now_ms)
+        if run.execution is .Some(e) { l.record_execution(e, .Executed, .Some(why.tr(.English)), now_ms, mut out) }
+        l.show_error(if run.checks_updates { words.fill(l.lang, "Update check failed: {1}", [told.clone()]) } else { told }, now_ms)
         return
     }
     let a = l.asked
     // An answer that newer ones have replaced must not complain either.
     if number != a.lists && number != a.files && number != a.clipboard && number != a.skills { return }
-    l.show_error(why, now_ms)
+    l.show_error(told, now_ms)
     if number == a.lists { l.go_back(number, now_ms, mut out) }
 }
 

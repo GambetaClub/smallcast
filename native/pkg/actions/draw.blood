@@ -101,7 +101,7 @@ pub fn draw(m: Menu, mut v: ui.View<Msg>, shade: look.Shade) {
     v.stack("actions", ui.Box { h: .Fill }) { mut v =>
         if m.open {
             let away = v.style(ui.Style { font: ui.Font.sized(0.0, ui.FACE_REGULAR), bg: .Some(clear()), hover_bg: .Some(clear()), pressed_bg: .Some(clear()), pad: ui.Insets.zero() })
-            v.button_box("outside", "Close actions", .Fill, .Fill, away, .Outside)
+            v.button_box("outside", words.tr(m.lang, "Close actions"), .Fill, .Fill, away, .Outside)
         }
         let corner = ui.Insets { left: 0.0, top: 0.0, right: look.POPOVER_INSET, bottom: look.POPOVER_INSET - lift }
         v.col("corner", ui.Box { h: .Fill, justify: .End, align: .End, pad: corner }) { mut v =>
@@ -112,8 +112,8 @@ pub fn draw(m: Menu, mut v: ui.View<Msg>, shade: look.Shade) {
             v.col("popover", ui.Box { w: .Fixed(look.POPOVER_W), style: surface }) { mut v =>
                 match m.editor {
                     .None => draw_rows(m, mut v, shade != .Dark, c)
-                    .Alias => draw_alias(m.alias, mut v, c)
-                    .Shortcut => draw_recorder(m.recorder, mut v, c)
+                    .Alias => draw_alias(m.lang, m.alias, mut v, c)
+                    .Shortcut => draw_recorder(m.lang, m.recorder, mut v, c)
                 }
             }
             // A press between the rows stays in the popover, and the wheel moves its list.
@@ -135,7 +135,7 @@ priv fn draw_rows(m: Menu, mut v: ui.View<Msg>, ruled: bool, c: look.Colors) {
     v.rect("top", ui.Box { h: .Fixed(look.POPOVER_PAD) })
     if n == 0 {
         v.row("none", ui.Box { h: .Fixed(look.POPOVER_ROW_H), align: .Center, pad: ui.Insets.xy(SPINE, 0.0) }) { mut v =>
-            line(mut v, "text", "No matching actions", .Fill, look.TYPE_BODY, ui.FACE_REGULAR, c.faint)
+            line(mut v, "text", words.tr(m.lang, "No matching actions"), .Fill, look.TYPE_BODY, ui.FACE_REGULAR, c.faint)
         }
     }
     for at in m.scroll..std.num.min(m.scroll + PAGE, n) {
@@ -153,7 +153,7 @@ priv fn draw_rows(m: Menu, mut v: ui.View<Msg>, ruled: bool, c: look.Colors) {
     rule(mut v, "over query", if ruled { 0.0 } else { SPINE }, c)
     v.row("query", ui.Box { h: .Fixed(INPUT_H), align: .Center, pad: ui.Insets.xy(SPINE, 0.0) }) { mut v =>
         let style = field_style(mut v, look.TYPE_BODY, m.query.value.is_empty(), c)
-        v.text_field("filter", "Filter actions…", m.query, ui.FieldSpec { h: .Fixed(20.0), style }) { move change => .Query(move change) }
+        v.text_field("filter", words.tr(m.lang, "Filter actions…"), m.query, ui.FieldSpec { h: .Fixed(20.0), style }) { move change => .Query(move change) }
         v.on_input { move e =>
             if pressed(e) is .Some(press) && m.takes(press) { .Send(.Press(press)) } else { .Pass }
         }
@@ -206,13 +206,13 @@ priv fn footer<Msg>(mut v: ui.View<Msg>, c: look.Colors, hints: |mut ui.View<Msg
     v.row("footer", ui.Box { h: .Fixed(INPUT_H), align: .Center, pad: ui.Insets.xy(SPINE, 0.0) }) { mut v => hints(mut v) }
 }
 
-priv fn draw_alias(a: AliasEditor, mut v: ui.View<Msg>, c: look.Colors) {
-    named(mut v, a.named, if a.current.is_empty() { "Set Alias" } else { "Edit Alias" }, c)
+priv fn draw_alias(lang: words.Lang, a: AliasEditor, mut v: ui.View<Msg>, c: look.Colors) {
+    named(mut v, a.named, if a.current.is_empty() { words.tr(lang, "Set Alias") } else { words.tr(lang, "Edit Alias") }, c)
     v.col("entry", ui.Box { pad: ui.Insets.xy(SPINE, 0.0) }) { mut v =>
         let well = v.style(ui.Style { bg: .Some(c.fill_2), radius: look.FIELD_RADIUS, border_w: 1.0, border: .Some(c.accent_rim) })
         v.row("well", ui.Box { h: .Fixed(look.POPOVER_ROW_H), align: .Center, style: well, pad: ui.Insets.xy(look.FIELD_PAD_X, 0.0) }) { mut v =>
             let style = field_style(mut v, look.TYPE_LABEL, a.field.value.is_empty(), c)
-            v.text_field("alias", "Alias, e.g. ${alias_example(a.named.title)} (comma-separated)", a.field, ui.FieldSpec { h: .Fixed(20.0), style }) { move change => .AliasText(move change) }
+            v.text_field("alias", words.fill(lang, "Alias, e.g. {1} (comma-separated)", [alias_example(a.named.title)]), a.field, ui.FieldSpec { h: .Fixed(20.0), style }) { move change => .AliasText(move change) }
         }
     }
     if !a.note.is_empty() {
@@ -222,32 +222,32 @@ priv fn draw_alias(a: AliasEditor, mut v: ui.View<Msg>, c: look.Colors) {
     }
     v.rect("under entry", ui.Box { h: .Fixed(SPINE) })
     footer(mut v, c) { mut v =>
-        if !a.current.is_empty() { hint(mut v, "remove", "Remove", "⌘⌫", c, .AliasRemove) }
+        if !a.current.is_empty() { hint(mut v, "remove", words.tr(lang, "Remove"), "⌘⌫", c, .AliasRemove) }
         v.spacer("space", .Fill, .Fixed(1.0))
-        hint(mut v, "cancel", "Cancel", "Esc", c, .AliasCancel)
+        hint(mut v, "cancel", words.tr(lang, "Cancel"), "Esc", c, .AliasCancel)
         v.spacer("apart", .Fixed(HINTS_APART), .Fixed(1.0))
-        hint(mut v, "save", "Save", "↵", c, .AliasSave)
+        hint(mut v, "save", words.tr(lang, "Save"), "↵", c, .AliasSave)
     }
 }
 
-priv fn draw_recorder(r: Recorder, mut v: ui.View<Msg>, c: look.Colors) {
+priv fn draw_recorder(lang: words.Lang, r: Recorder, mut v: ui.View<Msg>, c: look.Colors) {
     named(mut v, r.named, "", c)
     let chord: view str = if r.offered is .Some(o) { o.label } else if !r.held.is_empty() { r.held } else { r.existing }
     let lit = !r.held.is_empty() || r.offered.is_some()
     v.col("body", ui.Box { h: .Fixed(RECORDER_BODY_H), gap: 8.0, align: .Center, justify: .Center, pad: ui.Insets.xy(SPINE, 0.0) }) { mut v =>
-        if chord.is_empty() { line(mut v, "prompt", "Press a shortcut", .Hug, look.TYPE_UI, ui.FACE_REGULAR, c.dim) } else { caps(mut v, "chord", chord, lit, c) }
+        if chord.is_empty() { line(mut v, "prompt", words.tr(lang, "Press a shortcut"), .Hug, look.TYPE_UI, ui.FACE_REGULAR, c.dim) } else { caps(mut v, "chord", chord, lit, c) }
         if !r.note.is_empty() {
             let plain = r.offered is .Some(o) && o.replaces
             line(mut v, "note", r.note, .Hug, look.TYPE_UI, ui.FACE_REGULAR, if plain { c.ink } else { c.warn })
         }
     }
     footer(mut v, c) { mut v =>
-        if !r.existing.is_empty() && r.offered.is_none() { hint(mut v, "delete", "Delete", "⌫", c, .ShortcutRemove) }
+        if !r.existing.is_empty() && r.offered.is_none() { hint(mut v, "delete", words.tr(lang, "Delete"), "⌫", c, .ShortcutRemove) }
         v.spacer("space", .Fill, .Fixed(1.0))
-        hint(mut v, "cancel", "Cancel", "⎋", c, .ShortcutCancel)
+        hint(mut v, "cancel", words.tr(lang, "Cancel"), "⎋", c, .ShortcutCancel)
         if r.offered is .Some(o) {
             v.spacer("apart", .Fixed(HINTS_APART), .Fixed(1.0))
-            hint(mut v, "confirm", if o.replaces { "Replace" } else { "Bind" }, "↵", c, .ShortcutConfirm)
+            hint(mut v, "confirm", if o.replaces { words.tr(lang, "Replace") } else { words.tr(lang, "Bind") }, "↵", c, .ShortcutConfirm)
         }
     }
 }
@@ -268,14 +268,14 @@ pub fn draw_open_with(o: OpenWith, mut v: ui.View<OpenWithMsg>, c: look.Colors) 
     let first = if o.selected < shown { 0 } else { std.num.min(o.selected + 1 - shown, n - shown) }
     v.stack("open with", ui.Box { h: .Fill }) { mut v =>
         let scrim = v.style(ui.Style { font: ui.Font.sized(0.0, ui.FACE_REGULAR), bg: .Some(ui.Color.from_rgb(0x000000, 0.25)), hover_bg: .Some(ui.Color.from_rgb(0x000000, 0.25)), pressed_bg: .Some(ui.Color.from_rgb(0x000000, 0.25)), pad: ui.Insets.zero() })
-        v.button_box("outside", "Close", .Fill, .Fill, scrim, .Outside)
+        v.button_box("outside", words.tr(o.lang, "Close"), .Fill, .Fill, scrim, .Outside)
         v.col("middle", ui.Box { h: .Fill, justify: .Center, align: .Center }) { mut v =>
             let surface = v.style(ui.Style {
                 bg: .Some(c.popover), radius: look.SHEET_RADIUS, squircle: true, border_w: look.RULE_W, border: .Some(c.popover_rim),
                 shadow_blur: 28.0, shadow_dy: 12.0, shadow_alpha: c.shadow,
             })
             v.col("card", ui.Box { w: .Fixed(CARD_W), style: surface, pad: ui.Insets { left: 10.0, top: 13.0, right: 10.0, bottom: 10.0 } }) { mut v =>
-                centred(mut v, "title", "Open In…", look.TYPE_HEADLINE, look.WEIGHT_HEADLINE, c.title)
+                centred(mut v, "title", words.tr(o.lang, "Open In…"), look.TYPE_HEADLINE, look.WEIGHT_HEADLINE, c.title)
                 centred(mut v, "file", o.file_name, look.TYPE_UI, ui.FACE_REGULAR, c.dim)
                 v.rect("over filter", ui.Box { h: .Fixed(5.0) })
                 v.col("filter", ui.Box { pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
@@ -283,14 +283,14 @@ pub fn draw_open_with(o: OpenWith, mut v: ui.View<OpenWithMsg>, c: look.Colors) 
                     v.row("well", ui.Box { h: .Fixed(32.0), gap: 8.0, align: .Center, style: well, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
                         symbol(mut v, "magnifyingglass", c.faint)
                         let style = field_style(mut v, look.TYPE_UI, o.query.value.is_empty(), c)
-                        v.text_field("apps", "Filter apps…", o.query, ui.FieldSpec { h: .Fixed(20.0), style }) { move change => .Query(move change) }
+                        v.text_field("apps", words.tr(o.lang, "Filter apps…"), o.query, ui.FieldSpec { h: .Fixed(20.0), style }) { move change => .Query(move change) }
                         v.on_input { move e =>
                             if pressed(e) is .Some(press) && o.takes(press) { .Send(.Press(press)) } else { .Pass }
                         }
                     }
                 }
                 v.rect("under filter", ui.Box { h: .Fixed(10.0) })
-                if n == 0 { centred(mut v, "none", "No matching apps", look.TYPE_UI, ui.FACE_REGULAR, c.faint) }
+                if n == 0 { centred(mut v, "none", words.tr(o.lang, "No matching apps"), look.TYPE_UI, ui.FACE_REGULAR, c.faint) }
                 for at in first..first + shown {
                     let app = o.apps[o.found[at].to_u64()]
                     let selected = at == o.selected
@@ -301,14 +301,14 @@ pub fn draw_open_with(o: OpenWith, mut v: ui.View<OpenWithMsg>, c: look.Colors) 
                             v.describe(if selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, app.name)
                             v.icon("icon", app.path, ui.Size { w: 20.0, h: 20.0 }, ui.IconSpec { kind: .File, tint: .Native(1.0) })
                             line(mut v, "name", app.name, .Fill, look.TYPE_UI, ui.FACE_REGULAR, if selected { c.title } else { c.ink })
-                            if app.is_default { line(mut v, "default", "Default", .Hug, look.TYPE_MICRO, ui.FACE_REGULAR, if selected { c.dim } else { c.faint }) }
+                            if app.is_default { line(mut v, "default", words.tr(o.lang, "Default"), .Hug, look.TYPE_MICRO, ui.FACE_REGULAR, if selected { c.dim } else { c.faint }) }
                         }
                     }
                 }
                 v.rect("over hints", ui.Box { h: .Fixed(14.0) })
                 v.row("hints", ui.Box { h: .Fixed(20.0), gap: look.FOOTER_GAP, align: .Center, justify: .Center }) { mut v =>
-                    for (keys, label) in [("↑↓", "Select"), ("↵", "Open"), ("⎋", "Close")] {
-                        v.row(label, ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                    for (keys, label) in [("↑↓", words.tr(o.lang, "Select")), ("↵", words.tr(o.lang, "Open")), ("⎋", words.tr(o.lang, "Close"))] {
+                        v.row(keys, ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
                             caps(mut v, "caps", keys, false, c)
                             line(mut v, "label", label, .Hug, look.TYPE_UI, look.WEIGHT_HINT, c.faint)
                         }

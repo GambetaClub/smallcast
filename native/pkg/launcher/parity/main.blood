@@ -30,10 +30,10 @@ priv fn answer(op: std.json.Value, mut session: Session) -> std.json.Value needs
         return rows(l, whole(op, "now")?)
     }
     if name == "unfiltered" {
-        let l = launcher.Lists { commands: launcher.commands(), ..lists(op.get("lists")?)? }
+        let l = launcher.Lists { commands: launcher.commands(.English), ..lists(op.get("lists")?)? }
         return list([string(l.entry(item).key()) for item in l.unfiltered(launcher.Settings {})])
     }
-    if name == "commands" { return list([command(c) for c in launcher.commands()]) }
+    if name == "commands" { return list([command(c) for c in launcher.commands(.English)]) }
     if name == "new" {
         let recents = rank.Recents { items: [rank.Recent { key: text(r, "key")?, at_ms: whole(r, "at_ms")? } for r in each(op, "recents")?] }
         session.out.clear()
@@ -58,7 +58,7 @@ priv fn rows(l: launcher.Lists, now: u64) -> std.json.Value {
     for i in 0..l.clipboard.len() { items.push(.Clipboard(i)) }
     for i in 0..l.files.len() { items.push(.File(i)) }
     for i in 0..l.skills.len() { items.push(.Skill(i)) }
-    list([row(l.row(item, .None, now)) for item in items])
+    list([row(l.row(.English, item, .None, now)) for item in items])
 }
 
 priv fn row(r: launcher.Row) -> std.json.Value {
@@ -94,7 +94,7 @@ priv fn state(s: Session, now: u64) -> std.json.Value {
         ("view", view(l.view)), ("mode", string(std.text.show(l.mode))), ("query", string(l.query)), ("selected", number(l.selected)),
         ("rows", list([if l.row(i, now) is .Some(r) { row(r) } else { .Null } for i in 0..l.len()])),
         ("items", list([if l.item(i) is .Some(item) { string("$item") } else { .Null } for i in 0..l.len()])),
-        ("label", string(l.mode.label())), ("placeholder", string(l.mode.placeholder())), ("message", string(l.message)), ("error", string(l.error)),
+        ("label", string(l.mode.label(l.lang))), ("placeholder", string(l.mode.placeholder(l.lang))), ("message", string(l.message)), ("error", string(l.error)),
         ("question", string(l.question())), ("empty", strings([empty.title.clone(), empty.hint.clone()])),
         ("preview", preview),
         ("tick", if l.next_tick() is .Some(at) { number(at) } else { .Null }),
@@ -212,7 +212,7 @@ priv fn input(v: std.json.Value) -> launcher.Input fails { std.NotFound } {
         "Done" => .Done(number),
         "Declined" => .Declined(number),
         "UpToDate" => .UpToDate { number, version: text(v, "version")? },
-        "Failed" => .Failed { number, why: text(v, "why")? },
+        "Failed" => .Failed { number, why: words.raw(text(v, "why")?) },
         _ => fail std.NotFound {},
     }
 }
@@ -240,7 +240,7 @@ priv fn lists(v: std.json.Value) -> launcher.Lists fails { std.NotFound } {
             id: text(q, "id")?, name: text(q, "name")?, keyword: maybe(q, "keyword"), url: text(q, "url")?
             open_in: open_in(text(q, "open_in")?), created_at: "", updated_at: "", deleted: false, rev: 1, extra: [],
         } for q in each(v, "quicklinks")?]
-        apps: [launcher.App { name: text(a, "name")?, path: text(a, "path")? } for a in each(v, "apps")?]
+        apps: [launcher.App { name: text(a, "name")?, english: text(a, "name")?, path: text(a, "path")? } for a in each(v, "apps")?]
         clipboard: [store.ClipboardEntry {
             id: text(c, "id")?, text: text(c, "text")?, copied_at: text(c, "copied_at")?, char_count: whole(c, "char_count")?, extra: [],
         } for c in each(v, "clipboard")?]

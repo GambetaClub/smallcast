@@ -151,7 +151,7 @@ priv fn draw_search(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
     let place = look.header_box()
     if p.label.is_empty() { place.pad.left = look.SEARCH_X - look.BORDER }
     v.row("search", place) { mut v =>
-        if p.label == "Files" { draw_scope(p, mut v, c) } else if !p.label.is_empty() { look.back(mut v, c, .CloseChip) }
+        if p.launcher.mode == .Files || p.launcher.mode == .Screenshots { draw_scope(p, mut v, c) } else if !p.label.is_empty() { look.back(mut v, p.lang, c, .CloseChip) }
         look.search_field(mut v, "query", p.hint, p.query, c) { move change => Msg.Edit(move change) }
         v.on_input { move e =>
             if !(e.kind is .Key { .. }) || !(e.mods.cmd || e.mods.opt) { return .Pass }
@@ -358,9 +358,8 @@ priv fn draw_accessories(mut v: ui.View<Msg>, c: look.Colors, s: Shown, chosen: 
 
 /// The name and, where `noted`, what there is to say about it on the same line.
 priv fn draw_words(mut v: ui.View<Msg>, c: look.Colors, s: Shown, chosen: bool, room: f32, font: ui.Font, noted: bool) {
-    // An app's path tells nothing that its name does not, and the keyword has its own cap.
-    let echoes = !s.row.keyword.is_empty() && s.row.subtitle.starts_with("keyword: ") && s.row.subtitle.ends_with(s.row.keyword)
-    let note: view str = if !noted || s.row.mark == .App || echoes { "" } else { s.row.subtitle }
+    // An app's path tells nothing that its name does not, and a snippet's keyword has its own cap.
+    let note: view str = if !noted || s.row.mark is .App | .Snippet | .Sensitive { "" } else { s.row.subtitle }
     let limit = if !noted {
         room
     } else if note.is_empty() {
@@ -464,7 +463,7 @@ priv fn draw_footer(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
         for i in from..p.hints.len() {
             if i > from { v.spacer(APART[i], .Fixed(look.FOOTER_GAP), .Fixed(1.0)) }
             let hint = p.hints[i]
-            v.row(hint.label, ui.Box { w: .Fixed(hint_w(mut v, hint)), align: .Center }) { mut v =>
+            v.row_ix(i, ui.Box { w: .Fixed(hint_w(mut v, hint)), align: .Center }) { mut v =>
                 if hint.keys == "⌘K" { v.on_click(.Actions) }
                 look.hint(mut v, hint.label, hint.keys, hint.keys == "↵", c)
             }
@@ -487,7 +486,7 @@ priv fn draw_preview(p: Palette, mut v: ui.View<Msg>, c: look.Colors, preview: l
     let pad = ui.Insets { left: 16.0, top: COMPACT_LEAD, right: look.SPINE_X - look.BORDER, bottom: COMPACT_LEAD }
     v.col("preview", ui.Box { h: .Fill, gap: 12.0, pad }) { mut v =>
         match preview {
-            .Nothing => v.text_box("nothing", "No selection", .Fill, .Hug, faint)
+            .Nothing => v.text_box("nothing", words.tr(p.lang, "No selection"), .Fill, .Hug, faint)
             .Screenshot { path, name: title, parent, facts } => {
                 draw_large(p, mut v, c, path, title)
                 v.col("facts", ui.Box { gap: 2.0 }) { mut v =>
@@ -506,8 +505,8 @@ priv fn draw_preview(p: Palette, mut v: ui.View<Msg>, c: look.Colors, preview: l
                 v.scroll("page", ui.Box { h: .Fill, style: page, pad: ui.Insets.xy(12.0, 12.0) }) { mut v =>
                     match p.body {
                         .Some(b) if b.0 == path && !b.1.is_empty() => v.text("body", b.1, ink(mut v, ui.Font.sized(11.5, ui.FACE_MONO), c.ink))
-                        .Some(b) if b.0 == path => v.text_box("none", "(empty body)", .Fill, .Hug, faint)
-                        _ => v.text_box("none", "Loading…", .Fill, .Hug, faint)
+                        .Some(b) if b.0 == path => v.text_box("none", words.tr(p.lang, "(empty body)"), .Fill, .Hug, faint)
+                        _ => v.text_box("none", words.tr(p.lang, "Loading…"), .Fill, .Hug, faint)
                     }
                 }
             }
@@ -548,7 +547,7 @@ priv fn draw_screen(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
             if p.preferences is .Some(f) {
                 v.scope("preferences", { move m => Msg.Preferences(move m) }) { mut v => preferences.draw(f, mut v) }
             } else {
-                look.screen(mut v, "screen", "Preferences", c, Msg.Back) { mut v => look.note(mut v, "refusal", p.refusal, c) }
+                look.screen(mut v, p.lang, "screen", words.tr(p.lang, "Preferences"), c, Msg.Back) { mut v => look.note(mut v, "refusal", p.refusal, c) }
             }
         }
         if p.form is .Some(f) { v.scope("item", { move m => Msg.Form(move m) }) { mut v => forms.draw(f, mut v) } }
@@ -574,7 +573,7 @@ priv fn bind_scroll(p: Palette, mut v: ui.View<Msg>) {
 
 priv fn draw_question(p: Palette, mut v: ui.View<Msg>, c: look.Colors, name: str) {
     v.key(.Enter, PLAIN, .Give)
-    look.screen(mut v, "ask", "$name?", c, Msg.Key { key: .Escape, mods: launcher.Mods {} }) { mut v =>
+    look.screen(mut v, p.lang, "ask", words.fill(p.lang, "{1}?", [name.clone()]), c, Msg.Key { key: .Escape, mods: launcher.Mods {} }) { mut v =>
         look.field(mut v, "answer", name, p.answer, c) { move change => Msg.Answer(move change) }
     }
 }

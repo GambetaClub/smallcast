@@ -32,6 +32,7 @@ priv struct Keeper {
     store: Option<store.Store> = .None
     clipboard: Option<store.Clipboard> = .None
     trained_ms: u64 = 0
+    names: Names = Names {}
     /// Why nothing may be saved, if so.
     refusal: str = ""
 }
@@ -65,10 +66,11 @@ pub fn keep(desk: Desk, start: Start) needs { Files, rank.Libm, NativeSys, std.s
 
 /// Answers without a data folder: the lists of the user's own data are empty, and nothing is written.
 priv fn keep_nothing(desk: Desk, why: str) needs { std.sys.Fs, NativeSys } {
+    let names = Names {}
     while (try desk.chores.recv()) is .Ok(chore) {
         match chore {
             .Ask { request } => desk.reply(.Step(match request {
-                .LoadLists { number } => .Lists { number, snippets: [], quicklinks: [], apps: installed_apps(desk.home), settings: launcher.Settings {} }
+                .LoadLists { number } => .Lists { number, snippets: [], quicklinks: [], apps: installed_apps(desk.home, mut names, desk.language()), settings: launcher.Settings {} }
                 .LoadUsage { number } => .Usage { number, scores: Map.new<str, f32>() }
                 .LoadClipboard { number } => .Clipboard { number, entries: [] }
                 other => .Done(number_of(other))
@@ -83,7 +85,7 @@ priv fn keep_nothing(desk: Desk, why: str) needs { std.sys.Fs, NativeSys } {
 
 priv fn report(desk: Desk, damaged: Option<store.Damaged>) needs { NativeSys } {
     if damaged is .Some(d) {
-        desk.reply(.Step(.Notice("${file_name(d.path)} could not be read (${d.why}), so it starts empty. The old file is kept as ${file_name(d.kept_as)}.")))
+        desk.reply(.Step(.Notice(words.fill(desk.language(), "{1} could not be read ({2}), so it starts empty. The old file is kept as {3}.", [file_name(d.path), d.why.clone(), file_name(d.kept_as)]))))
     }
 }
 
@@ -121,7 +123,7 @@ priv fn Keeper.take_store(mut k: Keeper, desk: Desk) -> store.Store needs { std.
     if std.mem.take(mut k.store) is .Some(s) { return s }
     let s = store.open(k.folder, k.home)?
     if s.damaged is .Some(d) {
-        k.refusal = "${file_name(d.path)} could not be read (${d.why}) and is kept as ${file_name(d.kept_as)}. No snippet, quicklink or setting is saved now. The next start goes on with default settings."
+        k.refusal = words.fill(desk.language(), "{1} could not be read ({2}) and is kept as {3}. No snippet, quicklink or setting is saved now. The next start goes on with default settings.", [file_name(d.path), d.why.clone(), file_name(d.kept_as)])
         desk.reply(.Refusing { why: k.refusal.clone() })
     }
     s
@@ -142,9 +144,9 @@ priv fn Keeper.keep_item(mut k: Keeper, request: forms.Request, desk: Desk) -> O
     } catch {
         Refused { why } => why
         store.Corrupt { path, why } => "$path: $why"
-        store.Missing { .. } => "it is already gone"
+        store.Missing { .. } => words.tr(desk.language(), "it is already gone")
         std.sys.IoError { kind, path } => "$path: $kind"
-        std.os.Errno { .. } => "no random number for a new entry"
+        std.os.Errno { .. } => words.tr(desk.language(), "no random number for a new entry")
     }
     .Some(refusal(request, why))
 }
@@ -178,7 +180,7 @@ priv fn Keeper.prefer(mut k: Keeper, request: preferences.Request, desk: Desk) n
         Refused { why } => why
         store.Corrupt { path, why } => "$path: $why"
         std.sys.IoError { kind, path } => "$path: $kind"
-        std.os.Errno { .. } => "no random number for a new entry"
+        std.os.Errno { .. } => words.tr(desk.language(), "no random number for a new entry")
     }
     desk.reply(.Preferences(.Failed { request: request.clone(), why }))
 }
@@ -256,10 +258,10 @@ priv fn Keeper.clear_log(k: Keeper) -> reports.Msg needs { std.sys.Fs } {
 
 priv fn Keeper.answer(mut k: Keeper, request: launcher.Request, desk: Desk) -> launcher.Input needs { Files, NativeSys, rank.Libm } {
     try { k.serve(request, desk)? } catch {
-        Refused { why } => .Failed { number: number_of(request), why }
-        store.Corrupt { path, why } => .Failed { number: number_of(request), why: "$path: $why" }
-        store.Missing { .. } => .Failed { number: number_of(request), why: "it is already gone" }
-        std.sys.IoError { kind, path } => .Failed { number: number_of(request), why: "$path: $kind" }
+        Refused { why } => .Failed { number: number_of(request), why: words.raw(why) }
+        store.Corrupt { path, why } => .Failed { number: number_of(request), why: words.raw("$path: $why") }
+        store.Missing { .. } => .Failed { number: number_of(request), why: words.said("it is already gone", []) }
+        std.sys.IoError { kind, path } => .Failed { number: number_of(request), why: words.raw("$path: $kind") }
     }
 }
 
@@ -292,7 +294,7 @@ priv fn Keeper.serve(mut k: Keeper, request: launcher.Request, desk: Desk) -> la
             desk.places.with { mut p => p = Places { screenshots: s.config.screenshot_dirs.clone() } }
             if k.refusal.is_empty() { desk.reply(.Config(s.config.clone())) }
             let settings = launcher.Settings { show_snippets: s.config.show_snippets_inline, show_quicklinks: s.config.show_quicklinks_inline, recommend: s.config.enable_recommendations }
-            .Lists { number, snippets: s.snippets()?, quicklinks: s.quicklinks()?, apps: installed_apps(k.home), settings }
+            .Lists { number, snippets: s.snippets()?, quicklinks: s.quicklinks()?, apps: installed_apps(k.home, mut k.names, desk.language()), settings }
         }
         .DeleteSnippet { number, id } => {
             s.delete_snippet(id)?

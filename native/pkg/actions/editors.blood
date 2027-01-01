@@ -51,12 +51,12 @@ pub fn Menu.alias_result(mut m: Menu, move result: AliasResult) {
         .Save | .Unchanged => m.close()
         .Clear => if m.alias.current.is_empty() {
             m.alias.field.set("")
-            m.alias.note = "Type an alias first"
+            m.alias.note = words.tr(m.lang, "Type an alias first")
         } else {
             m.close()
         }
-        .Taken { alias, owner } => m.alias_note("\"$alias\" already opens $owner")
-        .TooLong { alias, max } => m.alias_note("\"$alias\" is too long (max $max bytes)")
+        .Taken { alias, owner } => m.alias_note(words.fill(m.lang, "\"{1}\" already opens {2}", [alias, owner]))
+        .TooLong { alias, max } => m.alias_note(words.fill(m.lang, "\"{1}\" is too long (max {2} bytes)", [alias, "$max"]))
     }
 }
 

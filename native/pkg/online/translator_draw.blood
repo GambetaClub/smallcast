@@ -84,7 +84,7 @@ priv fn language_bar(t: Translator, mut v: ui.View<TranslateMsg>, c: look.Colors
             pill(mut v, "swap", "arrow.left.arrow.right", "", c, .Swap)
             v.row("to", ui.Box { w: .Fixed(HALF - 16.0), justify: .Center }) { mut v => pill(mut v, "pill", "globe", language_name(t.to), c, .Languages { target: true }) }
         }
-        v.row("header", ui.Box { w: .Hug, ..look.header_box() }) { mut v => look.back(mut v, c, .Close) }
+        v.row("header", ui.Box { w: .Hug, ..look.header_box() }) { mut v => look.back(mut v, .English, c, .Close) }
     }
 }
 

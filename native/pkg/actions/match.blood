@@ -35,7 +35,9 @@ priv fn word_starts(raw: str) -> u64 {
 /// The byte as the query has it: titles are matched without a lower-case copy of each.
 priv fn folded(s: str, i: u64) -> u8 {
     let b = s.byte(i)
-    if b >= 'A' && b <= 'Z' { b + 32 } else { b }
+    // 0xC3 begins À to Þ in UTF-8, and × stands among them.
+    let accented = b >= 0x80 && b <= 0x9E && b != 0x97 && i > 0 && s.byte(i - 1) == 0xC3
+    if (b >= 'A' && b <= 'Z') || accented { b + 32 } else { b }
 }
 
 priv fn starts_word(mask: u64, at: u64) -> bool { at < 64 && ((mask >> at) & 1) != 0 }

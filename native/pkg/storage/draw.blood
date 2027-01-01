@@ -38,7 +38,7 @@ fn fit<Msg>(mut v: ui.View<Msg>, text: str, w: f32, size: f32, face: u8) -> str 
 /// A header with a title in place of the search field, and beside it what the list adds up to.
 fn titled<Msg>(mut v: ui.View<Msg>, title: str, sum: str, size: f32, face: u8, c: look.Colors, move close: Msg) {
     v.row("header", look.header_box()) { mut v =>
-        look.back(mut v, c, move close)
+        look.back(mut v, .English, c, move close)
         let name = look.text_style(mut v, size, face, c.title_selected)
         let quiet = look.text_style(mut v, look.TYPE_UI, ui.FACE_REGULAR, c.dim)
         v.text_box("title", title, .Fill, .Hug, name)
@@ -90,7 +90,7 @@ priv fn Storage.draw_map(s: Storage, mut v: ui.View<Input>, c: look.Colors, ligh
     v.key(.Char('c'), ui.Mods { cmd: true, shift: true }, Input.CopyPath)
     v.stack("body", ui.Box { h: .Fixed(BODY_H) }) { mut v =>
         v.row("header", look.header_box()) { mut v =>
-            look.back(mut v, c, Input.Back)
+            look.back(mut v, .English, c, Input.Back)
             let spec = look.search_spec(mut v, s.query.is_empty(), c)
             v.field("query", "Filter files and folders…", s.query, spec) { move text => Input.Typed { text } }
             look.no_ring(mut v, "query")

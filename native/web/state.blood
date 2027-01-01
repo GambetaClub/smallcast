@@ -80,7 +80,7 @@ priv fn Session.subject(s: Session) -> str {
     match m.screen {
         .Monitor => "System Monitor"
         .Processes => if m.selected < m.rows.len() { m.processes[m.rows[m.selected]].name.clone() } else { "Processes" }
-        .None => if l.row(l.selected, s.now) is .Some(r) { r.title } else { l.mode.label() }
+        .None => if l.row(l.selected, s.now) is .Some(r) { r.title } else { l.mode.label(l.lang) }
     }
 }
 
@@ -110,7 +110,7 @@ fn Session.describe(mut s: Session) -> std.json.Value {
     let empty = l.empty()
     object([
         ("view", string(view_name(l.view))), ("mode", string(std.text.show(l.mode).replace("Mode.", ""))), ("shade", string(std.text.lower(p.shade.name())))
-        ("query", string(l.query)), ("selected", number(l.selected)), ("label", string(l.mode.label()))
+        ("query", string(l.query)), ("selected", number(l.selected)), ("label", string(l.mode.label(l.lang)))
         ("rows", if listed { list([if l.row(i, s.now) is .Some(r) { row(p, i, r) } else { .Null } for i in 0..l.len()]) } else { list([]) })
         ("title", string(empty.title)), ("hint", string(empty.hint))
         ("message", string(if l.message.is_empty() { p.monitor.toast } else { l.message })), ("question", string(l.question())), ("error", string(l.error)), ("outcome", string(outcome)), ("news", list(move news))

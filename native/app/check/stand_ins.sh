@@ -8,7 +8,8 @@ stand_in() {
   { printf '#!/bin/sh\nPATH=/usr/bin:/bin\necho "%s $*" >> "$HOME/ran.log"\n' "$(basename "$1")"; cat; } > "$1"
   chmod +x "$1"
 }
-for name in open osascript pmset; do stand_in "$bin/$name" < /dev/null; done
+for name in osascript pmset; do stand_in "$bin/$name" < /dev/null; done
+echo '[ ! -e "$HOME/refuse" ]' | stand_in "$bin/open"
 echo 'exit 1' | stand_in "$bin/defaults"
 # The backup talks to a remote in the same home folder, so it gets the real git.
 stand_in "$bin/git" <<'EOF'

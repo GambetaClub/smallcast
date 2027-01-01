@@ -6,6 +6,7 @@ pub struct AppChoice { pub name: str, pub path: str, pub is_default: bool = fals
 
 /// The card that picks the app to open a file with. The app lists the candidates before it opens it.
 pub struct OpenWith {
+    pub lang: words.Lang = .English,
     pub open: bool = false,
     pub file_name: str = "",
     pub apps: Vec<AppChoice> = [],

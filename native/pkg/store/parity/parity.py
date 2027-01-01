@@ -829,18 +829,19 @@ def last_backup_kept_apart(base):
     check(told() == {"last_synced_ms": 7, "last_error": None}, "a damaged one is in the way")
 
 
-def themes(base):
+def choices(base):
     root = put(base, {"config.json": CONFIG})
     asked = [{"op": "damaged"}, {"op": "config"}, {"op": "set_config", "remote": "r"}]
-    for saved, want in (None, None), ("blood", "blood"), ("aurora", "aurora"), (7, None), ({"name": "blood"}, None):
-        put(base, {"config.json": CONFIG | ({} if saved is None else {"theme": saved})})
-        damaged, config, changed = results_of(BLOOD, base, asked)
-        check(damaged is None and config.get("theme") == changed.get("theme") == want, f"{saved!r}: {damaged} {config}")
-        check(json.loads((root / "config.json").read_text()) == changed and changed["backup"]["remote"] == "r", f"{saved!r}: not saved")
+    for key, known in ("theme", "blood"), ("language", "es"):
+        for saved, want in (None, None), (known, known), ("aurora", "aurora"), (7, None), ({"name": known}, None):
+            put(base, {"config.json": CONFIG | ({} if saved is None else {key: saved})})
+            damaged, config, changed = results_of(BLOOD, base, asked)
+            check(damaged is None and config.get(key) == changed.get(key) == want, f"{key} {saved!r}: {damaged} {config}")
+            check(json.loads((root / "config.json").read_text()) == changed and changed["backup"]["remote"] == "r", f"{key} {saved!r}: not saved")
 
 
 DAMAGE = [
-    themes,
+    choices,
     last_backup_kept_apart,
     in_two_files, interrupted_move, one_list_damaged, looked_at_during_moves,
     truncated, empty, missing_required, lone_surrogate, missing_optional, unknown_fields, half_written_temp, read_only,

@@ -33,6 +33,18 @@ pub struct Action {
     pub asks: bool
 }
 
+pub fn action(lang: words.Lang, id: Id, name: |words.Lang| -> str, icon: str, shortcut: str, keywords: str, group: u8) -> Action {
+    let a = Action { id, title: "", icon: icon.clone(), shortcut: shortcut.clone(), keywords: keywords.clone(), group, dangerous: is_dangerous(id), asks: id == .Uninstall }
+    a.rename(lang, name)
+    a
+}
+
+/// Outside English the filter also finds it by its English title.
+pub fn Action.rename(mut a: Action, lang: words.Lang, name: |words.Lang| -> str) {
+    a.title = name(lang)
+    if lang != .English { a.keywords = "${name(.English)} ${a.keywords}" }
+}
+
 pub fn is_dangerous(id: Id) -> bool {
     match id {
         .Quit | .ForceQuit | .Uninstall | .ClearShortcut | .ClearAlias | .DeleteClip | .ClearClips | .DeleteSnippet | .DeleteQuicklink | .Trash | .StackClear | .Exclude | .QuitProcess | .KillProcess => true,

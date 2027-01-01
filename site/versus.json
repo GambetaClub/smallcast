@@ -38,13 +38,13 @@
     },
     {
       "tab": "Size", "label": "Download", "says": "has the smaller download", "group": "sizes", "reads": "amount",
-      "unit": "MB", "digits": 1, "better": "lower", "date": "2026-12-31",
-      "smallcast": { "value": 4.4, "version": "0.5.1" }, "Switchblade": { "value": 9.7, "version": "0.1.21" }
+      "unit": "MB", "digits": 1, "better": "lower", "date": "2027-01-01",
+      "smallcast": { "value": 4.5, "version": "0.6.0" }, "Switchblade": { "value": 10.4, "version": "0.1.40" }
     },
     {
       "tab": "Size", "label": "App on disk", "says": "takes less disk space", "group": "sizes", "reads": "amount",
-      "unit": "MB", "digits": 1, "better": "lower", "date": "2026-12-31",
-      "smallcast": { "value": 8.8, "version": "0.5.1" }, "Switchblade": { "value": 16.0, "version": "0.1.21" }
+      "unit": "MB", "digits": 1, "better": "lower", "date": "2027-01-01",
+      "smallcast": { "value": 9.1, "version": "0.6.0" }, "Switchblade": { "value": 17.6, "version": "0.1.40" }
     }
   ],
   "appears": { "unit": "ms", "digits": 1, "smallcast": 35.7, "Switchblade": 33.3 },
@@ -52,7 +52,7 @@
     "dates": ["2026-12-28", "2026-12-29"],
     "rows": [
       { "label": "Memory while hidden, after use", "detail": "4 processes before, 1 after", "reads": "amount", "unit": "MB", "digits": 0, "about": true, "before": 423, "after": [71, 82] },
-      { "label": "App on disk", "detail": "after, with the updater", "reads": "amount", "unit": "MB", "digits": 1, "before": 16.4, "after": 8.8 },
+      { "label": "App on disk", "detail": "after, with the updater", "reads": "amount", "unit": "MB", "digits": 1, "before": 16.4, "after": 9.1 },
       { "label": "A letter, to the final list", "reads": "speed", "unit": "ms", "digits": 0, "before": 59, "after": 27 },
       { "label": "A letter, to the first change", "reads": "speed", "unit": "ms", "digits": 0, "before": 27, "after": 14 },
       { "label": "Opening the panel", "reads": "speed", "unit": "ms", "digits": 0, "before": 25, "after": 28 }

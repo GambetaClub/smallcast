@@ -4,5 +4,6 @@ Package {
     deps: [
         Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
         Dep { name: "store", source: .Path { path: "../store" } }
+        Dep { name: "words", source: .Path { path: "../words" } }
     ]
 }

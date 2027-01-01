@@ -14,7 +14,7 @@ pub fn run_backups(desk: Desk, folder: str) needs { Work } {
             run_backup(desk, folder, job)?
             continue
         } catch {
-            live.Failed { why } => why
+            live.Failed { why } => why.tr(.English)
             std.sys.IoError { kind, path } => "$path: $kind"
         }
         match job {

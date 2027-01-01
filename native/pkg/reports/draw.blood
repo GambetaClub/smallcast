@@ -13,13 +13,13 @@ priv const HERO_PT: f32 = 28.0
 
 pub fn draw(page: Page, mut v: ui.View<Msg>, c: look.Colors) {
     let asking = page.body is .Analytics { page: a } && a.question.is_some()
-    look.screen(mut v, "${page.title} ${page.visit}", page.title, c, if asking { Msg.CancelClear } else { Msg.Close }) { mut v =>
+    look.screen(mut v, page.lang, "page ${page.visit}", page.title, c, if asking { Msg.CancelClear } else { Msg.Close }) { mut v =>
         let gap = if page.body is .Analytics { BAND_GAP } else { look.SECTION_GAP }
         v.col("report", ui.Box { gap }) { mut v =>
             match page.body {
                 .Help { groups, footer } => draw_help(groups, footer, mut v, c)
-                .Analytics { page: p } => draw_analytics(p, mut v, c)
-                .Notice { text, path, rest, buttons } => draw_notice("$text$path$rest", !path.is_empty(), buttons, mut v, c)
+                .Analytics { page: p } => draw_analytics(page.lang, p, mut v, c)
+                .Notice { headline, text, buttons } => draw_notice(headline, text, buttons, mut v, c)
             }
         }
     }
@@ -30,11 +30,13 @@ priv fn draw_help(groups: Vec<HelpGroup>, footer: str, mut v: ui.View<Msg>, c: l
     let between = look.text_style(mut v, look.TYPE_KEY_SMALL, ui.FACE_REGULAR, c.faint)
     let command = look.text_style(mut v, look.TYPE_LABEL, ui.FACE_REGULAR, c.faint)
     let body = look.text_style(mut v, look.TYPE_BODY, ui.FACE_REGULAR, c.dim)
-    for g in groups {
-        section(mut v, g.title, c) { mut v =>
+    for i in 0..groups.len() {
+        let g = groups[i]
+        section(mut v, "$i", g.title, c) { mut v =>
             if !g.blurb.is_empty() { v.text("blurb", g.blurb, body) }
-            for f in g.features {
-                v.col(f.name, ui.Box { pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 7.0 } }) { mut v =>
+            for j in 0..g.features.len() {
+                let f = g.features[j]
+                v.col_ix(j, ui.Box { pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 7.0 } }) { mut v =>
                     v.row("head", ui.Box { h: .Fixed(look.ROW_H), gap: 8.0, align: .Center }) { mut v =>
                         v.text_box("name", f.name, .Fill, .Hug, name)
                         if !f.shortcut.is_empty() {
@@ -57,11 +59,12 @@ priv fn draw_help(groups: Vec<HelpGroup>, footer: str, mut v: ui.View<Msg>, c: l
     draw_footer(footer, mut v, c)
 }
 
-priv fn draw_analytics(p: AnalyticsPage, mut v: ui.View<Msg>, c: look.Colors) {
+priv fn draw_analytics(lang: words.Lang, p: AnalyticsPage, mut v: ui.View<Msg>, c: look.Colors) {
     let reading = look.text_style(mut v, look.TYPE_ROW, look.WEIGHT_HEADLINE, c.dim)
     v.grid("tiles", ui.Box { gap: BAND_GAP }, [.Fr(1.0), .Fr(1.0), .Fr(1.0)]) { mut v =>
-        for t in p.tiles {
-            v.col(t.label, ui.Box { gap: 4.0 }) { mut v =>
+        for i in 0..p.tiles.len() {
+            let t = p.tiles[i]
+            v.col_ix(i, ui.Box { gap: 4.0 }) { mut v =>
                 v.text_box("label", capitalized(t.label), .Fill, .Fixed(look.EMPTY_LINE_H), reading)
                 let hero = hero_style(t.value, mut v, c)
                 v.text_box("value", t.value, .Fill, .Fixed(look.ROW_H), hero)
@@ -69,14 +72,14 @@ priv fn draw_analytics(p: AnalyticsPage, mut v: ui.View<Msg>, c: look.Colors) {
         }
     }
     if p.opens is .Some(o) {
-        section(mut v, o.title, c) { mut v =>
+        section(mut v, "opens", o.title, c) { mut v =>
             let baseline = v.style(ui.Style { bg: .Some(c.fill_2) })
             v.stack("days", ui.Box { h: .Fixed(PLOT_H) }) { mut v =>
                 draw_line(o.bars, mut v, c)
                 v.row("hover", ui.Box { h: .Fixed(PLOT_H) }) { mut v =>
-                    for d in o.bars {
-                        v.rect(d.label, ui.Box { w: .Fill, h: .Fill })
-                        v.describe(0, d.label)
+                    for i in 0..o.bars.len() {
+                        v.rect("$i", ui.Box { w: .Fill, h: .Fill })
+                        v.describe(0, o.bars[i].label)
                     }
                 }
             }
@@ -85,15 +88,16 @@ priv fn draw_analytics(p: AnalyticsPage, mut v: ui.View<Msg>, c: look.Colors) {
     }
     if !p.lists.is_empty() {
         v.col("lists", ui.Box { gap: look.SECTION_GAP }) { mut v =>
-            for l in p.lists { section(mut v, l.title, c) { mut v => draw_list(l, mut v, c) } }
+            for i in 0..p.lists.len() { section(mut v, "$i", p.lists[i].title, c) { mut v => draw_list(lang, p.lists[i], mut v, c) } }
         }
     }
     v.col("facts", ui.Box {}) { mut v =>
         look.rule(mut v, "over facts", c)
         let label = look.text_style(mut v, look.TYPE_MICRO, ui.FACE_MEDIUM, c.faint)
         let value = v.style(ui.Style { font: ui.Font.aligned(look.TYPE_CHIP, ui.FACE_REGULAR, .Right), color: .Some(c.ink) })
-        for f in p.facts {
-            v.row(f.label, ui.Box { gap: look.EMPTY_GAP, align: .Center, pad: ui.Insets.xy(0.0, 3.0) }) { mut v =>
+        for i in 0..p.facts.len() {
+            let f = p.facts[i]
+            v.row_ix(i, ui.Box { gap: look.EMPTY_GAP, align: .Center, pad: ui.Insets.xy(0.0, 3.0) }) { mut v =>
                 v.text_box("label", capitalized(f.label), .Hug, .Fixed(META_ROW_H - 6.0), label)
                 v.text_box("value", f.value, .Fill, .Hug, value)
             }
@@ -162,7 +166,7 @@ priv fn point_y(days: Vec<DayBar>, i: u64) -> f32 {
     PLOT_H - PLOT_H * days[day].percent.to_f32() / PLOT_TOP
 }
 
-priv fn draw_list(l: BarList, mut v: ui.View<Msg>, c: look.Colors) {
+priv fn draw_list(lang: words.Lang, l: BarList, mut v: ui.View<Msg>, c: look.Colors) {
     let name = look.text_style(mut v, look.TYPE_ROW, look.WEIGHT_ROW, c.ink)
     let small = look.text_style(mut v, look.TYPE_LABEL, ui.FACE_REGULAR, c.faint)
     let count = look.text_style(mut v, look.TYPE_LABEL, ui.FACE_REGULAR, c.dim)
@@ -171,7 +175,7 @@ priv fn draw_list(l: BarList, mut v: ui.View<Msg>, c: look.Colors) {
         v.col_ix(i, ui.Box { h: .Fixed(look.ROW_H), gap: 6.0, pad: ui.Insets { left: 0.0, top: 5.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             v.row("line", ui.Box { h: .Fixed(21.0), gap: 6.0, align: .Center }) { mut v =>
                 v.text_box("name", one_line(r.name), .Fill, .Fixed(21.0), name)
-                if !r.kind.is_empty() { v.text_box("kind", one_line(std.text.lower(r.kind)), .Hug, .Fixed(20.0), small) }
+                if !r.kind.is_empty() { v.text_box("kind", one_line(if lang == .German { r.kind.clone() } else { std.text.lower(r.kind) }), .Hug, .Fixed(20.0), small) }
                 v.text_box("count", r.count, .Hug, .Fixed(20.0), count)
             }
             draw_bar(r.percent, mut v, c)
@@ -180,8 +184,8 @@ priv fn draw_list(l: BarList, mut v: ui.View<Msg>, c: look.Colors) {
 }
 
 @inline
-priv fn section(mut v: ui.View<Msg>, title: str, c: look.Colors, body: |mut ui.View<Msg>| -> ()) {
-    v.col(title, ui.Box {}) { mut v =>
+priv fn section(mut v: ui.View<Msg>, key: str, title: str, c: look.Colors, body: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box {}) { mut v =>
         v.col("head", ui.Box { h: .Fixed(look.SECTION_H), pad: ui.Insets { left: 0.0, top: look.SECTION_TEXT_Y, right: 0.0, bottom: 0.0 } }) { mut v =>
             look.heading(mut v, "heading", title, c)
         }
@@ -199,22 +203,19 @@ priv fn draw_bar(percent: f64, mut v: ui.View<Msg>, c: look.Colors) {
     }
 }
 
-priv fn draw_notice(text: str, headed: bool, buttons: Vec<Button>, mut v: ui.View<Msg>, c: look.Colors) {
+priv fn draw_notice(headline: str, text: str, buttons: Vec<Button>, mut v: ui.View<Msg>, c: look.Colors) {
     let head = v.style(ui.Style { font: ui.Font.aligned(look.TYPE_ROW, look.WEIGHT_HEADLINE, .Center), color: .Some(c.ink) })
     let message = v.style(ui.Style { font: ui.Font.aligned(look.TYPE_LABEL, ui.FACE_REGULAR, .Center), color: .Some(c.faint_selected) })
-    let split = if headed { text.find(". ") ?? 0 } else { 0 }
     v.col("notice", ui.Box { gap: 5.0, align: .Center, pad: ui.Insets { left: 21.0, top: EMPTY_TOP, right: 21.0, bottom: 0.0 } }) { mut v =>
-        if split > 0 {
+        if !headline.is_empty() {
             let tile = v.style(ui.Style { bg: .Some(c.fill_1), radius: look.CARD_RADIUS, border_w: look.RULE_W, border: .Some(c.line), pad: ui.Insets.all(10.0) })
             v.col("tile", ui.Box { w: .Fixed(look.EMPTY_TILE), h: .Fixed(look.EMPTY_TILE), style: tile }) { mut v =>
                 v.system_symbol("symbol", "chart.bar", look.EMPTY_TILE - 20.0, 18.0, 1, .Color(c.dim))
             }
             v.rect("under tile", ui.Box { h: .Fixed(look.EMPTY_GAP - 10.0) })
-            v.text_box("headline", text[0..split + 1], .Fill, .Hug, head)
-            v.text_box("text", text[split + 2..text.len()], .Fill, .Hug, message)
-        } else {
-            v.text_box("text", text, .Fill, .Hug, message)
+            v.text_box("headline", headline, .Fill, .Hug, head)
         }
+        v.text_box("text", text, .Fill, .Hug, message)
         draw_buttons(buttons, .Center, mut v, c)
     }
 }
@@ -224,7 +225,7 @@ priv fn draw_buttons(buttons: Vec<Button>, justify: ui.Justify, mut v: ui.View<M
     v.row("buttons", ui.Box { gap: 8.0, justify }) { mut v =>
         for b in buttons {
             let kind: look.ButtonKind = if b.send is .AskClear | .ConfirmClear { .Dangerous } else { .Normal }
-            look.button(mut v, b.label, b.label, kind, true, c, b.send.clone())
+            look.button(mut v, match b.send { .Refresh => "refresh", .AskClear => "clear", .ConfirmClear => "delete", _ => "cancel" }, b.label, kind, true, c, b.send.clone())
         }
     }
 }

@@ -64,6 +64,9 @@ pub fn Panel.create(start: Start, board: Pasteboard) -> Panel needs { Front, std
 
 /// The first draw, and the requests that have waited for the desk.
 pub fn Panel.begin(mut p: Panel, desk: Desk) needs { Front } {
+    let lang = words.Lang.chosen(.None, system_language())
+    name_menu(lang)
+    if lang != p.palette.lang { p.speak(desk, lang) }
     p.follow_look(desk)
     p.resize()
     p.carry(desk)
@@ -89,6 +92,14 @@ priv fn Panel.follow_look(mut p: Panel, desk: Desk) needs { Front } {
     p.want_icons(desk)
     p.palette.follow(.Lists)
     p.scene.invalidate()
+}
+
+/// Tells everything that writes for the user which language to write.
+priv fn Panel.speak(mut p: Panel, desk: Desk, lang: words.Lang) needs { Front } {
+    desk.speak(lang)
+    name_menu(lang)
+    p.palette.speak(lang)
+    p.step(desk, .Spoken(lang))
 }
 
 priv fn Panel.want_icons(p: Panel, desk: Desk) {
@@ -342,6 +353,8 @@ priv fn Panel.take_config(mut p: Panel, desk: Desk, move config: store.Config) n
     p.config = .Some(config.clone())
     follow_updates(p.window.host_handle(), config.check_updates_on_launch)
     let theme = look.Theme.from_text(config.theme)
+    let lang = words.Lang.chosen(config.language, system_language())
+    if lang != p.palette.lang { p.speak(desk, lang) }
     if p.preferring { p.palette.prefer(.Reread(config)) } else { p.follow_preferences() }
     if theme != p.theme {
         p.theme = theme
@@ -357,7 +370,7 @@ priv fn Panel.serve_preferences(mut p: Panel, desk: Desk, move request: preferen
     match move request {
         .ConfirmForcePush { question } => {
             p.hide()
-            ask(p.window.host_handle(), FORCE_PUSH, "Overwrite the remote?", question, "Force push")
+            ask(p.palette.lang, p.window.host_handle(), FORCE_PUSH, words.tr(p.palette.lang, "Overwrite the remote?"), question, words.tr(p.palette.lang, "Force push"))
         }
         .ChooseFiles { title, extension } => {
             p.hide()
@@ -389,12 +402,12 @@ priv fn Panel.carry(mut p: Panel, desk: Desk) needs { Front } {
             }
             .Paste { .. } => p.palette.wishes.push(.Step(match (try Typist.paste()) {
                 .Ok(_) => .Done(number)
-                .Err(why) => .Failed { number, why: why.text() }
+                .Err(why) => .Failed { number, why: why.said() }
             }))
-            .Confirm { title, message, yes, .. } => ask(p.window.host_handle(), number, title, message, yes)
+            .Confirm { title, message, yes, .. } => ask(p.palette.lang, p.window.host_handle(), number, title, message, yes)
             .Record { event } => p.log.push(event)
             .SaveRecents => { let _ = desk.chores.try_send(.Recents(p.palette.launcher.recents.clone())) }
-            .QuickLook { path, .. } => p.palette.wishes.push(.Step(if Machine.preview(p.window.host_handle(), path) { .Done(number) } else { .Failed { number, why: "could not read $path" } }))
+            .QuickLook { path, .. } => p.palette.wishes.push(.Step(if Machine.preview(p.window.host_handle(), path) { .Done(number) } else { .Failed { number, why: words.said("could not read {1}", [path]) } }))
             .CheckUpdates { .. } => check_updates(p.window.host_handle(), number)
             other => desk.send(other)
         }
@@ -478,7 +491,7 @@ priv fn Panel.handle(mut p: Panel, desk: Desk, ev: ui.engine.HostEvent) -> bool 
         CHOSEN => p.prefer_again(desk, .FilesChosen(chosen_files(ev)))
         RIGHT_PRESSED => p.right_press(ev)
         UPDATE => {
-            let news = update_news(ev)
+            let news = update_news(ev, p.palette.lang)
             // The panel floats above the window of the updater.
             if news is .Done(_) { p.hide() }
             p.step(desk, news)

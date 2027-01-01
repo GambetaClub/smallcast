@@ -21,28 +21,28 @@ fn list(kind: str, flags: str) -> Vec<actions.Action> {
     let app = actions.App { own: flag(flags, "own"), protected: flag(flags, "protected") }
     let stack: u64 = if flag(flags, "stack3") { 3 } else { 0 }
     match kind {
-        "app" => actions.app(app, k),
-        "run" => actions.running_app(app, k),
-        "file" => actions.file(.None, k),
-        "folder" => actions.folder(.None, k),
-        "picture" => actions.picture(actions.Picture { screenshot: flag(flags, "shot"), grid: if flag(flags, "grid") { .Some(true) } else if flag(flags, "list") || flag(flags, "shot") { .Some(false) } else { .None } }, k),
-        "snippet" => actions.snippet(k),
-        "quicklink" => actions.quicklink(flag(flags, "takes"), k),
-        "command" => actions.command(actions.Command { label: if flag(flags, "label") { "Start Camera" } else { "" } }, k),
-        "sum" => actions.sum(flag(flags, "quote"), ""),
-        "pane" => actions.setting(true, k),
-        "setting" => actions.setting(false, k),
-        "clipres" => actions.clip_result(),
-        "noclip" => actions.no_clip(stack, flag(flags, "imported")),
+        "app" => actions.app(.English, app, k),
+        "run" => actions.running_app(.English, app, k),
+        "file" => actions.file(.English, .None, k),
+        "folder" => actions.folder(.English, .None, k),
+        "picture" => actions.picture(.English, actions.Picture { screenshot: flag(flags, "shot"), grid: if flag(flags, "grid") { .Some(true) } else if flag(flags, "list") || flag(flags, "shot") { .Some(false) } else { .None } }, k),
+        "snippet" => actions.snippet(.English, k),
+        "quicklink" => actions.quicklink(.English, flag(flags, "takes"), k),
+        "command" => actions.command(.English, actions.Command { label: if flag(flags, "label") { "Start Camera" } else { "" } }, k),
+        "sum" => actions.sum(.English, flag(flags, "quote"), ""),
+        "pane" => actions.setting(.English, true, k),
+        "setting" => actions.setting(.English, false, k),
+        "clipres" => actions.clip_result(.English),
+        "noclip" => actions.no_clip(.English, stack, flag(flags, "imported")),
         "clip" => {
             let content: actions.ClipContent = if flag(flags, "image") { .Image { text_read: flag(flags, "textread") } } else if flag(flags, "link") { .Link { tracked: flag(flags, "tracked"), body: flag(flags, "body") } } else { .Text }
             let has_text = if flag(flags, "image") { flag(flags, "textread") } else { !flag(flags, "blank") }
-            actions.clip(actions.Clip { content, pinned: flag(flags, "cpin"), json: flag(flags, "json"), many_lines: flag(flags, "lines"), has_text, stack, imported: flag(flags, "imported") })
+            actions.clip(.English, actions.Clip { content, pinned: flag(flags, "cpin"), json: flag(flags, "json"), many_lines: flag(flags, "lines"), has_text, stack, imported: flag(flags, "imported") })
         }
-        "snippetlist" => actions.snippet_list(selected(flags)),
-        "quicklinklist" => actions.quicklink_list(selected(flags)),
-        "settingsrow" => actions.settings_row(if flag(flags, "hot") { .Hotkeys } else if flag(flags, "unbound") { .Unbound } else { .Aliases }, flag(flags, "alias"), flag(flags, "key")),
-        "summon" => actions.summon_setting(flag(flags, "spot"), flag(flags, "custom")),
+        "snippetlist" => actions.snippet_list(.English, selected(flags)),
+        "quicklinklist" => actions.quicklink_list(.English, selected(flags)),
+        "settingsrow" => actions.settings_row(.English, if flag(flags, "hot") { .Hotkeys } else if flag(flags, "unbound") { .Unbound } else { .Aliases }, flag(flags, "alias"), flag(flags, "key")),
+        "summon" => actions.summon_setting(.English, flag(flags, "spot"), flag(flags, "custom")),
         _ => [],
     }
 }
@@ -173,7 +173,7 @@ fn editors() -> str {
     out.push("${shown(m)}\n")
     m.alias_result(.Save)
     out.push("${shown(m)}\n")
-    m.open_for(actions.clip_result(), .FirstList)
+    m.open_for(actions.clip_result(.English), .FirstList)
     m.record(actions.Named { title: "Switch Window" }, "⌘⇧V")
     m.shortcut_result(.Listening { held: "⌘" })
     out.push("${shown(m)}\n")
@@ -187,7 +187,7 @@ fn editors() -> str {
     m.record(actions.Named { title: "Switch Window" }, "")
     m.shortcut_result(.Cancelled)
     out.push("${shown(m)}\n")
-    m.open_for(actions.clip_result(), .FirstList)
+    m.open_for(actions.clip_result(.English), .FirstList)
     m.close()
     for key in [actions.Key.Down, actions.Key.Enter, actions.Key.Escape] {
         out.push("${m.press(actions.Press { key }) is .Pass} ${m.choose(0) is .Stay}\n")
@@ -269,7 +269,7 @@ fn bench() needs { std.sys.Stdio } {
         let before = std.perf.heap_allocs()
         let t = std.perf.now_ns()
         for _ in 0..BATCH {
-            m.open_for(actions.running_app(who, k), .FirstList)
+            m.open_for(actions.running_app(.English, who, k), .FirstList)
             sink += m.count()
         }
         ns.push((std.perf.now_ns() - t) / BATCH)
@@ -306,11 +306,11 @@ fn bench() needs { std.sys.Stdio } {
     report("filter", mut filtering, allocs, SAMPLES * BATCH)
 
     let before = std.perf.heap_allocs()
-    m.open_for(actions.running_app(who, k), .FirstList)
+    m.open_for(actions.running_app(.English, who, k), .FirstList)
     let first = std.perf.heap_allocs() - before
     let typed = actions.Known { learned: "sa", used: true, ..known("pin,alias,hot") }
     let between = std.perf.heap_allocs()
-    m.open_for(actions.running_app(who, typed), .FirstList)
+    m.open_for(actions.running_app(.English, who, typed), .FirstList)
     let learned = std.perf.heap_allocs() - between
     std.sys.Stdio.eprintln("allocations to open: $first, with a learned query in a title: $learned (sink $sink)")
 }

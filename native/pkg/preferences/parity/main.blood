@@ -194,6 +194,7 @@ priv fn described(r: preferences.Request) -> (str, std.json.Value) {
                 .BackupAnalytics => "set_backup_include_analytics",
             }, flag(on)),
             .Theme(theme) => ("set_theme", text(theme.to_text())),
+            .Language(lang) => ("set_language", if lang is .Some(l) { text(l.code()) } else { .Null }),
             .ScreenshotDirs(dirs) => ("set_screenshot_dirs", list([text(d) for d in dirs])),
             .BackupRemote(remote) => ("set_backup_remote", text(remote)),
             .BackupBranch(branch) => ("set_backup_branch", text(branch)),
@@ -313,7 +314,7 @@ priv fn config(v: std.json.Value) -> store.Config fails { std.NotFound } {
             enabled: yes(b, "enabled")?, remote: said(b, "remote")?, branch: said(b, "branch")?,
             include_analytics: yes(b, "include_analytics")?, last_synced_ms: .None, last_error: .None, auto_interval_min: 10, extra: [],
         },
-        enable_recommendations: yes(v, "enable_recommendations")?, theme: .None, extra: [],
+        enable_recommendations: yes(v, "enable_recommendations")?, theme: .None, language: .None, extra: [],
     }
 }
 

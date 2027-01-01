@@ -77,9 +77,9 @@ fn processes(mut out: std.bytes.Bytes, parts: Vec<str>) {
     line(mut out, ids)
     for k in 0..std.num.min(shown.len(), 6) {
         let p = all[shown[k]]
-        let refused = if monitor.refusal(p) is .Some(why) { why } else { "" }
-        let ask = if p.port > 0 { "${monitor.confirm_text(p, false)}|${monitor.confirm_text(p, true)}" } else { "" }
-        line(mut out, "${monitor.title(p)}|${monitor.meta(p)}|${monitor.bundle_of(p.command)}|$refused|$ask")
+        let refused = if monitor.refusal(.English, p) is .Some(why) { why } else { "" }
+        let ask = if p.port > 0 { "${monitor.confirm_text(.English, p, false)}|${monitor.confirm_text(.English, p, true)}" } else { "" }
+        line(mut out, "${monitor.title(p)}|${monitor.meta(.English, p)}|${monitor.bundle_of(p.command)}|$refused|$ask")
     }
 }
 
@@ -93,12 +93,12 @@ fn evaluate(cases: str, path: str) needs { std.sys.Fs } fails { std.sys.IoError 
             "reset" => system = monitor.System.new()
             "sample" => {
                 if monitor.Reading.parse(bytes(parts[1]).view_of()) is .Some(r) { system.apply(move r) }
-                line(mut out, "${system.summary()}|cpu ${history(system.cpu)}|mem ${history(system.memory)}|rx ${history(system.received)}|tx ${history(system.sent)}")
+                line(mut out, "${system.summary(.English)}|cpu ${history(system.cpu)}|mem ${history(system.memory)}|rx ${history(system.received)}|tx ${history(system.sent)}")
             }
             "format" => {
                 let v = number(parts[1])
                 let minutes = (v % 100_000).to_i64() - 10
-                line(mut out, "${monitor.percent(v % 1001)}|${monitor.memory_size(v)}|${monitor.disk_size(v)}|${monitor.link_rate(v)}|${monitor.duration(minutes)}")
+                line(mut out, "${monitor.percent(.English, v % 1001)}|${monitor.memory_size(.English, v)}|${monitor.disk_size(.English, v)}|${monitor.link_rate(.English, v)}|${monitor.duration(.English, minutes)}")
             }
             "rate" => line(mut out, "${monitor.rate(number(parts[1]), number(parts[2]), number(parts[3]))} ${monitor.share_x10(number(parts[1]), number(parts[2]))}")
             "iface" => {

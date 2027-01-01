@@ -12,17 +12,13 @@ priv fn percent(part: u64, whole: u64) -> f64 {
     if whole == 0 { 0.0 } else { part.to_f64() / whole.to_f64() * 100.0 }
 }
 
-priv fn rounded(percent: f64) -> str { "${fixed(std.f64.round(percent), 0)}%" }
-
-priv fn counted(n: u64, one: str) -> str { if n == 1 { "1 $one" } else { "$n ${one}s" } }
-
-priv fn duration(ms: Option<u64>) -> str {
+priv fn duration(lang: words.Lang, ms: Option<u64>) -> str {
     let .Some(n) = ms else { return UNKNOWN }
     if n < 1000 { return "$n ms" }
     let secs = fixed(n.to_f64() / 1000.0, 1)
-    if n < 60_000 && secs != "60.0" { return "$secs s" }
+    if n < 60_000 && secs != "60.0" { return "${look.number(lang, secs)} s" }
     let whole = n / 1000 + n % 1000 / 500
-    if whole % 60 > 0 { "${whole / 60}m ${whole % 60}s" } else { "${whole / 60}m" }
+    if whole % 60 > 0 { words.fill(lang, "{1}m {2}s", ["${whole / 60}", "${whole % 60}"]) } else { words.fill(lang, "{1}m", ["${whole / 60}"]) }
 }
 
 priv fn capitalized(kind: str) -> str {
@@ -34,12 +30,24 @@ priv fn capitalized(kind: str) -> str {
     out
 }
 
-// As JavaScript's toLocaleString writes it for en-US.
-priv fn local_time(ms: Option<u64>) -> str needs { std.sys.Clock } {
+priv fn local_time(ms: Option<u64>) -> Option<std.time.DateTime> needs { std.sys.Clock } {
     let t = ms ?? 0
-    if t == 0 || t > std.i64.MAX.to_u64() / 1_000_000 { return UNKNOWN }
-    let at = std.time.local(std.time.Timestamp { ns: t.to_i64() * 1_000_000 }) ?? { return UNKNOWN }
-    let hour = at.time.hour.to_u64()
-    let half = if hour < 12 { "AM" } else { "PM" }
-    "${at.date.month.to_u64()}/${at.date.day.to_u64()}/${at.date.year}, ${(hour + 11) % 12 + 1}:${std.time.format_civil(at, "%M:%S")} $half"
+    if t == 0 || t > std.i64.MAX.to_u64() / 1_000_000 { return .None }
+    .Some(std.time.local(std.time.Timestamp { ns: t.to_i64() * 1_000_000 }) ?? { return .None })
+}
+
+priv fn moment(lang: words.Lang, at: Option<std.time.DateTime>) -> str { if at is .Some(t) { look.moment(lang, t) } else { UNKNOWN } }
+
+priv fn kind_name(lang: words.Lang, kind: str) -> str {
+    capitalized(match kind {
+        "command" => words.tr(lang, "command")
+        "snippet" => words.tr(lang, "snippet")
+        "quicklink" => words.tr(lang, "quicklink")
+        "app" => words.tr(lang, "app")
+        "file" => words.tr(lang, "file")
+        "clipboard" => words.tr(lang, "clipboard")
+        "skill" => words.tr(lang, "skill")
+        "unknown" => words.tr(lang, "unknown")
+        other => other.clone()
+    })
 }

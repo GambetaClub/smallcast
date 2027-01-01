@@ -34,7 +34,7 @@ priv fn sample_entries() -> Vec<rank.Entry> {
             0 => rank.Entry.Command { id: "cmd.$i", name, subtitle: w.phrase(3), keyword: "" },
             1 => .Snippet { id: "$i", name, keyword: w.phrase(1), text: w.phrase(12) },
             2 => .Quicklink { id: "$i", name, keyword: "", url: "https://${w.next()}.example.com/${w.next()}" },
-            _ => .App { path: "/Applications/$name.app", name },
+            _ => .App { path: "/Applications/$name.app", name, also: "" },
         })
     }
     entries

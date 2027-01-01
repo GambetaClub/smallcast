@@ -1,6 +1,7 @@
 namespace launcher
 
-pub struct Command { pub id: str, pub name: str, pub subtitle: str, pub keyword: str }
+/// `english` names it in the analytics, whatever language it is shown in.
+pub struct Command { pub id: str, pub name: str, pub english: str, pub subtitle: str, pub keyword: str }
 
 priv const PANE: str = "settings:"
 
@@ -74,11 +75,15 @@ priv const PANES: [(str, str, str); 41] = [
     ("com.apple.Transfer-Reset-Settings.extension", "Transfer or Reset", "erase"),
 ]
 
-pub fn commands() -> Vec<Command> {
+pub fn commands(lang: words.Lang) -> Vec<Command> {
     let out: Vec<Command> = []
-    for c in BUILT_IN { out.push(Command { id: c.0.clone(), name: c.1.clone(), subtitle: c.2.clone(), keyword: c.3.clone() }) }
-    for p in PANES {
-        out.push(Command { id: "$PANE${p.0}", name: p.1.clone(), subtitle: "System Settings", keyword: p.2.clone() })
+    for c in BUILT_IN {
+        out.push(command(c.0, words.command(lang, c.1), c.1, words.tr(lang, c.2), c.3))
     }
+    for p in PANES { out.push(command("$PANE${p.0}", words.tr(lang, p.1), p.1, words.tr(lang, "System Settings"), p.2)) }
     out
+}
+
+priv fn command(id: str, name: str, english: str, subtitle: str, keyword: str) -> Command {
+    Command { id: id.clone(), keyword: "${words.also(english, name)} $keyword".trim(), name: name.clone(), english: english.clone(), subtitle: subtitle.clone() }
 }

@@ -67,6 +67,7 @@ pub struct Palette {
     pub query: ui.TextField = ui.TextField {}
     pub answer: ui.TextField = ui.TextField {}
     pub shade: look.Shade = look.Shade.Dark
+    pub lang: words.Lang = .English
     pub zoom: f64 = 1.0
     pub offset: f32 = 0.0
     pub wishes: Vec<Wish> = []
@@ -120,8 +121,8 @@ priv fn Palette.has_sum(p: Palette) -> bool { p.launcher.item(0) == .Some(launch
 pub fn Palette.section(p: Palette, row: u64) -> Option<str> {
     if p.launcher.mode != .All { return .None }
     let sum = p.has_sum()
-    if row == 0 { return .Some(if sum { "Answer" } else if p.launcher.query.is_empty() { "Suggestions" } else { "Results" }) }
-    if row == 1 && sum { .Some("Results") } else { .None }
+    if row == 0 { return .Some(if sum { words.tr(p.lang, "Answer") } else if p.launcher.query.is_empty() { words.tr(p.lang, "Suggestions") } else { words.tr(p.lang, "Results") }) }
+    if row == 1 && sum { .Some(words.tr(p.lang, "Results")) } else { .None }
 }
 
 /// Where row `row` begins, from the top of the list as it is before it scrolls. One past the last row gives where that ends.
@@ -323,6 +324,7 @@ priv fn Palette.follow_form(mut p: Palette) {
     let .Some(f) = move wanted else { return }
     if move old is .Some(same) { f = same } else { p.form_number += 1 }
     f.within = ui.key("over").child("item")
+    f.lang = p.lang
     f.shade = p.shade
     f.width = p.size().w
     p.form = .Some(move f)
@@ -357,14 +359,23 @@ priv fn Palette.revealed(p: Palette, row: u64) -> f32 {
     std.num.min(std.num.max(p.offset, p.row_end(row) + LIST_END - p.list_h()), p.row_top(row) - lead)
 }
 
+pub fn Palette.speak(mut p: Palette, lang: words.Lang) {
+    p.lang = lang
+    p.monitor.lang = lang
+    p.menu.lang = lang
+    p.reports.lang = lang
+    // The name of the list and its hints are kept as they were drawn.
+    p.mode = .None
+}
+
 /// Brings what is drawn in line with the launcher.
 pub fn Palette.follow(mut p: Palette, kept: Kept) {
     if p.query.value != p.launcher.query { p.query.set(p.launcher.query) }
     let renewed = p.mode != .Some(p.launcher.mode)
     if renewed {
         p.mode = .Some(p.launcher.mode)
-        p.label = p.launcher.mode.label()
-        p.hint = p.launcher.mode.placeholder()
+        p.label = p.launcher.mode.label(p.lang)
+        p.hint = p.launcher.mode.placeholder(p.lang)
     }
     let key = p.launcher.selected_key()
     if renewed || p.hints_for != key {
@@ -375,6 +386,7 @@ pub fn Palette.follow(mut p: Palette, kept: Kept) {
     p.follow_form()
     p.monitor.resize(p.size())
     if std.mem.take(mut p.preferences) is .Some(f) {
+        f.lang = p.lang
         f.shade = p.shade
         f.now_ms = p.now
         p.preferences = .Some(move f)

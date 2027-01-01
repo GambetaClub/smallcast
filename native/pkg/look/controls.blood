@@ -115,6 +115,7 @@ pub fn track<Msg>(mut v: ui.View<Msg>, on: bool, c: Colors, owner: ui.Id) {
     }
 }
 
+/// The id of each label is its place, which stays when the labels are in another language.
 pub fn choice<Msg>(mut v: ui.View<Msg>, key: str, labels: [str], chosen: u64, c: Colors, pick: |u64| -> Msg from {}) {
     v.row(key, ui.Box { w: .Hug, gap: TAB_GAP }) { mut v =>
         for i in 0..labels.len() {
@@ -124,9 +125,9 @@ pub fn choice<Msg>(mut v: ui.View<Msg>, key: str, labels: [str], chosen: u64, c:
                 font: ui.Font.sized(TYPE_CHIP, WEIGHT_PILL), radius: PILL_RADIUS, pad: ui.Insets.xy(TAB_PAD_X, 0.0),
                 color: .Some(if on { c.title } else { c.dim }), hover_color: .Some(c.title),
                 bg: .Some(back), hover_bg: .Some(c.fill_4), pressed_bg: .Some(c.fill_4),
-                border_w: RULE_W, border: .Some(ui.Color.clear()), pressed_border: .Some(c.accent), focus_for: v.scope_id().child(labels[i]),
+                border_w: RULE_W, border: .Some(ui.Color.clear()), pressed_border: .Some(c.accent), focus_for: v.scope_id().child("$i"),
             })
-            v.button_box(labels[i], labels[i], .Hug, .Fixed(TAB_H), style, pick(i))
+            v.button_box("$i", labels[i], .Hug, .Fixed(TAB_H), style, pick(i))
             v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
             if i > 0 { for to in [ui.KeyIn.Left, ui.KeyIn.Up] { v.on_key(to, ui.Mods {}, pick(i - 1)) } }
             if i + 1 < labels.len() { for to in [ui.KeyIn.Right, ui.KeyIn.Down] { v.on_key(to, ui.Mods {}, pick(i + 1)) } }

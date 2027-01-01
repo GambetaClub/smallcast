@@ -7,6 +7,7 @@ pub enum Input {
     Close,
     Flip(Switch),
     PickTheme(look.Theme),
+    PickLanguage(Option<words.Lang>),
     Typed { field: Field, change: ui.FieldChange },
     Left(Field),
     Train,
@@ -82,6 +83,7 @@ priv enum Raycast { Looking, Missing, Found(str) }
 /// Lives as long as the app: work that is still running when the screen closes is still running when it opens again.
 pub struct Preferences {
     pub shade: look.Shade = look.Shade.Dark,
+    pub lang: words.Lang = .English,
     /// Set before drawing.
     pub now_ms: u64 = 0,
     /// The height of the window.
@@ -106,7 +108,7 @@ pub struct Preferences {
     priv backup_work: BackupWork = BackupWork.Idle,
     priv raycast: Raycast = Raycast.Looking,
     priv import_work: ImportWork = ImportWork.Idle,
-    priv imported: str = "",
+    priv imported: Option<store.Imported> = Option.None,
 }
 
 pub fn Preferences.new(config: store.Config, folder: str) -> Preferences {
@@ -124,6 +126,7 @@ pub fn Preferences.update(mut p: Preferences, move moved: Input) {
         .Close => p.requests.push(.Close),
         .Flip(switch) => p.change(.Flip { switch, on: !is_on(shown(p), switch) }),
         .PickTheme(theme) => if theme != look.Theme.from_text(shown(p).config.theme) { p.change(.Theme(theme)) },
+        .PickLanguage(lang) => if lang != language(shown(p).config) { p.change(.Language(lang)) },
         .Typed { field, change } => p.type_in(field, change),
         .Left(field) => p.save_text(field),
         .Train => if p.model_work is .Idle {
@@ -138,7 +141,7 @@ pub fn Preferences.update(mut p: Preferences, move moved: Input) {
         .Backup(action) => p.press_backup(action),
         .ChooseFiles => if p.import_work is .Idle {
             p.import_work = .Choosing
-            p.requests.push(.ChooseFiles { title: "Pick Raycast export file(s)", extension: "json" })
+            p.requests.push(.ChooseFiles { title: words.tr(p.lang, "Pick Raycast export file(s)"), extension: "json" })
         },
         .OpenRaycast => if p.raycast is .Found(path) { p.requests.push(.OpenApp { path: path.clone() }) },
 
@@ -171,7 +174,7 @@ pub fn Preferences.update(mut p: Preferences, move moved: Input) {
         .FilesChosen(paths) => {
             p.import_work = .Idle
             if !paths.is_empty() {
-                p.imported = ""
+                p.imported = .None
                 paths.reverse()
                 p.import_next(move paths, store.Imported { snippets: 0, quicklinks: 0, skipped: 0 })
             }
@@ -196,7 +199,7 @@ pub fn Preferences.update(mut p: Preferences, move moved: Input) {
 priv fn Input.leaves(input: Input, field: Field) -> bool {
     match input {
         .Typed { field: now, .. } => now != field,
-        .Close | .Flip(_) | .PickTheme(_) | .Train | .ClearModel | .Backup(_) | .ChooseFiles | .OpenRaycast => true,
+        .Close | .Flip(_) | .PickTheme(_) | .PickLanguage(_) | .Train | .ClearModel | .Backup(_) | .ChooseFiles | .OpenRaycast => true,
         _ => false,
     }
 }
@@ -218,7 +221,7 @@ priv fn Preferences.open(mut p: Preferences, move config: store.Config) {
     if !(p.import_work is .Choosing || p.backup_work is .Asking) { p.at = Cursor {} }
     p.reread(move config)
     p.raycast = .Looking
-    p.imported = ""
+    p.imported = .None
     p.backup = .None
     let read = p.next_id()
     p.requests.push(.ReadBackup { id: read })
@@ -299,7 +302,7 @@ priv fn Preferences.press_backup(mut p: Preferences, action: BackupAction) {
     }
     if action == .ForcePush {
         p.backup_work = .Asking
-        p.requests.push(.ConfirmForcePush { question: FORCE_PUSH })
+        p.requests.push(.ConfirmForcePush { question: words.tr(p.lang, "This replaces everything in the remote repository with the data of this Mac. What other Macs pushed there is lost. Go on?") })
     } else {
         p.start_backup(action)
     }
@@ -324,7 +327,7 @@ priv fn Preferences.end_backup_work(mut p: Preferences, id: u64) {
 /// `left` is in reverse order.
 priv fn Preferences.import_next(mut p: Preferences, move left: Vec<str>, sum: store.Imported) {
     let .Ok(path) = try left.pop() else {
-        p.imported = import_result(sum)
+        p.imported = .Some(sum)
         return
     }
     p.import_work = .Running { left, sum }
@@ -339,7 +342,7 @@ priv fn Preferences.fail_request(mut p: Preferences, request: Request, why: str)
         }
         .StartAtLogin { id, .. } => {
             p.waiting.retain { w => w.id != id }
-            p.requests.push(.ShowError("Autostart: $why"))
+            p.requests.push(.ShowError(words.fill(p.lang, "Autostart: {1}", [why.clone()])))
         }
         .ReadLogin { id } => p.settle(id, .Flip { switch: .Login, on: false }),
         .ReadModel { id } | .TrainModel { id } => {
@@ -355,11 +358,11 @@ priv fn Preferences.fail_request(mut p: Preferences, request: Request, why: str)
             p.backup_work = .Idle
         }
         .Backup(_) => {
-            p.requests.push(.ShowError(why.clone()))
+            p.requests.push(.ShowError(backup.told(p.lang, why)))
             p.end_backup()
         }
         .ReadBackup { id } => {
-            p.requests.push(.ShowError(why.clone()))
+            p.requests.push(.ShowError(backup.told(p.lang, why)))
             p.end_backup_work(id)
         }
         .ChooseFiles { .. } => {
@@ -369,7 +372,7 @@ priv fn Preferences.fail_request(mut p: Preferences, request: Request, why: str)
         .Import { .. } => {
             p.requests.push(.ShowError(why.clone()))
             if std.mem.replace(mut p.import_work, .Idle) is .Running { sum, .. } && sum.snippets + sum.quicklinks > 0 {
-                p.imported = import_result(sum)
+                p.imported = .Some(sum)
             }
         }
         .FindRaycast => p.raycast = .Missing,

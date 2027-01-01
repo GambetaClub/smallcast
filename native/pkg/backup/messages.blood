@@ -1,0 +1,48 @@
+namespace backup
+
+priv const NOT_SET_UP: str = "Backup is not initialized — set up a remote in Preferences first."
+priv const NO_REMOTE: str = "Remote URL is required"
+priv const NOT_AN_ADDRESS: str = "Not a remote address: {1}"
+priv const NOT_A_BRANCH: str = "Not a branch name: {1}"
+priv const NOT_EMPTY: str = "Remote already has commits on `{1}`. Either start from an empty repo, or click Force Push to overwrite the remote with your local store."
+priv const UNFINISHED: str = "A merge or rebase is unfinished — finish or abort it with `git` in {1}."
+priv const NOT_UTF8: str = "{1}: a file name is not UTF-8"
+priv const REPLACED: str = "Another machine replaced the backup. Click Pull to take its version and lose what only this machine had backed up, or Force Push to put yours back."
+priv const CONFLICT: str = "Pull/rebase failed — resolve manually with `git` in {1}, or click Force Push to overwrite remote: {2}"
+priv const CHANGED: str = "Something changed a file during the sync. Nothing was replaced; sync again."
+priv const SAME_NAMES: str = "Two files have names that are the same to this disk ({1}). Rename one of them, here or on the other machine, and sync again."
+priv const IGNORED: str = "The backup has {1}, and the one here was never backed up because git ignores it. Move it away first."
+priv const DAMAGED_THERE: str = "The backup's {1} is damaged ({2}). Click Force Push to overwrite remote."
+priv const DAMAGED_HERE: str = "{1} is damaged, so there is no telling what in it is private. Nothing was backed up. Repair it or move it away, and sync again."
+// Written by `live`.
+priv const TIMED_OUT: str = "{1}: timed out after {2}s"
+priv const TOO_MUCH: str = "{1}: printed more than {2} MB"
+priv const MESSAGES: [str; 16] = [
+    NOT_SET_UP, NO_REMOTE, NOT_AN_ADDRESS, NOT_A_BRANCH, NOT_EMPTY, UNFINISHED, NOT_UTF8, REPLACED, CONFLICT, CHANGED, SAME_NAMES, IGNORED,
+    DAMAGED_THERE, DAMAGED_HERE, TIMED_OUT, TOO_MUCH,
+]
+
+priv fn failure(text: str, args: Vec<str>) -> live.Failed { live.Failed { why: words.said(text, args) } }
+
+/// Why a backup failed, in `lang`. The settings keep it in English, so which message it was is read from its words.
+pub fn told(lang: words.Lang, why: str) -> str {
+    for text in MESSAGES { if args_of(text, why) is .Some(args) { return words.fill(lang, text, args) } }
+    why.clone()
+}
+
+/// What stands in `why` at the places of `text`, if `why` was made from it.
+priv fn args_of(text: str, why: str) -> Option<Vec<str>> {
+    let parts = text.split("{")
+    if !why.starts_with(parts[0]) { return .None }
+    let args: Vec<str> = []
+    let at = parts[0].len()
+    for i in 1..parts.len() {
+        let after = parts[i]["1}".len()..].clone()
+        let rest = why[at..].clone()
+        if i + 1 == parts.len() && !rest.ends_with(after) { return .None }
+        let end = if i + 1 == parts.len() { rest.len() - after.len() } else { rest.find(after) catch { NotFound {} => { return .None } } }
+        args.push(rest[0..end].clone())
+        at += end + after.len()
+    }
+    if at == why.len() { .Some(args) } else { .None }
+}

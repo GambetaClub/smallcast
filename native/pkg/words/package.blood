@@ -1,0 +1,4 @@
+Package {
+    name: "words"
+    entry: "words.parity.main"
+}

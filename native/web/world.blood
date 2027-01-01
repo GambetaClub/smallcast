@@ -36,7 +36,7 @@ fn World.read(bytes: [u8]) -> World fails { Unreadable } {
             snippets: [store.snippet_of(x)? for x in items(v, "snippets")?]
             quicklinks: [store.quicklink_of(x)? for x in items(v, "quicklinks")?]
             clipboard: [store.clipboard_entry_of(x)? for x in items(v, "clipboard")?]
-            apps: [launcher.App { name: text(a, "name")?, path: text(a, "path")? } for a in items(v, "apps")?]
+            apps: [launcher.App { name: text(a, "name")?, english: text(a, "name")?, path: text(a, "path")? } for a in items(v, "apps")?]
             things: [Thing { path: text(t, "path")?, size: whole(t, "size")?, modified_ms: whole(t, "modified_ms")?, is_dir: text(t, "kind")? == "dir" } for t in items(v, "things")?]
         }
     } catch { _ => fail Unreadable {} }

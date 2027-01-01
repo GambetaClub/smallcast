@@ -1,0 +1,110 @@
+namespace words
+
+@derive(Copy, Eq, std.Show)
+pub enum Lang { English, Spanish, Dutch, German, French, Italian, Portuguese }
+
+pub const LANGS: [Lang; 7] = [Lang.English, Lang.Spanish, Lang.Dutch, Lang.German, Lang.French, Lang.Italian, Lang.Portuguese]
+/// Each in itself, so that whoever cannot read the current one still finds theirs.
+pub const NAMES: [str; 7] = ["English", "Español", "Nederlands", "Deutsch", "Français", "Italiano", "Português"]
+priv const CODES: [str; 7] = ["en", "es", "nl", "de", "fr", "it", "pt"]
+
+fn Lang.at(l: Lang) -> u64 { LANGS.find_index { x => x == l } ?? 0 }
+
+pub fn Lang.code(l: Lang) -> str { CODES[l.at()].clone() }
+
+/// As macOS and the folders of an app name it.
+pub fn Lang.macos_code(l: Lang) -> str { if l == .Portuguese { "pt-BR" } else { l.code() } }
+
+pub fn Lang.name(l: Lang) -> str { NAMES[l.at()].clone() }
+
+/// `es`, `es-AR` and `es_419` are all Spanish.
+pub fn Lang.from_code(code: str) -> Option<Lang> {
+    for i in 0..CODES.len() {
+        let c: view str = CODES[i]
+        if code == c || code.starts_with("$c-") || code.starts_with("${c}_") { return .Some(LANGS[i]) }
+    }
+    .None
+}
+
+/// What the user picked, or the language of macOS when that is one of these.
+pub fn Lang.chosen(saved: Option<str>, system: str) -> Lang {
+    if saved is .Some(code) { if Lang.from_code(code) is .Some(l) { return l } }
+    Lang.from_code(system) ?? .English
+}
+
+/// The text in `lang`. `english` stands in the catalogue; the check of this package fails for one that does not.
+pub fn tr(lang: Lang, english: str) -> str {
+    if lang == .English { return english.clone() }
+    let low = 0u64
+    let high = CATALOG.len()
+    while low < high {
+        let mid = (low + high) / 2
+        match CATALOG[mid].0.cmp(english) {
+            .Equal => return CATALOG[mid].1[lang.at() - 1].clone()
+            .Less => low = mid + 1
+            .Greater => high = mid
+        }
+    }
+    english.clone()
+}
+
+/// The name of a command. English calls one of them as it calls a page of System Settings; other languages have two names.
+pub fn command(lang: Lang, english: str) -> str {
+    tr(lang, if lang != .English && english == "Lock Screen" { "Lock Screen (command)" } else { english })
+}
+
+/// `tr`, with `args` in the places `{1}`, `{2}` and so on. What an argument holds is never read as a place.
+pub fn fill(lang: Lang, english: str, args: Vec<str>) -> str {
+    let text = tr(lang, english)
+    let out = ""
+    let at = 0u64
+    while at < text.len() {
+        let b = text.byte(at)
+        if b == '{' && at + 2 < text.len() && text.byte(at + 2) == '}' && text.byte(at + 1) >= '1' && text.byte(at + 1) <= '9' {
+            let n = (text.byte(at + 1) - '1').to_u64()
+            if n < args.len() { out.push(args[n]) }
+            at += 3
+            continue
+        }
+        let end = at + 1
+        while end < text.len() && text.byte(end) != '{' { end += 1 }
+        out.push(text[at..end])
+        at = end
+    }
+    out
+}
+
+/// A text with what goes in its places, for whoever reads it later. A log reads it in English, a screen in the language of the app.
+pub struct Said { text: str, args: Vec<str> }
+
+pub fn said(english: str, args: Vec<str>) -> Said { Said { text: english.clone(), args: args.clone() } }
+
+/// What macOS or a program said, which stays as it is.
+pub fn raw(text: str) -> Said { said("{1}", [text.clone()]) }
+
+pub fn Said.tr(s: Said, lang: Lang) -> str { fill(lang, s.text, s.args) }
+
+/// `one` or `many`, with the number at `{1}`. French counts zero as one.
+pub fn count(lang: Lang, n: u64, one: str, many: str) -> str {
+    fill(lang, if n == 1 || (n == 0 && lang == .French) { one } else { many }, ["$n"])
+}
+
+priv const PLAIN: [(str, str); 15] = [
+    ("àáâãä", "a"), ("èéêë", "e"), ("ìíîï", "i"), ("òóôõö", "o"), ("ùúûü", "u"), ("ç", "c"), ("ñ", "n"),
+    ("ÀÁÂÃÄ", "A"), ("ÈÉÊË", "E"), ("ÌÍÎÏ", "I"), ("ÒÓÔÕÖ", "O"), ("ÙÚÛÜ", "U"), ("œ", "oe"), ("ß", "ss"), ("’", "'"),
+]
+
+/// What else finds something that is shown as `name`: its English name, and its name as it is typed without accents.
+pub fn also(english: str, name: str) -> str {
+    if name == english { return "" }
+    let typed = ""
+    let at = 0u64
+    while at < name.len() {
+        let end = at + std.text.decode_char(name, at).len
+        let letter = name[at..end].clone()
+        for (accented, plain) in PLAIN { if accented.contains(letter) { letter = plain.clone() } }
+        typed.push(letter)
+        at = end
+    }
+    if typed == name { english.clone() } else { "$english $typed" }
+}

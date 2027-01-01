@@ -1,0 +1,35 @@
+namespace look
+
+/// `digits` have a decimal point, as the code writes them.
+pub fn number(lang: words.Lang, digits: str) -> str { if lang == .English { digits.clone() } else { digits.replace(".", ",") } }
+
+pub fn percentage(lang: words.Lang, digits: str) -> str {
+    let n = number(lang, digits)
+    match lang {
+        .Spanish | .German | .French => "$n\u{a0}%",
+        _ => "$n%",
+    }
+}
+
+// This and `moment` write as JavaScript's toLocaleString does for each language.
+pub fn date(lang: words.Lang, d: std.time.Date) -> str {
+    let (day, month) = (d.day.to_u64(), d.month.to_u64())
+    match lang {
+        .English => "$month/$day/${d.year}",
+        .Spanish => "$day/$month/${d.year}",
+        .Dutch => "$day-$month-${d.year}",
+        .German => "$day.$month.${d.year}",
+        .French | .Italian | .Portuguese => "${two(day)}/${two(month)}/${d.year}",
+    }
+}
+
+pub fn moment(lang: words.Lang, at: std.time.DateTime) -> str {
+    let day = date(lang, at.date)
+    if lang == .English {
+        let hour = at.time.hour.to_u64()
+        return "$day, ${(hour + 11) % 12 + 1}:${std.time.format_civil(at, "%M:%S")} ${if hour < 12 { "AM" } else { "PM" }}"
+    }
+    "$day${if lang == .French { " " } else { ", " }}${std.time.format_civil(at, "%H:%M:%S")}"
+}
+
+priv fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }

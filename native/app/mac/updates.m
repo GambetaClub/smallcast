@@ -1,6 +1,6 @@
 #import "native.h"
 
-enum { CURRENT, FOUND, SHOWN, FAILED, NOTICE };
+enum { CURRENT, FOUND, SHOWN, FAILED, NOT_INSTALLED, NEEDS_USER, FROM_SOURCE };
 enum { INFORMATION = 2, NO_UPDATE = 1001, ON_NEWEST = 1, ON_NEWER = 2 };
 
 // Sparkle is loaded at run time and not linked, because only a release carries it. These are parts of SPUUpdater.h and SUAppcastItem.h.
@@ -61,7 +61,8 @@ enum { INFORMATION = 2, NO_UPDATE = 1001, ON_NEWEST = 1, ON_NEWER = 2 };
 }
 
 - (void)look {
-    if (!self.updater) [self answer:FAILED text:@"this copy was built from the source and does not update itself"];
+    // An empty text would never be delivered.
+    if (!self.updater) [self answer:FROM_SOURCE text:@"-"];
     else if (self.updater.sessionInProgress && self.updater.canCheckForUpdates) {
         [self answer:SHOWN text:self.found];
         [self.updater checkForUpdates];
@@ -86,7 +87,7 @@ enum { INFORMATION = 2, NO_UPDATE = 1001, ON_NEWEST = 1, ON_NEWER = 2 };
         return;
     }
     if (error) [self answer:FAILED text:error.localizedDescription];
-    if (self.found && self.wanted && error && error.code != NO_UPDATE) [self tell:NOTICE text:[NSString stringWithFormat:@"smallcast %@ was not installed: %@", self.found, error.localizedDescription]];
+    if (self.found && self.wanted && error && error.code != NO_UPDATE) [self tell:NOT_INSTALLED text:[NSString stringWithFormat:@"%@\t%@", self.found, error.localizedDescription]];
     self.found = nil;
     self.wanted = NO;
 }
@@ -105,7 +106,7 @@ enum { INFORMATION = 2, NO_UPDATE = 1001, ON_NEWEST = 1, ON_NEWER = 2 };
 - (BOOL)supportsGentleScheduledUpdateReminders { return YES; }
 - (BOOL)standardUserDriverShouldHandleShowingScheduledUpdate:(__unused id)update andInImmediateFocus:(__unused BOOL)focus { return NO; }
 - (void)standardUserDriverWillHandleShowingUpdate:(BOOL)handles forUpdate:(id<Update>)update state:(__unused id)state {
-    if (!handles) [self tell:NOTICE text:[NSString stringWithFormat:@"smallcast %@ needs your permission. Run Check for Updates to install it.", update.displayVersionString]];
+    if (!handles) [self tell:NEEDS_USER text:update.displayVersionString];
 }
 @end
 

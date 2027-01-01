@@ -6,14 +6,28 @@ pub struct Feature { pub name: str, pub shortcut: Vec<Keys> = [], pub command: s
 
 pub enum Keys { Key { label: str }, Text { text: str } }
 
-priv fn help() -> Body {
-    .Help { groups: help_groups(), footer: "${shortcuts.PALETTE.label} shows and hides smallcast. Your data stays in a folder on this Mac." }
+priv fn help(lang: words.Lang) -> Body {
+    let palette: Vec<str> = [shortcuts.PALETTE.label.clone()]
+    .Help {
+        groups: [
+            HelpGroup {
+                title: words.tr(lang, g.title), blurb: words.fill(lang, g.blurb, palette)
+                features: [
+                    Feature { name: words.command(lang, f.name), shortcut: f.shortcut.clone(), command: f.command.clone(), description: words.tr(lang, f.description) }
+                    for f in g.features
+                ]
+            }
+            for g in help_groups()
+        ]
+        footer: words.fill(lang, "{1} shows and hides smallcast. Your data stays in a folder on this Mac.", palette)
+    }
 }
 
+/// In English. A `{1}` in a blurb is the shortcut of the panel.
 priv fn help_groups() -> Vec<HelpGroup> {
     [
         HelpGroup {
-            title: "Palette basics", blurb: "${shortcuts.PALETTE.label} works in every app. Type a few letters of a name; small typing mistakes are fine."
+            title: "Palette basics", blurb: "{1} works in every app. Type a few letters of a name; small typing mistakes are fine."
             features: [
                 Feature {
                     name: "Toggle palette", shortcut: [.Key(shortcuts.PALETTE.label)]
@@ -142,6 +156,10 @@ priv fn help_groups() -> Vec<HelpGroup> {
                 Feature {
                     name: "Theme"
                     description: "Preferences → General. System follows the light or dark look of macOS. Light and Dark stay that way. Blood is always dark, with red."
+                }
+                Feature {
+                    name: "Language"
+                    description: "Preferences → General. System follows the language of macOS. Apps get the names macOS gives them in that language, and their English names still find them."
                 }
                 Feature {
                     name: "Show Help", command: "help.show"

@@ -27,20 +27,7 @@ priv fn Launcher.key_for(l: Launcher, a: actions.Action, item: Option<Item>) -> 
     }
 }
 
-priv fn title_here(a: actions.Action) -> str {
-    match a.id {
-        // Words in braces stay as they are written, and no clip can be pinned.
-        .CopySnippet => "Copy Snippet",
-        .ClearClips => "Clear Clipboard History",
-        _ => a.title.clone(),
-    }
-}
-
 priv fn Launcher.is_picture(l: Launcher, item: Option<Item>) -> bool { item is .Some(.File { at }) && l.lists.files[at].is_image }
-
-priv fn entry(id: actions.Id, title: str, icon: str, shortcut: str, group: u8) -> actions.Action {
-    actions.Action { id, title: title.clone(), icon: icon.clone(), shortcut: shortcut.clone(), keywords: "", group, dangerous: actions.is_dangerous(id), asks: false }
-}
 
 priv fn insert(mut all: Vec<actions.Action>, at: u64, move a: actions.Action) { let _ = (try all.insert(at, a)).ok() }
 
@@ -56,15 +43,17 @@ pub fn Launcher.entries(l: Launcher) -> Vec<actions.Action> {
     let all: Vec<actions.Action> = match item {
         .Some(chosen) => l.offered(chosen),
         .None => match l.mode {
-            .Snippets => actions.snippet_list(actions.Selected {}),
-            .Quicklinks => actions.quicklink_list(actions.Selected {}),
+            .Snippets => actions.snippet_list(l.lang, actions.Selected {}),
+            .Quicklinks => actions.quicklink_list(l.lang, actions.Selected {}),
             _ => [],
         }
     }
     all.retain { a => is_served(a.id) }
     for a in mut all {
         a.shortcut = l.key_for(a, item)
-        a.title = title_here(a)
+        // Words in braces stay as they are written, and no clip can be pinned.
+        if a.id == .CopySnippet { a.rename(l.lang, { l => words.tr(l, "Copy Snippet") }) }
+        if a.id == .ClearClips { a.rename(l.lang, { l => words.tr(l, "Clear Clipboard History") }) }
     }
     all
 }
@@ -82,42 +71,51 @@ pub fn Launcher.hints(l: Launcher) -> Vec<Hint> {
         .Screenshots | .Skills => .Some(.Open),
         _ => .None,
     }
-    let out = [hint_of(a) for a in all if extra == .Some(a.id) && !a.shortcut.is_empty()]
-    for a in all { if a.shortcut == "↵" { out.push(hint_of(a)) } }
-    out.push(Hint { keys: "⌘K", label: "Actions" })
+    let out = [hint_of(l.lang, a) for a in all if extra == .Some(a.id) && !a.shortcut.is_empty()]
+    for a in all { if a.shortcut == "↵" { out.push(hint_of(l.lang, a)) } }
+    out.push(Hint { keys: "⌘K", label: words.tr(l.lang, "Actions") })
     out
 }
 
-priv fn hint_of(a: actions.Action) -> Hint { Hint { keys: a.shortcut.clone(), label: a.title.split(" ")[0].clone() } }
+priv fn hint_of(lang: words.Lang, a: actions.Action) -> Hint {
+    let label = match a.id {
+        .Paste | .PasteSnippet => words.tr(lang, "Paste"),
+        .EditSnippet | .EditQuicklink => words.tr(lang, "Edit"),
+        .CopyPath | .CopyImage | .CopyResult => words.tr(lang, "Copy"),
+        .Run => words.tr(lang, "Run"),
+        _ => words.tr(lang, "Open"),
+    }
+    Hint { keys: a.shortcut.clone(), label }
+}
 
 priv fn Launcher.offered(l: Launcher, item: Item) -> Vec<actions.Action> {
     let known = actions.Known {}
     match item {
-        .Calc => actions.sum(false, ""),
+        .Calc => actions.sum(l.lang, false, ""),
         .Command { at } => {
             let id: view str = l.lists.commands[at].id
-            if id.starts_with(PANE) { actions.setting(true, known) } else { actions.command(actions.Command { asks: question_of(id).is_some() }, known) }
+            if id.starts_with(PANE) { actions.setting(l.lang, true, known) } else { actions.command(l.lang, actions.Command { asks: question_of(l.lang, id).is_some() }, known) }
         }
         .Snippet { .. } => {
-            if l.mode == .Snippets { return actions.snippet_list(actions.Selected { row: true }) }
-            let all = actions.snippet(known)
-            all.push(entry(.DeleteSnippet, "Delete Snippet", "trash", "⌘⌫", last_group(all) + 1))
+            if l.mode == .Snippets { return actions.snippet_list(l.lang, actions.Selected { row: true }) }
+            let all = actions.snippet(l.lang, known)
+            all.push(actions.action(l.lang, .DeleteSnippet, { l => words.tr(l, "Delete Snippet") }, "trash", "⌘⌫", "", last_group(all) + 1))
             all
         }
-        .Quicklink { .. } => if l.mode == .Quicklinks { actions.quicklink_list(actions.Selected { row: true }) } else { actions.quicklink(false, known) }
+        .Quicklink { .. } => if l.mode == .Quicklinks { actions.quicklink_list(l.lang, actions.Selected { row: true }) } else { actions.quicklink(l.lang, false, known) }
         .App { at } => {
             let app = actions.App { own: l.lists.apps[at].path.ends_with("/smallcast.app") }
-            if l.process_of(at).is_some() { actions.running_app(app, known) } else { actions.app(app, known) }
+            if l.process_of(at).is_some() { actions.running_app(l.lang, app, known) } else { actions.app(l.lang, app, known) }
         }
         .Clipboard { at } => {
             let text: view str = l.lists.clipboard[at].text
             let content: actions.ClipContent = if clips.classify(text) == .Link { .Link { tracked: clips.strip_tracking(text).is_some(), body: false } } else { .Text }
-            actions.clip(actions.Clip { content, json: clips.pretty_json(text).is_some(), many_lines: text.trim().contains("\n") })
+            actions.clip(l.lang, actions.Clip { content, json: clips.pretty_json(text).is_some(), many_lines: text.trim().contains("\n") })
         }
         .File { at } => l.offered_for_file(at),
         .Skill { .. } => {
-            let all = actions.skill(known)
-            insert(mut all, 2, entry(.Open, "Open", "arrow.up.right.square", "", all[2].group))
+            let all = actions.skill(l.lang, known)
+            insert(mut all, 2, actions.action(l.lang, .Open, { l => words.tr(l, "Open") }, "arrow.up.right.square", "", "", all[2].group))
             all
         }
     }
@@ -125,11 +123,11 @@ priv fn Launcher.offered(l: Launcher, item: Item) -> Vec<actions.Action> {
 
 priv fn Launcher.offered_for_file(l: Launcher, at: u64) -> Vec<actions.Action> {
     let (known, picture, shots) = (actions.Known {}, l.lists.files[at].is_image, l.mode == .Screenshots)
-    let all = if l.lists.files[at].is_dir { actions.folder(.None, known) } else { actions.picture(actions.Picture { screenshot: true }, known) }
-    if !actions.has(all.view_of(), .Trash) { all.push(entry(.Trash, "Move to Trash", "trash", "⌘⌫", last_group(all) + 1)) }
+    let all = if l.lists.files[at].is_dir { actions.folder(l.lang, .None, known) } else { actions.picture(l.lang, actions.Picture { screenshot: true }, known) }
+    if !actions.has(all.view_of(), .Trash) { all.push(actions.action(l.lang, .Trash, { l => words.tr(l, "Move to Trash") }, "trash", "⌘⌫", "", last_group(all) + 1)) }
     if picture {
         let copies = all.find_index({ a => a.id == .CopyFile }) ?? 0
-        insert(mut all, copies, entry(.CopyImage, "Copy Image", "photo.on.rectangle", if shots { "↵" } else { "⌘⇧C" }, all[copies].group))
+        insert(mut all, copies, actions.action(l.lang, .CopyImage, { l => words.tr(l, "Copy Image") }, "photo.on.rectangle", if shots { "↵" } else { "⌘⇧C" }, "", all[copies].group))
     }
     if !shots { return all }
     // Return copies a screenshot, so that comes first here.
@@ -162,7 +160,7 @@ fn Launcher.act_on(mut l: Launcher, id: actions.Id, key: str, now_ms: u64, mut o
         return
     }
     let .Some(row) = l.row_of(key) else {
-        l.show_error("That row is no longer in the list. Nothing was done.", now_ms)
+        l.show_error(words.tr(l.lang, "That row is no longer in the list. Nothing was done."), now_ms)
         return
     }
     if row != l.selected { l.select(row) }
@@ -176,8 +174,8 @@ priv fn Launcher.act(mut l: Launcher, id: actions.Id, item: Option<Item>, now_ms
         .ClearClips => {
             out.push(.Hide)
             out.push(.Confirm {
-                number: l.start(Running { number: 0, next: .ClearClips }), title: "Clear the clipboard history?"
-                message: "This deletes every entry. It cannot be undone.", yes: "Clear History"
+                number: l.start(Running { number: 0, next: .ClearClips }), title: words.tr(l.lang, "Clear the clipboard history?")
+                message: words.tr(l.lang, "This deletes every entry. It cannot be undone."), yes: words.tr(l.lang, "Clear History")
             })
         }
         _ => if item is .Some(chosen) { l.act_on_item(id, chosen, now_ms, mut out) }
@@ -195,9 +193,9 @@ priv fn Launcher.act_on_item(mut l: Launcher, id: actions.Id, item: Item, now_ms
         .Paste => if l.results.calc is .Some(sum) { l.paste_text(sum.result.clone(), false, mut out) }
         .Reveal => l.reveal(path, mut out),
         .CopyPath => l.copy_path(path, mut out),
-        .CopyName => l.copy_text(name, "Name copied", false, mut out),
-        .CopyUrl => l.copy_text(l.address_of(item), "URL copied", false, mut out),
-        .CopySnippet => if item is .Snippet { at } { l.copy_text(l.lists.snippets[at].text.clone(), "Snippet copied", true, mut out) }
+        .CopyName => l.copy_text(name, words.tr(l.lang, "Name copied"), false, mut out),
+        .CopyUrl => l.copy_text(l.address_of(item), words.tr(l.lang, "URL copied"), false, mut out),
+        .CopySnippet => if item is .Snippet { at } { l.copy_text(l.lists.snippets[at].text.clone(), words.tr(l.lang, "Snippet copied"), true, mut out) }
         .CopyImage => l.copy_image(path, mut out),
         .CopySkill => l.copy_skill(path, mut out),
         .CopyFile | .PasteFile => {
@@ -235,7 +233,7 @@ priv fn Launcher.act_on_clip(mut l: Launcher, id: actions.Id, at: u64, now_ms: u
             return true
         }
         .CopyResult => {
-            l.copy_text(text, "Copied to clipboard", true, mut out)
+            l.copy_text(text, words.tr(l.lang, "Copied to clipboard"), true, mut out)
             return true
         }
         .OpenLink => {
@@ -252,7 +250,7 @@ priv fn Launcher.act_on_clip(mut l: Launcher, id: actions.Id, at: u64, now_ms: u
             return true
         }
         .CopyMarkdownLink => {
-            l.copy_text(clips.markdown_link(text), "Markdown link copied", true, mut out)
+            l.copy_text(clips.markdown_link(text), words.tr(l.lang, "Markdown link copied"), true, mut out)
             return true
         }
         .PastePlain => .PlainText,
@@ -273,19 +271,19 @@ priv fn Launcher.act_on_app(mut l: Launcher, id: actions.Id, at: u64, now_ms: u6
     let name = l.lists.apps[at].name.clone()
     let path = l.lists.apps[at].path.clone()
     let .Some(process) = l.process_of(at) else {
-        l.show_error("$name isn’t running", now_ms)
+        l.show_error(words.fill(l.lang, "{1} isn’t running", [name]), now_ms)
         return
     }
     match id {
-        .Hide => out.push(.HideApp { number: l.start(Running { number: 0, message: "Hid $name", message_ms: DONE_MS }), name, process }),
+        .Hide => out.push(.HideApp { number: l.start(Running { number: 0, message: words.fill(l.lang, "Hid {1}", [name.clone()]), message_ms: DONE_MS }), name, process }),
         .Restart => {
             out.push(.Hide)
             out.push(.RestartApp { number: l.start(Running { number: 0 }), name, path, process })
         }
         .ForceQuit => l.ask(.App(process), name, now_ms, mut out),
         _ => {
-            out.push(.QuitApp { number: l.start(Running { number: 0, message: "Quit $name", message_ms: DONE_MS, waiting: true }), name: name.clone(), process, force: false })
-            l.say("Quitting $name…", QUIT_WAIT_MS, now_ms)
+            out.push(.QuitApp { number: l.start(Running { number: 0, message: words.fill(l.lang, "Quit {1}", [name.clone()]), message_ms: DONE_MS, waiting: true }), name: name.clone(), process, force: false })
+            l.say(words.fill(l.lang, "Quitting {1}…", [name]), QUIT_WAIT_MS, now_ms)
         }
     }
 }
@@ -328,15 +326,15 @@ fn Launcher.reveal(mut l: Launcher, path: str, mut out: Vec<Request>) {
     out.push(.RevealFile { number: l.start(Running { number: 0 }), path: path.clone() })
 }
 
-fn Launcher.copy_path(mut l: Launcher, path: str, mut out: Vec<Request>) { l.copy_text(path, "Path copied", false, mut out) }
+fn Launcher.copy_path(mut l: Launcher, path: str, mut out: Vec<Request>) { l.copy_text(path, words.tr(l.lang, "Path copied"), false, mut out) }
 
 fn Launcher.copy_image(mut l: Launcher, path: str, mut out: Vec<Request>) {
     out.push(.Hide)
-    out.push(.CopyImage { number: l.start(Running { number: 0, message: "Image copied to clipboard", message_ms: 1100 }), path: path.clone() })
+    out.push(.CopyImage { number: l.start(Running { number: 0, message: words.tr(l.lang, "Image copied to clipboard"), message_ms: 1100 }), path: path.clone() })
 }
 
 fn Launcher.copy_skill(mut l: Launcher, path: str, mut out: Vec<Request>) {
-    out.push(.CopySkill { number: l.start(Running { number: 0, message: "Skill copied to clipboard", message_ms: 900 }), path: path.clone() })
+    out.push(.CopySkill { number: l.start(Running { number: 0, message: words.tr(l.lang, "Skill copied to clipboard"), message_ms: 900 }), path: path.clone() })
 }
 
 priv fn Launcher.copy_text(mut l: Launcher, text: str, said: str, private: bool, mut out: Vec<Request>) {
@@ -381,7 +379,7 @@ fn Launcher.go_ahead(mut l: Launcher, mut out: Vec<Request>) {
     match p.what {
         .Snippet { id } => out.push(.DeleteSnippet { number: l.start(Running { number: 0, next: .LoadLists }), id: id.clone() }),
         .Quicklink { id } => out.push(.DeleteQuicklink { number: l.start(Running { number: 0, next: .LoadLists }), id: id.clone() }),
-        .File { path, mark } => out.push(.TrashFile { number: l.start(Running { number: 0, message: "Moved to Trash", message_ms: DONE_MS, gone: path.clone() }), path: path.clone(), mark }),
-        .App { process } => out.push(.QuitApp { number: l.start(Running { number: 0, message: "Force quit ${p.name}", message_ms: DONE_MS }), name: p.name.clone(), process, force: true }),
+        .File { path, mark } => out.push(.TrashFile { number: l.start(Running { number: 0, message: words.tr(l.lang, "Moved to Trash"), message_ms: DONE_MS, gone: path.clone() }), path: path.clone(), mark }),
+        .App { process } => out.push(.QuitApp { number: l.start(Running { number: 0, message: words.fill(l.lang, "Force quit {1}", [p.name.clone()]), message_ms: DONE_MS }), name: p.name.clone(), process, force: true }),
     }
 }

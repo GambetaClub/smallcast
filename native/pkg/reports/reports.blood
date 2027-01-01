@@ -16,8 +16,8 @@ pub enum Msg {
     ClearFailed { why: str }
 }
 
-/// A summary with its first and last moment written in local time.
-pub struct Usage { priv summary: store.Summary, priv first: str, priv last: str }
+/// A summary with its first and last moment in local time.
+pub struct Usage { priv summary: store.Summary, priv first: Option<std.time.DateTime>, priv last: Option<std.time.DateTime> }
 
 pub fn Usage.new(move summary: store.Summary) -> Usage needs { std.sys.Clock } {
     let first = local_time(summary.first_event_ts)
@@ -34,6 +34,7 @@ priv enum Work { None, Load, OutdatedLoad, Clear }
 
 pub struct Reports {
     pub log_path: str
+    pub lang: words.Lang = .English
     pub screen: Screen = .None
     priv failed: str = ""
     priv usage: Option<Usage> = .None

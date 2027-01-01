@@ -4,6 +4,7 @@ Package {
     deps: [
         Dep { name: "live", source: .Path { path: "../live" } }
         Dep { name: "store", source: .Path { path: "../store" } }
+        Dep { name: "words", source: .Path { path: "../words" } }
     ]
     ffi: Ffi { symbols: [] }
 }

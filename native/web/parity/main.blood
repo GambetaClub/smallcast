@@ -31,7 +31,7 @@ fn Session.new(args: Vec<str>, now: u64) -> Session needs { rank.Libm, std.sys.F
     let recents = rank.Recents { items: std.json.decode<Vec<rank.Recent>>(std.sys.Fs.read_text(std.path.join(root, "recents.json"))?) ?? [] }
     let l = launcher.Launcher.new("parity", move recents, now, mut out)
     l.step(.Opened { session: "parity", clipboard: false }, now, mut out)
-    let apps = [launcher.App { name: args[i].clone(), path: "/System/Applications/${args[i]}.app" } for i in 2..args.len()]
+    let apps = [launcher.App { name: args[i].clone(), english: args[i].clone(), path: "/System/Applications/${args[i]}.app" } for i in 2..args.len()]
     Session { launcher: move l, out: move out, home: args[0].clone(), root, apps, now }
 }
 
@@ -73,7 +73,7 @@ fn Session.carry(mut s: Session) needs { Host } fails { std.sys.IoError, store.C
 fn Session.describe(s: Session) -> std.bytes.Bytes {
     let l = s.launcher
     let out = std.bytes.Bytes.new()
-    let first: Vec<str> = [l.query.clone(), l.mode.label(), l.message.clone(), "${l.selected}"]
+    let first: Vec<str> = [l.query.clone(), l.mode.label(l.lang), l.message.clone(), "${l.selected}"]
     let lines: Vec<Vec<str>> = [first]
     for i in 0..l.len() {
         if l.row(i, s.now) is .Some(r) { lines.push([r.title, r.subtitle, r.badge, r.keyword]) }

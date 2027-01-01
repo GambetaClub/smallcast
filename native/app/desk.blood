@@ -48,6 +48,8 @@ pub struct Desk {
     pub host: u64
     pub board: Pasteboard
     pub places: std.sync.Mutex<Places>
+    /// What the workers write for the user is in this language.
+    lang: std.sync.Mutex<words.Lang>
     pub answers: std.sync.Channel<Answer>
     pub chores: std.sync.Channel<Chore>
     pub errands: std.sync.Channel<Errand>
@@ -71,7 +73,7 @@ pub struct Desk {
 
 pub fn Desk.new(home: str, host: u64, board: Pasteboard) -> Desk {
     Desk {
-        home: home.clone(), host, board: Pasteboard { name: board.name.clone() }, places: std.sync.Mutex.new(Places {})
+        home: home.clone(), host, board: Pasteboard { name: board.name.clone() }, places: std.sync.Mutex.new(Places {}), lang: std.sync.Mutex.new(words.Lang.English)
         answers: std.sync.Channel.unbounded(), chores: std.sync.Channel.unbounded(), errands: std.sync.Channel.unbounded()
         scripts: std.sync.Channel.unbounded(), screenshots: std.sync.Channel.unbounded(), files: std.sync.Channel.unbounded()
         lists: std.sync.Channel.unbounded(), apps: std.sync.Channel.unbounded(), items: std.sync.Channel.unbounded(), looks: std.sync.Channel.unbounded()
@@ -97,8 +99,9 @@ pub fn Desk.close(d: Desk) {
 }
 
 pub fn Desk.release(move d: Desk) {
-    let Desk { places, answers, chores, errands, scripts, screenshots, files, lists, apps, items, looks, backups, readings, processes, closing, .. } = move d
+    let Desk { places, lang, answers, chores, errands, scripts, screenshots, files, lists, apps, items, looks, backups, readings, processes, closing, .. } = move d
     let _ = std.sync.Mutex.into_inner(move places)
+    let _ = std.sync.Mutex.into_inner(move lang)
     std.sync.Channel.release(move answers)
     std.sync.Channel.release(move chores)
     std.sync.Channel.release(move errands)
@@ -114,6 +117,10 @@ pub fn Desk.release(move d: Desk) {
     std.sync.Channel.release(move processes)
     std.sync.Channel.release(move closing)
 }
+
+pub fn Desk.speak(d: Desk, lang: words.Lang) { d.lang.with { mut l => l = lang } }
+
+pub fn Desk.language(d: Desk) -> words.Lang { d.lang.with { l => l } }
 
 pub fn Desk.reply(d: Desk, move answer: Answer) needs { NativeSys } {
     let _ = d.answers.try_send(move answer)

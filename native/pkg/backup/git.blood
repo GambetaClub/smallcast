@@ -40,12 +40,12 @@ priv fn plain_git(args: Vec<str>) -> live.Ran needs { live.Programs } fails { li
 priv fn succeeded(ran: live.Ran) -> bool { ran.exit is .Code { code: 0 } }
 
 priv fn done(ran: live.Ran, what: str) fails { live.Failed } {
-    if !succeeded(ran) { fail live.Failed { why: "$what: ${complaint(ran)}" } }
+    if !succeeded(ran) { fail live.Failed { why: words.raw("$what: ${complaint(ran)}") } }
 }
 
 priv fn said(ran: live.Ran, what: str) -> str fails { live.Failed } {
     done(ran, what)?
-    ran.out.to_str() catch { std.Malformed { .. } => fail live.Failed { why: "$what: a file name is not UTF-8" } }
+    ran.out.to_str() catch { std.Malformed { .. } => fail failure(NOT_UTF8, [what.clone()]) }
 }
 
 priv fn complaint(ran: live.Ran) -> str { std.text.from_utf8_lossy(ran.err).trim() }

@@ -39,6 +39,7 @@ This downloads the Blood packages that smallcast uses, which the checks need too
 | Any Blood code | `(cd native && blood check && blood lint)` |
 | Anything in `native/app`, or anything you can see in the app | `native/app/check.sh` |
 | A package in `native/pkg` with a `parity` folder | `native/pkg/NAME/parity/run.sh` |
+| A text that the app shows | `native/pkg/words/parity/run.sh` |
 | `native/pkg/look` | `run.sh` of `forms`, `preferences` and `reports` |
 | `native/pkg/shortcuts` | `run.sh` of `launcher`, `preferences` and `reports` |
 | Only text | Nothing |
@@ -52,6 +53,12 @@ PYTHON=/opt/homebrew/bin/python3 native/pkg/store/parity/run.sh
 ```
 
 `native/app/check.sh` starts the real app on invented data and goes through its screens. It takes about a minute after the build. It shows no window and does not touch your own smallcast or its data. The screen has to be on.
+
+## Translations
+
+All texts are in `native/pkg/words/catalog.blood`, one line each: the English text, then Spanish, Dutch, German, French, Italian and Brazilian Portuguese. To correct a translation, change it there and run `native/pkg/words/parity/run.sh`. Use the words that macOS uses in that language, and keep `{1}` and the signs of keys.
+
+`native/app/check.sh languages <folder>` saves a picture of every screen in every language, so you can see whether your text fits.
 
 ## Pull requests
 

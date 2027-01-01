@@ -5,7 +5,7 @@ pub bundle Programs = { std.sys.SystemProcess, std.sys.Clock.Live, std.tasks.Poo
 /// A program that changes something. Nothing runs until it is passed to `perform`.
 pub struct Action { pub program: str, pub args: Vec<str>, pub seconds: u64 }
 
-pub struct Failed { pub why: str }
+pub struct Failed { pub why: words.Said }
 
 // All of `out` and `err` together. The largest real answer, 5000 files from fsearch, is about 1 MB.
 priv const MAX_OUTPUT: u64 = 16 << 20
@@ -24,7 +24,7 @@ priv fn within(seconds: u64) -> Limit needs { std.sys.Clock } {
     Limit { seconds, until: std.sys.Clock.now() + seconds * 1_000_000_000 }
 }
 
-priv fn Limit.passed(l: Limit, cmd: std.sys.Command) -> Failed { Failed { why: "${cmd.program}: timed out after ${l.seconds}s" } }
+priv fn Limit.passed(l: Limit, cmd: std.sys.Command) -> Failed { Failed { why: words.said("{1}: timed out after {2}s", [cmd.program.clone(), "${l.seconds}"]) } }
 
 priv fn left(l: Limit) -> u64 needs { std.sys.Clock } { std.u64.saturating_sub(l.until, std.sys.Clock.now()) }
 
@@ -32,7 +32,7 @@ pub struct Ran { pub exit: std.sys.Exit, pub out: std.bytes.Bytes, pub err: std.
 
 pub fn perform(step: Action) needs { Programs } fails { Failed } {
     let ran = run(command(step.program, step.args, []), within(step.seconds))?
-    if !(ran.exit is .Code { code: 0 }) { fail Failed { why: "${step.program} failed: ${ran.exit}" } }
+    if !(ran.exit is .Code { code: 0 }) { fail Failed { why: words.said("{1} failed: {2}", [step.program.clone(), "${ran.exit}"]) } }
 }
 
 /// Runs a program to its end, or kills it and what it started after `seconds`.
@@ -79,7 +79,7 @@ priv fn search_path(inherited: str, home: str) -> str {
 
 priv fn run(cmd: std.sys.Command, limit: Limit) -> Ran needs { Programs } fails { Failed } {
     if left(limit) == 0 || std.tasks.scope_cancelled() { fail limit.passed(cmd) }
-    let child = start(cmd) catch { e => fail Failed { why: "$e" } }
+    let child = start(cmd) catch { e => fail Failed { why: words.raw("$e") } }
     let pid = child.pid()
     let got = Output { out: std.bytes.Bytes.new(), err: std.bytes.Bytes.new() }
     let out_open = true
@@ -100,11 +100,11 @@ priv fn run(cmd: std.sys.Command, limit: Limit) -> Ran needs { Programs } fails 
     let exit = try collect(mut child, mut got)
     // `abort` would also kill what a finished program left running on purpose.
     if exited && got.fits() { let _ = try child.wait() } else { child.abort() }
-    if !got.fits() { fail Failed { why: "${cmd.program}: printed more than ${MAX_OUTPUT >> 20} MB" } }
+    if !got.fits() { fail Failed { why: words.said("{1}: printed more than {2} MB", [cmd.program.clone(), "${MAX_OUTPUT >> 20}"]) } }
     if !exited { fail limit.passed(cmd) }
     match exit {
         .Ok(e) => Ran { exit: e, out: got.out, err: got.err },
-        .Err(e) => fail Failed { why: "$e" },
+        .Err(e) => fail Failed { why: words.raw("$e") },
     }
 }
 

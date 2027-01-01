@@ -26,7 +26,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-15%2B-3b3b3b?style=flat" alt="macOS 15 or later">
   <img src="https://img.shields.io/badge/written%20in-Blood-3b3b3b?style=flat" alt="Written in Blood">
-  <img src="https://img.shields.io/badge/app%20size-8.8%20MB-3b3b3b?style=flat" alt="App size 8.8 MB">
+  <img src="https://img.shields.io/badge/app%20size-9.1%20MB-3b3b3b?style=flat" alt="App size 9.1 MB">
 </p>
 
 <p align="center">
@@ -51,6 +51,8 @@
 
 <p align="center">Four themes: System, Light, Dark and Blood. Switch in Preferences (<kbd>⌘</kbd> <kbd>,</kbd>) → Theme.</p>
 
+<p align="center">Seven languages: English, Español, Nederlands, Deutsch, Français, Italiano and Português. smallcast follows macOS, or the one you pick in Preferences → Language.</p>
+
 ## The numbers
 
 smallcast used to be a [Tauri](https://tauri.app) app. This is what changed when it was rewritten in Blood.
@@ -58,7 +60,7 @@ smallcast used to be a [Tauri](https://tauri.app) app. This is what changed when
 | | Before (Tauri) | After (Blood) | |
 |---|---|---|---|
 | Memory while hidden, after use | about 423 MB, 4 processes | 71 to 82 MB, 1 process | 5 to 6 times less |
-| App on disk | 16.4 MB | 8.8 MB, updater included | a bit over half |
+| App on disk | 16.4 MB | 9.1 MB, updater included | a bit over half |
 | Typing a letter: the final list is on the screen | 59 ms | 27 ms | about twice as fast |
 | Typing a letter: something changes on the screen | 27 ms | 14 ms | about twice as fast |
 | Opening the panel | 25 ms | 28 ms | not faster |
@@ -73,8 +75,8 @@ The goal was ten times faster, lighter and smaller. It got to a bit over half th
 
 | | smallcast | Switchblade | |
 |---|---|---|---|
-| Download | 4.4 MB | 9.7 MB | smallcast, less than half |
-| App on disk | 8.8 MB | 16.0 MB | smallcast, 45% less |
+| Download | 4.5 MB | 10.4 MB | smallcast, less than half |
+| App on disk | 9.1 MB | 17.6 MB | smallcast, 48% less |
 | Panel completely drawn | 36 ms | 76 ms | smallcast, twice as fast |
 | Typing a letter: something changes on the screen | 15 ms | 18 ms | smallcast, by 3 ms |
 | Typing a letter: the final list is on the screen | 21 ms | 18 ms | Switchblade, by 3 ms |
@@ -82,7 +84,7 @@ The goal was ten times faster, lighter and smaller. It got to a bit over half th
 | Processor time for the whole test | 2.6 s | 1.1 s | Switchblade, less than half |
 | Memory after use | 73 MB | 84 MB | smallcast, 13% less |
 
-<sub>30 and 31 December 2026. Sizes are of smallcast 0.5.1 and Switchblade 0.1.21. Times, processor and memory are of smallcast 0.4.0 and Switchblade 0.1.12, the versions at the time of the test. The two apps searched different sets of files. [How it was measured](docs/speed.md#next-to-switchblade).</sub>
+<sub>30 December 2026 to 1 January 2027. Sizes are of smallcast 0.6.0 and Switchblade 0.1.40. Times, processor and memory are of smallcast 0.4.0 and Switchblade 0.1.12, the versions at the time of the test. The two apps searched different sets of files. [How it was measured](docs/speed.md#next-to-switchblade).</sub>
 
 ## How it works
 
@@ -115,7 +117,7 @@ The goal was ten times faster, lighter and smaller. It got to a bit over half th
   </tr>
 </table>
 
-**Also built in:** a menu of everything a row can do (<kbd>⌘K</kbd> or a right click): open a file in another app, look at it with Quick Look, move it to the Trash, hide or quit an app, paste a clip in capitals. Then sums (`1280 * 0.75`), Claude Code skills, lock, sleep, restart and empty trash, graphs of what the Mac is doing, a list of processes to search and quit, ranking that learns from your use (off by default), import from Raycast, backup to a git repository, start at login, and a dark red theme called Blood.
+**Also built in:** a menu of everything a row can do (<kbd>⌘K</kbd> or a right click): open a file in another app, look at it with Quick Look, move it to the Trash, hide or quit an app, paste a clip in capitals. Then sums (`1280 * 0.75`), Claude Code skills, lock, sleep, restart and empty trash, graphs of what the Mac is doing, a list of processes to search and quit, ranking that learns from your use (off by default), import from Raycast, backup to a git repository, start at login, your apps under the names macOS gives them in your language, and a dark red theme called Blood.
 
 ## Install
 
