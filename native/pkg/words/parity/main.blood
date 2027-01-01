@@ -1,0 +1,11 @@
+namespace words.parity
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        for l in words.LANGS {
+            std.sys.Stdio.eprintln("${l.code()} ${words.tr(l, "Empty Trash")} | ${words.fill(l, "{1} files", ["{1}"])} | ${words.tr(l, "not there")}")
+        }
+        let ok = words.Lang.chosen(.None, "es-AR") == .Spanish && words.Lang.chosen(.Some("nl"), "es") == .Dutch && words.Lang.chosen(.Some("system"), "ja-JP") == .English && words.Lang.chosen(.None, "est") == .English
+        if ok { 0 } else { 1 }
+    }
+}

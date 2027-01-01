@@ -1,0 +1,7 @@
+namespace words
+
+// Sorted by the English text. Then Spanish, Dutch, German, French, Italian and Brazilian Portuguese.
+priv const CATALOG: [(str, [str; 6]); 2] = [
+    ("Empty Trash", ["Vaciar papelera", "Leeg prullenmand", "Papierkorb entleeren", "Vider la corbeille", "Svuota Cestino", "Esvaziar Lixo"]),
+    ("{1} files", ["{1} archivos", "{1} bestanden", "{1} Dateien", "{1} fichiers", "{1} documenti", "{1} arquivos"]),
+]

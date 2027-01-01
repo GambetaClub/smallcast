@@ -47,6 +47,8 @@ pub struct Config {
     pub backup: BackupConfig,
     pub enable_recommendations: bool,
     pub theme: Option<str>,
+    /// The code of the language the user picked. Without one the app follows macOS.
+    pub language: Option<str>,
     pub extra: Vec<Member>,
 }
 
@@ -253,9 +255,10 @@ priv fn config_of(v: std.json.Value, home: str) -> Config needs { std.sys.Fs } f
     let backup = BackupConfig.of_json(f.take("backup")? ?? std.json.object().finish())?
     let enable_recommendations = f.flag("enable_recommendations", false)?
     let theme: Option<str> = if f.take("theme")? is .Some(t) { t.as_str() } else { .None }
+    let language: Option<str> = if f.take("language")? is .Some(l) { l.as_str() } else { .None }
     Config {
         active_workspace, workspaces, show_snippets_inline, show_quicklinks_inline, screenshot_dirs, check_updates_on_launch, backup,
-        enable_recommendations, theme, extra: f.rest,
+        enable_recommendations, theme, language, extra: f.rest,
     }
 }
 
@@ -270,6 +273,7 @@ pub fn Config.to_json(c: Config) -> std.json.Value {
     o.push("backup", c.backup.to_json())
     o.push("enable_recommendations", json_flag(c.enable_recommendations))
     if c.theme is .Some(t) { o.push("theme", json_text(t)) }
+    if c.language is .Some(l) { o.push("language", json_text(l)) }
     finish(move o, c.extra)
 }
 

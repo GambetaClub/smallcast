@@ -1,0 +1,121 @@
+# panes
+Displays	Displays	Pantallas	Beeldschermen	Displays	Moniteurs	Schermi	Telas
+Wi-Fi	Wi‑Fi	Wi‑Fi	Wifi	WLAN	Wi‑Fi	Wi‑Fi	Wi‑Fi
+Bluetooth	-	Bluetooth	Bluetooth	Bluetooth	Bluetooth	Bluetooth	Bluetooth
+Network	Network	Red	Netwerk	Netzwerk	Réseau	Rete	Rede
+VPN	-	VPN	VPN	VPN	VPN	VPN	VPN
+Sound	Sound	Sonido	Geluid	Ton	Son	Suono	Som
+Appearance	Appearance	Aspecto	Weergave	Erscheinungsbild	Apparence	Aspetto	Aparência
+Wallpaper	-	Fondo de pantalla	Achtergrond	Hintergrundbild	Fond d’écran	Sfondo	Imagem de Fundo
+Desktop & Dock	Desktop & Dock	Escritorio y Dock	Bureaublad en Dock	Schreibtisch & Dock	Bureau et Dock	Scrivania e Dock	Mesa e Dock
+Control Center	Menu Bar	Barra de menús	Menubalk	Menüleiste	Barre des menus	Barra dei menu	Barra de Menus
+Notifications	Notifications	Notificaciones	Meldingen	Mitteilungen	Notifications	Notifiche	Notificações
+Focus	Focus	Modos de concentración	Focus	Fokus	Concentration	Full immersion	Foco
+Screen Time	Screen Time	Tiempo de uso	Schermtijd	Bildschirmzeit	Temps d’écran	Tempo di utilizzo	Tempo de Uso
+Lock Screen	Lock Screen	Pantalla de bloqueo	Toegangs­scherm	Sperrbildschirm	Écran verrouillé	Schermata di blocco	Tela Bloqueada
+Privacy & Security	Privacy & Security	Privacidad y seguridad	Privacy en beveiliging	Datenschutz & Sicherheit	Confidentialité et sécurité	Privacy e sicurezza	Privacidade e Segurança
+Touch ID & Password	-	Touch ID y contraseña	Touch ID en wachtwoord	Touch ID & Passwort	Touch ID et mot de passe	Touch ID e password	Touch ID e Senha
+Users & Groups	Users & Groups	Usuarios y grupos	Gebruikers en groepen	Benutzer:innen & Gruppen	Utilisateurs et groupes	Utenti e gruppi	Usuários e Grupos
+Keyboard	Keyboard	Teclado	Toetsenbord	Tastatur	Clavier	Tastiera	Teclado
+Trackpad	Trackpad	Trackpad	Trackpad	Trackpad	Trackpad	Trackpad	Trackpad
+Mouse	Mouse	Ratón	Muis	Maus	Souris	Mouse	Mouse
+Printers & Scanners	Printers & Scanners	Impresoras y escáneres	Printers en scanners	Drucker & Scanner	Imprimantes et scanners	Stampanti e scanner	Impressoras e Scanners
+Accessibility	Accessibility	Accesibilidad	Toegankelijkheid	Bedienungshilfen	Accessibilité	Accessibilità	Acessibilidade
+Apple Intelligence & Siri	Siri	Siri	Siri	Siri	Siri	Siri	Siri
+Spotlight	Spotlight	Spotlight	Spotlight	Spotlight	Spotlight	Spotlight	Spotlight
+About This Mac	About	Información	Info	Info	Informations	Informazioni	Sobre
+Software Update	Software Update	Actualización de software	Software-update	Softwareupdate	Mise à jour de logiciels	Aggiornamento software	Atualização de Software
+Storage	-	Almacenamiento	Opslag	Speicher	Stockage	Spazio	Armazenamento
+Date & Time	Date & Time	Fecha y hora	Datum en tijd	Datum & Uhrzeit	Date et heure	Data e ora	Data e Hora
+Language & Region	Language & Region	Idioma y región	Taal en regio	Sprache & Region	Langue et région	Lingua e zona	Idioma e Região
+Login Items & Extensions	Login Items	Ítems de inicio	Inloggen	Anmeldeobjekte	Ouverture	Elementi login	Itens de Início
+Sharing	Sharing	Compartir	Delen	Teilen	Partage	Condivisione	Compartilhamento
+AirDrop & Handoff	AirDrop & Continuity	AirDrop y Continuidad	AirDrop en Continuïteit	AirDrop & Integration	AirDrop et Continuité	AirDrop e Continuity	AirDrop e Continuidade
+Time Machine	Time Machine	Time Machine	Time Machine	Time Machine	Time Machine	Time Machine	Time Machine
+Startup Disk	Startup Disk	Disco de arranque	Opstartschijf	Startvolume	Disque de démarrage	Disco di Avvio	Disco de Inicialização
+Internet Accounts	Internet Accounts	Cuentas de internet	Internetaccounts	Internetaccounts	Comptes Internet	Account internet	Contas de Internet
+Apple Account	-	Cuenta de Apple	Apple Account	Apple Account	Compte Apple	Apple Account	Conta Apple
+Family	Family	Familia	Gezin	Familie	Famille	Famiglia	Família
+Game Center	Game Center	Game Center	Game Center	Game Center	Game Center	Game Center	Game Center
+Wallet & Apple Pay	Wallet & Apple Pay	Cartera y Apple Pay	Wallet en Apple Pay	Wallet & Apple Pay	Cartes et Apple Pay	Wallet e Apple Pay	Carteira e Apple Pay
+Transfer or Reset	Transfer or Reset	Transferir o restablecer	Zet over of stel opnieuw in	Übertragen oder zurücksetzen	Transférer ou réinitialiser	Trasferisci o inizializza	Transferir ou Redefinir
+# missing [('com.apple.Battery-Settings.extension', 'Battery')]
+# words, most used first
+Add	73	Añadir	Voeg toe	Hinzufügen	Ajouter	Aggiungi	Adicionar
+Add	1	Añadir	Voeg toe	Hinzufügen 	Ajouter	Aggiungi	Adicionar
+Appearance	13	Aspecto	Weergave	Erscheinungsbild	Apparence	Aspetto	Aparência
+Appearance	3	Aspecto	Weergave	Aussehen	Apparence	Aspetto	Aparência
+Back	45	Retroceder	Achteruit	Zurück	Saut arrière	Indietro	Voltar
+Back	22	Retroceder	Vorige	Zurück	Retour	Indietro	Voltar
+Battery	6	Batería	Batterij	Batterie	Batterie	Batteria	Bateria
+Cancel	354	Cancelar	Annuleer	Abbrechen	Annuler	Annulla	Cancelar
+Cancel	1	Cancelar	Annuleer	Abbrechen	Annuler	Elimina	Cancelar
+Clipboard	1	Portapapeles	Klembord	Zwischenablage	Presse-papiers	Appunti	Área de transferência
+Clipboard	1	Portapapeles	Klembord	Klemmbrett	Porte-bloc	Portablocco	Prancheta
+Close	71	Cerrar	Sluit	Schließen	Fermer	Chiudi	Fechar
+Close	2	Cerrar	Sluit	Schließen	Fermer	Chiudi	Finalizar
+Copy	66	Copiar	Kopieer	Kopieren	Copier	Copia	Copiar
+Copy	1	Copia	Kopieer	Kopie	Copie	Copia	Cópia
+Dark	2	Oscuro	Donker	Dunkel	Sombre	Scuro	Escura
+Delete	204	Eliminar	Verwijder	Löschen	Supprimer	Elimina	Apagar
+Delete	4	eliminación	Verwijder	Löschen	Supprimer	Elimina	Apagar
+Done	55	OK	Gereed	Fertig	OK	Fine	OK
+Done	11	Aceptar	Gereed	Fertig	Terminé	Fine	OK
+Edit	69	Editar	Wijzig	Bearbeiten	Modifier	Modifica	Editar
+Edit	7	Edición	Wijzig	Bearbeiten	Édition	Modifica	Editar
+Export	14	Exportar	Exporteer	Exportieren	Exporter	Esporta	Exportar
+Export	7	Exportar	Exporteer	Exportieren 	Exporter	Esporta	Exportar
+Folder	8	Carpeta	Map	Ordner	Dossier	Cartella	Pasta
+Folder	1	Carpeta	Map	Ordner	Dossier	Cartelle	Pasta
+Force Quit	4	Forzar salida	Forceer stop	Sofort beenden	Forcer à quitter	Uscita forzata	Forçar Encerrar
+General	56	General	Algemeen	Allgemein	Général	Generali	Geral
+General	1	General	Algemeen	Allgemein	Général	Generale	Geral
+Help	17	Ayuda	Help	Hilfe	Aide	Aiuto	Ajuda
+Hide	55	Ocultar	Verberg	Ausblenden	Masquer	Nascondi	Ocultar
+Import	7	Importar	Importeer	Importieren	Importer	Importa	Importar
+Import	1	Importar	Importeer	Importieren 	Importer	Importa	Importar
+Language	3	Idioma	Taal	Sprache	Langue	Lingua	Idioma
+Light	2	Claro	Licht	Hell	Claire	Chiaro	Clara
+Light	2	Ligera	Licht	Schwach	Légère	Debole	Leve
+Lock Screen	1	Bloquear pantalla	Toegangs­scherm	Bildschirm sperren	Verrouiller l’écran	Schermata di blocco	Tela Bloqueada
+Lock Screen	1	Pantalla bloqueada	Toegangs­scherm	Sperrbildschirm	Écran verrouillé	Schermata di blocco	Tela Bloqueada
+Log Out	1	Cerrar sesión	Log uit	Abmelden	Fermer la session	Esegui il logout	Finalizar Sessão
+Memory	3	Memoria	Geheugen	Speicher	Mémoire	Memoria	Memória
+Move to Trash	2	Trasladar a la papelera	Verplaats naar prullenmand	In den Papierkorb legen	Placer dans la corbeille	Sposta nel Cestino	Mover para o Lixo
+Move to Trash	1	Trasladar a la Papelera	Verplaats naar prullenmand	In Papierkorb	Placer dans la corbeille	Sposta nel Cestino	Mover para o Lixo
+Network	9	Red	Netwerk	Netzwerk	Réseau	Rete	Rede
+Next	56	Siguiente	Volgende	Weiter	Suivant	Avanti	Seguinte
+Next	22	Siguiente	Volgende	Weiter	Suivant	Successiva	Seguinte
+Open	110	Abrir	Open	Öffnen	Ouvrir	Apri	Abrir
+Open	5	Abierta	Open	Geöffnet	Ouverte	Aperta	Aberta
+Open With	2	Abrir con	Open met	Öffnen mit	Ouvrir avec	Apri con	Abrir com
+Paste	9	Pegar	Plak	Einsetzen	Coller	Incolla	Colar
+Paste	5	pegado	Plak	Einsetzen	Coller	Incolla	Colar
+Preferences	2	Preferencias	Voorkeuren	Einstellungen 	Préférences	Preferenze	Preferências
+Preferences	1	Preferencias	Voorkeuren	Einstellungen	Préférences	Preferenze	Preferências
+Quick Look	2	Vista rápida	Geef snel weer	Übersicht	Coup d’œil	Visualizzazione rapida	Visualização Rápida
+Quit	26	Salir	Stop	Beenden	Quitter	Esci	Encerrar
+Restart	10	Reiniciar	Herstart	Neustart	Redémarrer	Riavvia	Reiniciar
+Restart	3	Reiniciar	Herstart	Neu starten	Redémarrer	Riavvia	Reiniciar
+Reveal in Finder	2	Mostrar en el Finder	Toon in Finder	Im Finder zeigen	Afficher dans le Finder	Mostra nel Finder	Mostrar no Finder
+Save	181	Guardar	Bewaar	Sichern	Enregistrer	Salva	Salvar
+Save	4	Guardar	Bewaar	Sichern 	Enregistrer	Salva	Salvar
+Screenshot	2	Captura de pantalla	Scherm­afbeelding	Bildschirmfoto	Capture d’écran	Screenshot	Captura de Tela
+Screenshot	2	Captura de Pantalla	Scherm­afbeelding	Bildschirmfoto	Capture d’écran	Screenshot	Captura de Tela
+Search	103	Buscar	Zoek	Suchen	Rechercher	Cerca	Buscar
+Search	31	Buscar	Zoek	Suchen	Recherche	Cerca	Buscar
+Settings	161	Ajustes	Instellingen	Einstellungen	Réglages	Impostazioni	Ajustes
+Settings	28	Ajustes	Instellingen	Einstellungen 	Réglages	Impostazioni	Ajustes
+Shortcut	1	Atajo	Opdracht	Kurzbefehl	Raccourci	Comando rapido	Atalho
+Show in Finder	5	Mostrar en el Finder	Toon in Finder	Im Finder anzeigen	Afficher dans le Finder	Mostra nel Finder	Mostrar no Finder
+Show in Finder	2	Mostrar en el Finder	Toon in Finder	Im Finder zeigen	Afficher dans le Finder	Mostra nel Finder	Mostrar no Finder
+Shut Down	3	Apagar	Zet uit	Ausschalten	Éteindre maintenant	Spegni	Desligar
+Shut Down	3	Apagar	Zet uit	Ausschalten	Éteindre	Spegni	Desligar
+Sleep	3	Reposo	Sluimer	Ruhezustand	Suspendre l’activité	Standby	Repousar
+Sleep	3	Reposo	Sluimer	Ruhezustand	Veille	Standby	Repousar
+System Settings	4	Ajustes del Sistema	Systeeminstellingen	Systemeinstellungen	Réglages Système	Impostazioni di Sistema	Ajustes do Sistema
+System Settings	4	Ajustes del Sistema	Systeeminstellingen	Systemeinstellungen	Réglages Système	Impostazioni di Sistema	Ajustes do Sistema
+Trash	2	Papelera	Prullenmand	Papierkorb	Corbeille	Cestino	Lixo
+Trash	1	Papelera	Prullenmand	Trash	Corbeille	Cestino	Lixo
+Uninstall	1	Desinstalar	Verwijder installatie	Deinstallieren	Désinstaller	Disinstalla	Desinstalar
+# not found ['Backup', 'Empty Trash', 'Keyboard Shortcut', 'Processes', 'Screenshots', 'Snippet']

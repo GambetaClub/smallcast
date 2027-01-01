@@ -313,7 +313,7 @@ priv fn config(v: std.json.Value) -> store.Config fails { std.NotFound } {
             enabled: yes(b, "enabled")?, remote: said(b, "remote")?, branch: said(b, "branch")?,
             include_analytics: yes(b, "include_analytics")?, last_synced_ms: .None, last_error: .None, auto_interval_min: 10, extra: [],
         },
-        enable_recommendations: yes(v, "enable_recommendations")?, theme: .None, extra: [],
+        enable_recommendations: yes(v, "enable_recommendations")?, theme: .None, language: .None, extra: [],
     }
 }
 
