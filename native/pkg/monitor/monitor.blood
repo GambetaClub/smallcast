@@ -71,6 +71,7 @@ struct Armed { pid: u64, started: u64, port: u64, force: bool }
 
 pub struct Monitor {
     pub screen: Screen = .None
+    pub lang: words.Lang = .English
     /// The window it is drawn in.
     pub size: ui.Size = ui.Size { w: look.WIDTH, h: look.HEIGHT }
     pub system: System
@@ -128,7 +129,7 @@ pub fn Monitor.listed(mut m: Monitor, visit: u64, move listing: Option<Listing>)
     m.refill(keep)
     if m.refreshing {
         m.refreshing = false
-        m.say("Refreshed processes", TOAST_MS, mut out)
+        m.say(words.tr(m.lang, "Refreshed processes"), TOAST_MS, mut out)
     }
     out
 }
@@ -260,7 +261,7 @@ fn Monitor.read(m: Monitor, mut out: Vec<Request>) {
 
 fn Monitor.quit(mut m: Monitor, force: bool, mut out: Vec<Request>) {
     let .Some(at) = m.current() else { return }
-    if refusal(m.processes[at]) is .Some(why) {
+    if refusal(m.lang, m.processes[at]) is .Some(why) {
         let _ = m.disarm()
         m.say(why, TOAST_MS, mut out)
         return
@@ -269,7 +270,7 @@ fn Monitor.quit(mut m: Monitor, force: bool, mut out: Vec<Request>) {
     let target = Armed { pid: p.pid, started: p.started, port: p.port, force }
     // Only a process that listens on a port is asked about.
     if p.port > 0 && !(m.armed is .Some(a) && a == target) {
-        let text = confirm_text(p, force)
+        let text = confirm_text(m.lang, p, force)
         m.say(text, CONFIRM_MS, mut out)
         m.armed = .Some(target)
         return
@@ -330,15 +331,15 @@ pub fn Monitor.update(mut m: Monitor, move msg: Msg) -> Vec<Request> {
             // The chain of the old visit ends here, so there is never a second one.
             m.visit += 1
             m.read(mut out)
-            m.say("Refreshed", TOAST_MS, mut out)
+            m.say(words.tr(m.lang, "Refreshed"), TOAST_MS, mut out)
         } else if on_list {
             let _ = m.disarm()
             m.refreshing = true
             m.read(mut out)
         }
         .CopySummary => if m.screen == .Monitor && m.system.ready {
-            let text = m.system.summary()
-            m.put(move text, "Copied system summary", mut out)
+            let text = m.system.summary(m.lang)
+            m.put(move text, words.tr(m.lang, "Copied system summary"), mut out)
         }
         .Edit { change } => {
             let before = m.query.value.clone()
@@ -376,11 +377,11 @@ pub fn Monitor.update(mut m: Monitor, move msg: Msg) -> Vec<Request> {
         .Erase => if on_list && m.query.value.is_empty() { m.quit(true, mut out) }
         .CopyPid => if on_list && m.current() is .Some(at) {
             let pid = m.processes[at].pid
-            m.put("$pid", "Copied PID $pid", mut out)
+            m.put("$pid", words.fill(m.lang, "Copied PID {1}", ["$pid"]), mut out)
         }
         .CopyAddress => if on_list && port > 0 {
             let line = "curl -s http://localhost:$port"
-            let note = "Copied $line"
+            let note = words.fill(m.lang, "Copied {1}", [line.clone()])
             m.put(move line, note, mut out)
         }
         .OpenAddress => if on_list && port > 0 {
@@ -396,7 +397,7 @@ pub fn Monitor.update(mut m: Monitor, move msg: Msg) -> Vec<Request> {
         }
         .Act { id, on } => {
             if on is .Some(target) && !m.find(target) {
-                m.say("PID ${target.pid} has already ended", TOAST_MS, mut out)
+                m.say(words.fill(m.lang, "PID {1} has already ended", ["${target.pid}"]), TOAST_MS, mut out)
                 return out
             }
             if message_of(id) is .Some(chosen) { return m.update(move chosen) }
@@ -406,7 +407,7 @@ pub fn Monitor.update(mut m: Monitor, move msg: Msg) -> Vec<Request> {
             m.armed = .None
         }
         .Killed { pid, force, ok } => {
-            let text = if !ok { "Could not signal PID $pid" } else if force { "Force killed PID $pid" } else { "Sent SIGTERM to PID $pid" }
+            let text = if !ok { words.fill(m.lang, "Could not signal PID {1}", ["$pid"]) } else if force { words.fill(m.lang, "Force killed PID {1}", ["$pid"]) } else { words.fill(m.lang, "Sent SIGTERM to PID {1}", ["$pid"]) }
             m.say(text, TOAST_MS, mut out)
             if on_list { m.read(mut out) }
         }
@@ -452,8 +453,10 @@ fn message_of(id: actions.Id) -> Option<Msg> {
     })
 }
 
-fn add(mut out: Vec<actions.Action>, id: actions.Id, title: str, icon: str, shortcut: str, group: u8) {
-    out.push(actions.Action { id, title: title.clone(), icon: icon.clone(), shortcut: shortcut.clone(), keywords: "", group, dangerous: actions.is_dangerous(id), asks: false })
+fn add(mut out: Vec<actions.Action>, lang: words.Lang, id: actions.Id, english: str, args: Vec<str>, icon: str, shortcut: str, group: u8) {
+    // The filter of the menu finds an entry by its English name too.
+    let keywords = if lang == .English { "" } else { words.fill(.English, english, args) }
+    out.push(actions.Action { id, title: words.fill(lang, english, args), icon: icon.clone(), shortcut: shortcut.clone(), keywords, group, dangerous: actions.is_dangerous(id), asks: false })
 }
 
 /// The entries of the Actions menu.
@@ -462,23 +465,23 @@ pub fn Monitor.actions(m: Monitor) -> Vec<actions.Action> {
     match m.screen {
         .None => {}
         .Monitor => {
-            add(mut out, .OpenProcesses, "Open Processes", "list.bullet", "⌘O", 0)
-            if m.system.ready { add(mut out, .CopySummary, "Copy Summary", "doc.on.doc", "⌘C", 0) }
-            add(mut out, .RefreshSystem, "Refresh", "arrow.clockwise", "⌘R", 1)
+            add(mut out, m.lang, .OpenProcesses, "Open Processes", [], "list.bullet", "⌘O", 0)
+            if m.system.ready { add(mut out, m.lang, .CopySummary, "Copy Summary", [], "doc.on.doc", "⌘C", 0) }
+            add(mut out, m.lang, .RefreshSystem, "Refresh", [], "arrow.clockwise", "⌘R", 1)
         }
         .Processes => {
             if m.current() is .Some(at) {
                 let port = m.processes[at].port
                 if port > 0 {
-                    add(mut out, .OpenAddress, "Open http://localhost:$port", "safari", "", 0)
-                    add(mut out, .CopyAddress, "Copy curl localhost:$port", "terminal", "", 0)
+                    add(mut out, m.lang, .OpenAddress, "Open {1}", ["http://localhost:$port"], "safari", "", 0)
+                    add(mut out, m.lang, .CopyAddress, "Copy {1}", ["curl localhost:$port"], "terminal", "", 0)
                 }
-                add(mut out, .QuitProcess, "Quit Process (SIGTERM)", "xmark.circle", "↵", 1)
-                add(mut out, .KillProcess, "Force Kill (SIGKILL)", "bolt.slash.fill", "⌘↵", 1)
-                add(mut out, .CopyPid, "Copy PID", "number", "⌘⇧C", 2)
+                add(mut out, m.lang, .QuitProcess, "Quit Process (SIGTERM)", [], "xmark.circle", "↵", 1)
+                add(mut out, m.lang, .KillProcess, "Force Kill (SIGKILL)", [], "bolt.slash.fill", "⌘↵", 1)
+                add(mut out, m.lang, .CopyPid, "Copy PID", [], "number", "⌘⇧C", 2)
             }
-            add(mut out, .RefreshProcesses, "Refresh Processes", "arrow.clockwise", "⌘R", 3)
-            if m.query.value.is_empty() && m.rows.len() > 1 { add(mut out, .SortProcesses, m.sort_title(), "arrow.up.arrow.down", "⇥", 3) }
+            add(mut out, m.lang, .RefreshProcesses, "Refresh Processes", [], "arrow.clockwise", "⌘R", 3)
+            if m.query.value.is_empty() && m.rows.len() > 1 { add(mut out, m.lang, .SortProcesses, m.sort_title(), [], "arrow.up.arrow.down", "⇥", 3) }
         }
     }
     out
