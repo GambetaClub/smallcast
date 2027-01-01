@@ -36,25 +36,26 @@ priv fn one_line(text: str) -> str {
     out
 }
 
-priv fn size_text(bytes: u64) -> str {
-    if bytes < 1 << 10 { return "$bytes B" }
-    if bytes < 1 << 20 { return "${(bytes + (1 << 9)) >> 10} KB" }
+priv fn size_text(lang: words.Lang, bytes: u64) -> str {
+    if bytes < 1 << 10 { return words.fill(lang, "{1} B", ["$bytes"]) }
+    if bytes < 1 << 20 { return words.fill(lang, "{1} KB", ["${(bytes + (1 << 9)) >> 10}"]) }
     let shift: u64 = if bytes < 1 << 30 { 20 } else { 30 }
     let tenths = (bytes * 10 + (1 << (shift - 1))) >> shift
-    "${tenths / 10}.${tenths % 10} ${if shift == 20 { "MB" } else { "GB" }}"
+    let parts: Vec<str> = ["${tenths / 10}", "${tenths % 10}"]
+    if shift == 20 { words.fill(lang, "{1}.{2} MB", parts) } else { words.fill(lang, "{1}.{2} GB", parts) }
 }
 
-priv fn age(then_ms: u64, now_ms: u64) -> str {
+priv fn age(lang: words.Lang, then_ms: u64, now_ms: u64) -> str {
     let s = now_ms.saturating_sub(then_ms) / 1000
-    if s < 60 { return "${s}s ago" }
-    if s < 3600 { return "${s / 60}m ago" }
-    if s < 86400 { return "${s / 3600}h ago" }
-    "${s / 86400}d ago"
+    if s < 60 { return words.fill(lang, "{1}s ago", ["$s"]) }
+    if s < 3600 { return words.fill(lang, "{1}m ago", ["${s / 60}"]) }
+    if s < 86400 { return words.fill(lang, "{1}h ago", ["${s / 3600}"]) }
+    words.fill(lang, "{1}d ago", ["${s / 86400}"])
 }
 
-priv fn age_since(time: str, now_ms: u64) -> str {
+priv fn age_since(lang: words.Lang, time: str, now_ms: u64) -> str {
     let .Ok(t) = try std.time.parse_rfc3339(time) else { return "" }
-    age(std.num.max(t.ns / 1_000_000, 0).to_u64(), now_ms)
+    age(lang, std.num.max(t.ns / 1_000_000, 0).to_u64(), now_ms)
 }
 
 priv fn placeholders(url: str) -> Vec<str> {

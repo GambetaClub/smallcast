@@ -26,7 +26,7 @@ priv fn sample() -> launcher.Input {
     let snippets: Vec<store.Snippet> = []
     let quicklinks: Vec<store.Quicklink> = []
     let apps: Vec<launcher.App> = []
-    for i in launcher.commands().len()..ENTRIES {
+    for i in launcher.commands(.English).len()..ENTRIES {
         let name = "${w.phrase(1 + i % 3)} $i"
         match i % 4 {
             0 => snippets.push(store.Snippet {

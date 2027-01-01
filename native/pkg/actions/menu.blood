@@ -7,6 +7,7 @@ pub const PAGE: u64 = 6
 pub enum Place { FirstList, ClipboardList, List }
 
 pub struct Menu {
+    pub lang: words.Lang = .English,
     pub open: bool = false,
     pub place: Place = .FirstList,
     pub actions: Vec<Action> = [],
