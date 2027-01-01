@@ -52,7 +52,7 @@ priv fn new_config() -> store.Config {
     store.Config {
         active_workspace: "default", workspaces: [], show_snippets_inline: true, show_quicklinks_inline: true, screenshot_dirs: [], check_updates_on_launch: true
         backup: store.BackupConfig { enabled: false, remote: "", branch: "main", include_analytics: false, last_synced_ms: .None, last_error: .None, auto_interval_min: 0, extra: [] }
-        enable_recommendations: false, theme: .None, extra: []
+        enable_recommendations: false, theme: .None, language: .None, extra: []
     }
 }
 
