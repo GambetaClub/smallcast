@@ -7,6 +7,16 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>smallcast</title>
         <sparkle:bundleIdentifier>com.smallcast.blood</sparkle:bundleIdentifier>
         <item>
+            <title>0.6.0</title>
+            <pubDate>Fri, 01 Jan 2027 16:27:54 -0300</pubDate>
+            <link>https://github.com/GambetaClub/smallcast</link>
+            <sparkle:version>0.6.0</sparkle:version>
+            <sparkle:shortVersionString>0.6.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/GambetaClub/smallcast/releases/download/v0.6.0/smallcast-0.6.0.zip" length="4654993" type="application/octet-stream" sparkle:edSignature="8IOm3DiZhQRyyQtWrTAAKMxgHmT27JiG4RI+3cDYnr64NPJ88IP3JrnNOo1E6x+wXwBDpEKD+f8i5UiPU8wHCA=="/>
+        </item>
+        <item>
             <title>0.5.1</title>
             <pubDate>Thu, 31 Dec 2026 13:50:52 -0300</pubDate>
             <link>https://github.com/GambetaClub/smallcast</link>
@@ -26,19 +36,9 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
             <enclosure url="https://github.com/GambetaClub/smallcast/releases/download/v0.5.0/smallcast-0.5.0.zip" length="4555550" type="application/octet-stream" sparkle:edSignature="mw9YCXUqX4h+hPhjRVKpVJM3eiXAt7oQz+qX20NcrK0ZHLanKJTSWAqIsO+PJowPVeWuVEmFCs/iyaFdm+isCg=="/>
         </item>
-        <item>
-            <title>0.4.0</title>
-            <pubDate>Tue, 29 Dec 2026 18:11:54 -0300</pubDate>
-            <link>https://github.com/GambetaClub/smallcast</link>
-            <sparkle:version>0.4.0</sparkle:version>
-            <sparkle:shortVersionString>0.4.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/GambetaClub/smallcast/releases/download/v0.4.0/smallcast-0.4.0.zip" length="4275420" type="application/octet-stream" sparkle:edSignature="AcWS5KPiwyAzRZl6IahEvQQQ18XmMY1Pq7KKDeSDZ8BuMiDogPdoPOET9z7OpgOSUHOT3GmjSSKIazqVdpksCA=="/>
-        </item>
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: SYr4P9SD2Rj0iVxP+tpPRndThLx+TtRqCg7jONkbbtRRJI3njscOCld7SfS2KjVy2K6kinMF4d0KTrVNvay7Aw==
+edSignature: NfnZAeTMukDavkr2ms3Gf3AMoDL1MFVYICzvtKf+WbWgVgKXuWrCiYIIpu34MOjdR1RL5JPb4G/EX4ZSK7PRCg==
 length: 2779
 -->

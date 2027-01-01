@@ -9,13 +9,14 @@
 - [Speed and memory](https://github.com/GambetaClub/smallcast/blob/main/docs/speed.md): All measurements, and how they were made.
 - [Blood](https://github.com/anomalyco/blood): The language smallcast is written in.
 
-## Download (v0.5.1)
+## Download (v0.6.0)
 
-- [Disk image](https://github.com/GambetaClub/smallcast/releases/latest/download/smallcast.dmg): 4.4 MB. macOS 15 or later on Apple silicon. Signed, checked by Apple, and it updates itself.
-- [Archive](https://github.com/GambetaClub/smallcast/releases/download/v0.5.1/smallcast-0.5.1.zip): 4.6 MB, the same app.
+- [Disk image](https://github.com/GambetaClub/smallcast/releases/latest/download/smallcast.dmg): 4.5 MB. macOS 15 or later on Apple silicon. Signed, checked by Apple, and it updates itself.
+- [Archive](https://github.com/GambetaClub/smallcast/releases/download/v0.6.0/smallcast-0.6.0.zip): 4.7 MB, the same app.
 
 ## Good to know
 
 - File search needs [fsearch](https://github.com/noahdunnagan/fsearch), a separate program, at `~/.local/bin/fsearch`.
+- It speaks English, Spanish, Dutch, German, French, Italian and Brazilian Portuguese. It follows the language of macOS, or the one picked in Preferences.
 - Data is kept in plain files in `~/Library/Application Support/smallcast-blood`. There is no telemetry.
 - smallcast goes online to look for updates, and to push a backup to a git repository if the user sets one up.
