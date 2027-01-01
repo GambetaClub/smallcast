@@ -75,7 +75,7 @@ priv fn run_errands(desk: Desk) needs { Work } {
 }
 
 priv fn open_page(desk: Desk, url: str) -> Option<str> needs { Work } {
-    try { live.perform(live.open_quicklink(url, [], .Default)?)? } catch {
+    try { live.perform(live.open_quicklink(url, [], .Default)?, desk.language())? } catch {
         live.Failed { why } => return .Some(why)
         live.BadTarget { target } => return .Some(words.fill(desk.language(), "cannot open {1}", [target]))
     }
@@ -108,7 +108,7 @@ priv fn prefer(desk: Desk, request: preferences.Request) -> Option<preferences.I
                 return .Some(.Saved { id, change: .Flip { switch: .Login, on } })
             }
             .FindRaycast => return .Some(.RaycastFound(find_app(desk.home, "Raycast.app")))
-            .OpenApp { path } => live.perform(live.open_file(path)?)?
+            .OpenApp { path } => live.perform(live.open_file(path)?, desk.language())?
             _ => ()
         }
         .None
@@ -161,10 +161,10 @@ priv fn find(desk: Desk, number: u64, request: launcher.Request) -> launcher.Inp
             return .Files { number, files: live.search_files(desk.home, live.FileSearch { category: .Screenshot, roots, newest_first: true, limit }) }
         }
         .LoadSkills { .. } => return .Skills { number, skills: store.list_skills(desk.home) }
-        .RunApp { path, .. } | .OpenFile { path, .. } => live.perform(live.open_file(path)?)?
-        .RevealFile { path, .. } => live.perform(live.reveal_file(path)?)?
-        .OpenFileIn { path, app, .. } => live.perform(live.open_file_in(path, app)?)?
-        .EditFile { path, .. } => live.perform(live.edit_file(path)?)?
+        .RunApp { path, .. } | .OpenFile { path, .. } => live.perform(live.open_file(path)?, desk.language())?
+        .RevealFile { path, .. } => live.perform(live.reveal_file(path)?, desk.language())?
+        .OpenFileIn { path, app, .. } => live.perform(live.open_file_in(path, app)?, desk.language())?
+        .EditFile { path, .. } => live.perform(live.edit_file(path)?, desk.language())?
         .LoadOpeners { path, .. } => return .Openers { number, path: path.clone(), apps: Machine.openers(path) }
         .LookAtFile { path, .. } => match Machine.look_at(path, desk.home) {
             .Ok(mark) => return .LookedAt { number, path: path.clone(), mark }
@@ -183,15 +183,15 @@ priv fn find(desk: Desk, number: u64, request: launcher.Request) -> launcher.Inp
         .QuitApp { name, process, force, .. } => end_app(desk, name, process, force)?
         .RestartApp { name, path, process, .. } => {
             end_app(desk, name, process, false)?
-            live.perform(live.open_file(path)?)?
+            live.perform(live.open_file(path)?, desk.language())?
             read_apps(desk)
         }
-        .OpenPane { pane, .. } => live.perform(live.open_settings(pane)?)?
+        .OpenPane { pane, .. } => live.perform(live.open_settings(pane)?, desk.language())?
         .OpenQuicklink { url, answers, open_in, .. } => {
             let browser: live.Browser = match open_in { .DefaultBrowser => .Default, .Chrome => .Chrome, .Safari => .Safari }
-            live.perform(live.open_quicklink(url, answers, browser)?)?
+            live.perform(live.open_quicklink(url, answers, browser)?, desk.language())?
         }
-        .System { action, .. } => live.perform(live.system_action(action))?
+        .System { action, .. } => live.perform(live.system_action(action), desk.language())?
         .CopyImage { path, .. } => desk.board.copy_picture(path)?
         .CopySkill { path, .. } => desk.board.copy_text(store.skill_body(path)?, false)
         // The keeper and the main thread carry these out.

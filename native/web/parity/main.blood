@@ -73,7 +73,7 @@ fn Session.carry(mut s: Session) needs { Host } fails { std.sys.IoError, store.C
 fn Session.describe(s: Session) -> std.bytes.Bytes {
     let l = s.launcher
     let out = std.bytes.Bytes.new()
-    let first: Vec<str> = [l.query.clone(), l.mode.label(), l.message.clone(), "${l.selected}"]
+    let first: Vec<str> = [l.query.clone(), l.mode.label(l.lang), l.message.clone(), "${l.selected}"]
     let lines: Vec<Vec<str>> = [first]
     for i in 0..l.len() {
         if l.row(i, s.now) is .Some(r) { lines.push([r.title, r.subtitle, r.badge, r.keyword]) }

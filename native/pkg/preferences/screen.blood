@@ -74,7 +74,7 @@ priv fn general(p: Preferences, lang: words.Lang, s: Settings) -> Section {
             [words.tr(lang, name) for name in look.THEME_NAMES], look.THEMES.find_index { t => t == look.Theme.from_text(s.config.theme) } ?? 0,
         ) { i => .PickTheme(look.THEMES[i]) },
         choice_row(
-            "globe", words.tr(lang, "Language"), words.tr(lang, "System follows the language of macOS. Names of apps, files and your own snippets stay as they are."),
+            "globe", words.tr(lang, "Language"), words.tr(lang, "System follows the language of macOS. Apps get the names macOS gives them in that language, and their English names still find them."),
             languages, if language(s.config) is .Some(l) { (words.LANGS.find_index { x => x == l } ?? 0) + 1 } else { 0 },
         ) { i => .PickLanguage(if i == 0 { .None } else { .Some(words.LANGS[i - 1]) }) },
         switch_row(

@@ -324,6 +324,7 @@ priv fn Palette.follow_form(mut p: Palette) {
     let .Some(f) = move wanted else { return }
     if move old is .Some(same) { f = same } else { p.form_number += 1 }
     f.within = ui.key("over").child("item")
+    f.lang = p.lang
     f.shade = p.shade
     f.width = p.size().w
     p.form = .Some(move f)
@@ -361,6 +362,8 @@ priv fn Palette.revealed(p: Palette, row: u64) -> f32 {
 pub fn Palette.speak(mut p: Palette, lang: words.Lang) {
     p.lang = lang
     p.monitor.lang = lang
+    p.menu.lang = lang
+    p.reports.lang = lang
     // The name of the list and its hints are kept as they were drawn.
     p.mode = .None
 }
@@ -371,8 +374,8 @@ pub fn Palette.follow(mut p: Palette, kept: Kept) {
     let renewed = p.mode != .Some(p.launcher.mode)
     if renewed {
         p.mode = .Some(p.launcher.mode)
-        p.label = p.launcher.mode.label()
-        p.hint = p.launcher.mode.placeholder()
+        p.label = p.launcher.mode.label(p.lang)
+        p.hint = p.launcher.mode.placeholder(p.lang)
     }
     let key = p.launcher.selected_key()
     if renewed || p.hints_for != key {
@@ -383,6 +386,7 @@ pub fn Palette.follow(mut p: Palette, kept: Kept) {
     p.follow_form()
     p.monitor.resize(p.size())
     if std.mem.take(mut p.preferences) is .Some(f) {
+        f.lang = p.lang
         f.shade = p.shade
         f.now_ms = p.now
         p.preferences = .Some(move f)

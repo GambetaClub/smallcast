@@ -64,7 +64,9 @@ pub fn Panel.create(start: Start, board: Pasteboard) -> Panel needs { Front, std
 
 /// The first draw, and the requests that have waited for the desk.
 pub fn Panel.begin(mut p: Panel, desk: Desk) needs { Front } {
-    p.speak(desk, words.Lang.chosen(.None, system_language()))
+    let lang = words.Lang.chosen(.None, system_language())
+    name_menu(lang)
+    if lang != p.palette.lang { p.speak(desk, lang) }
     p.follow_look(desk)
     p.resize()
     p.carry(desk)
@@ -97,8 +99,7 @@ priv fn Panel.speak(mut p: Panel, desk: Desk, lang: words.Lang) needs { Front } 
     desk.speak(lang)
     name_menu(lang)
     p.palette.speak(lang)
-    p.palette.follow(.Nothing)
-    p.scene.invalidate()
+    p.step(desk, .Spoken(lang))
 }
 
 priv fn Panel.want_icons(p: Panel, desk: Desk) {

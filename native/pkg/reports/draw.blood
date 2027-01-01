@@ -13,7 +13,7 @@ priv const HERO_PT: f32 = 28.0
 
 pub fn draw(page: Page, mut v: ui.View<Msg>, c: look.Colors) {
     let asking = page.body is .Analytics { page: a } && a.question.is_some()
-    look.screen_in(mut v, page.lang, "page ${page.visit}", page.title, c, if asking { Msg.CancelClear } else { Msg.Close }) { mut v =>
+    look.screen(mut v, page.lang, "page ${page.visit}", page.title, c, if asking { Msg.CancelClear } else { Msg.Close }) { mut v =>
         let gap = if page.body is .Analytics { BAND_GAP } else { look.SECTION_GAP }
         v.col("report", ui.Box { gap }) { mut v =>
             match page.body {

@@ -36,7 +36,7 @@ pub fn draw(m: Monitor, mut v: ui.View<Msg>, c: look.Colors, covered: bool) {
     let inner = look.rim_box(mut v, c)
     v.col("monitor", outer) { mut v => v.col("rim", inner) { mut v =>
         v.row("header", look.header_box()) { mut v =>
-            look.back(mut v, c, .Escape)
+            look.back(mut v, m.lang, c, .Escape)
             if m.screen == .Processes {
                 draw_search(m, mut v, c)
             } else {

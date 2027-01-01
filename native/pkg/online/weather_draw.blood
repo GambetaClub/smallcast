@@ -89,7 +89,7 @@ priv fn keys(w: Weather, mut v: ui.View<WeatherMsg>) {
 
 priv fn header(w: Weather, mut v: ui.View<WeatherMsg>, c: look.Colors) {
     v.row("header", look.header_box()) { mut v =>
-        look.back(mut v, c, .Close)
+        look.back(mut v, .English, c, .Close)
         look.search_field(mut v, "city", "Search for a city…", w.input, c) { move change => .Typed { change: move change } }
         look.no_ring(mut v, "city")
         if !w.prefs.city.is_empty() {

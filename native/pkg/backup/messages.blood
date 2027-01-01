@@ -14,9 +14,11 @@ priv const SAME_NAMES: str = "Two files have names that are the same to this dis
 priv const IGNORED: str = "The backup has {1}, and the one here was never backed up because git ignores it. Move it away first."
 priv const DAMAGED_THERE: str = "The backup's {1} is damaged ({2}). Click Force Push to overwrite remote."
 priv const DAMAGED_HERE: str = "{1} is damaged, so there is no telling what in it is private. Nothing was backed up. Repair it or move it away, and sync again."
-priv const MESSAGES: [str; 14] = [
+// Written by `live`.
+priv const TIMED_OUT: str = "{1}: timed out after {2}s"
+priv const MESSAGES: [str; 15] = [
     NOT_SET_UP, NO_REMOTE, NOT_AN_ADDRESS, NOT_A_BRANCH, NOT_EMPTY, UNFINISHED, NOT_UTF8, REPLACED, CONFLICT, CHANGED, SAME_NAMES, IGNORED,
-    DAMAGED_THERE, DAMAGED_HERE,
+    DAMAGED_THERE, DAMAGED_HERE, TIMED_OUT,
 ]
 
 priv fn failure(text: str, args: Vec<str>) -> live.Failed { live.Failed { why: words.fill(.English, text, args) } }

@@ -151,7 +151,7 @@ priv fn draw_search(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
     let place = look.header_box()
     if p.label.is_empty() { place.pad.left = look.SEARCH_X - look.BORDER }
     v.row("search", place) { mut v =>
-        if p.launcher.mode == .Files || p.launcher.mode == .Screenshots { draw_scope(p, mut v, c) } else if !p.label.is_empty() { look.back(mut v, c, .CloseChip) }
+        if p.launcher.mode == .Files || p.launcher.mode == .Screenshots { draw_scope(p, mut v, c) } else if !p.label.is_empty() { look.back(mut v, p.lang, c, .CloseChip) }
         look.search_field(mut v, "query", p.hint, p.query, c) { move change => Msg.Edit(move change) }
         v.on_input { move e =>
             if !(e.kind is .Key { .. }) || !(e.mods.cmd || e.mods.opt) { return .Pass }
@@ -547,7 +547,7 @@ priv fn draw_screen(p: Palette, mut v: ui.View<Msg>, c: look.Colors) {
             if p.preferences is .Some(f) {
                 v.scope("preferences", { move m => Msg.Preferences(move m) }) { mut v => preferences.draw(f, mut v) }
             } else {
-                look.screen(mut v, "screen", words.tr(p.lang, "Preferences"), c, Msg.Back) { mut v => look.note(mut v, "refusal", p.refusal, c) }
+                look.screen(mut v, p.lang, "screen", words.tr(p.lang, "Preferences"), c, Msg.Back) { mut v => look.note(mut v, "refusal", p.refusal, c) }
             }
         }
         if p.form is .Some(f) { v.scope("item", { move m => Msg.Form(move m) }) { mut v => forms.draw(f, mut v) } }
@@ -573,7 +573,7 @@ priv fn bind_scroll(p: Palette, mut v: ui.View<Msg>) {
 
 priv fn draw_question(p: Palette, mut v: ui.View<Msg>, c: look.Colors, name: str) {
     v.key(.Enter, PLAIN, .Give)
-    look.screen(mut v, "ask", words.fill(p.lang, "{1}?", [name.clone()]), c, Msg.Key { key: .Escape, mods: launcher.Mods {} }) { mut v =>
+    look.screen(mut v, p.lang, "ask", words.fill(p.lang, "{1}?", [name.clone()]), c, Msg.Key { key: .Escape, mods: launcher.Mods {} }) { mut v =>
         look.field(mut v, "answer", name, p.answer, c) { move change => Msg.Answer(move change) }
     }
 }

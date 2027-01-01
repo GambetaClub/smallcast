@@ -13,7 +13,7 @@ priv fn help(lang: words.Lang) -> Body {
             HelpGroup {
                 title: words.tr(lang, g.title), blurb: words.fill(lang, g.blurb, palette)
                 features: [
-                    Feature { name: words.tr(lang, f.name), shortcut: f.shortcut.clone(), command: f.command.clone(), description: words.tr(lang, f.description) }
+                    Feature { name: words.command(lang, f.name), shortcut: f.shortcut.clone(), command: f.command.clone(), description: words.tr(lang, f.description) }
                     for f in g.features
                 ]
             }
@@ -159,7 +159,7 @@ priv fn help_groups() -> Vec<HelpGroup> {
                 }
                 Feature {
                     name: "Language"
-                    description: "Preferences → General. System follows the language of macOS. Names of apps, files and your own snippets stay as they are."
+                    description: "Preferences → General. System follows the language of macOS. Apps get the names macOS gives them in that language, and their English names still find them."
                 }
                 Feature {
                     name: "Show Help", command: "help.show"

@@ -38,6 +38,7 @@ pub shareable extern service NativeSys {
     fn started(pid: u64) -> u64 = "sc_started"
     fn open_apps(mut out: [u8]) -> u64 = "sc_open_apps"
     fn hide_app(pid: u64) -> i32 = "sc_hide_app"
+    fn app_name(path: [u8], code: [u8], mut out: [u8]) -> u64 = "sc_app_name"
     fn openers(path: [u8], mut out: [u8]) -> u64 = "sc_openers"
     fn preview(host: u64, event: u64, path: [u8]) -> i32 = "sc_preview"
     fn is_previewing() -> i32 = "sc_is_previewing"

@@ -31,7 +31,7 @@ priv fn run(op: std.json.Value, home: str) -> std.json.Value
         words.append_cloned(step.args)
         return strings(words)
     }
-    live.perform(step)?
+    live.perform(step, .English)?
     .Null
 }
 

@@ -38,7 +38,7 @@ priv fn list(p: Preferences, mut v: ui.View<Input>, c: look.Colors) {
         let inner = look.rim_box(mut v, c)
         v.col("rim", inner) { mut v =>
             v.row("header", look.header_box()) { mut v =>
-                look.back_in(mut v, p.lang, c, .Close)
+                look.back(mut v, p.lang, c, .Close)
                 v.col("search", ui.Box { w: .Fill }) { mut v =>
                     look.search_field(mut v, "filter", words.tr(p.lang, "Filter preferences…"), p.at.filter, c) { move change => .Filter(change) }
                     arrows(mut v, rows)
@@ -205,7 +205,7 @@ priv fn page(p: Preferences, mut v: ui.View<Input>, c: look.Colors, field: Field
         v.col("rim", inner) { mut v =>
             v.col("header", ui.Box { h: .Fixed(PAGE_NOTE_Y - 8.0 - look.BORDER) }) { mut v =>
                 v.row("bar", look.header_box()) { mut v =>
-                    look.back_in(mut v, p.lang, c, .Cancel)
+                    look.back(mut v, p.lang, c, .Cancel)
                     let name = look.text_style(mut v, look.TYPE_HEADLINE, look.WEIGHT_HEADLINE, c.title_selected)
                     v.text_box("title", title, .Fill, .Hug, name)
                 }

@@ -30,13 +30,13 @@ priv fn left(l: Limit) -> u64 needs { std.sys.Clock } { std.u64.saturating_sub(l
 
 pub struct Ran { pub exit: std.sys.Exit, pub out: std.bytes.Bytes, pub err: std.bytes.Bytes }
 
-pub fn perform(step: Action, lang: words.Lang = .English) needs { Programs } fails { Failed } {
+pub fn perform(step: Action, lang: words.Lang) needs { Programs } fails { Failed } {
     let ran = run(lang, command(step.program, step.args, []), within(step.seconds))?
     if !(ran.exit is .Code { code: 0 }) { fail Failed { why: words.fill(lang, "{1} failed: {2}", [step.program.clone(), "${ran.exit}"]) } }
 }
 
 /// Runs a program to its end, or kills it and what it started after `seconds`.
-pub fn ask(program: str, args: Vec<str>, seconds: u64, lang: words.Lang = .English) -> Ran needs { Programs } fails { Failed } {
+pub fn ask(program: str, args: Vec<str>, seconds: u64, lang: words.Lang) -> Ran needs { Programs } fails { Failed } {
     ask_within(lang, program, args, within(seconds))?
 }
 

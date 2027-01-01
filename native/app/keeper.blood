@@ -32,6 +32,7 @@ priv struct Keeper {
     store: Option<store.Store> = .None
     clipboard: Option<store.Clipboard> = .None
     trained_ms: u64 = 0
+    names: Names = Names {}
     /// Why nothing may be saved, if so.
     refusal: str = ""
 }
@@ -65,10 +66,11 @@ pub fn keep(desk: Desk, start: Start) needs { Files, rank.Libm, NativeSys, std.s
 
 /// Answers without a data folder: the lists of the user's own data are empty, and nothing is written.
 priv fn keep_nothing(desk: Desk, why: str) needs { std.sys.Fs, NativeSys } {
+    let names = Names {}
     while (try desk.chores.recv()) is .Ok(chore) {
         match chore {
             .Ask { request } => desk.reply(.Step(match request {
-                .LoadLists { number } => .Lists { number, snippets: [], quicklinks: [], apps: installed_apps(desk.home), settings: launcher.Settings {} }
+                .LoadLists { number } => .Lists { number, snippets: [], quicklinks: [], apps: installed_apps(desk.home, mut names, desk.language()), settings: launcher.Settings {} }
                 .LoadUsage { number } => .Usage { number, scores: Map.new<str, f32>() }
                 .LoadClipboard { number } => .Clipboard { number, entries: [] }
                 other => .Done(number_of(other))
@@ -292,7 +294,7 @@ priv fn Keeper.serve(mut k: Keeper, request: launcher.Request, desk: Desk) -> la
             desk.places.with { mut p => p = Places { screenshots: s.config.screenshot_dirs.clone() } }
             if k.refusal.is_empty() { desk.reply(.Config(s.config.clone())) }
             let settings = launcher.Settings { show_snippets: s.config.show_snippets_inline, show_quicklinks: s.config.show_quicklinks_inline, recommend: s.config.enable_recommendations }
-            .Lists { number, snippets: s.snippets()?, quicklinks: s.quicklinks()?, apps: installed_apps(k.home), settings }
+            .Lists { number, snippets: s.snippets()?, quicklinks: s.quicklinks()?, apps: installed_apps(k.home, mut k.names, desk.language()), settings }
         }
         .DeleteSnippet { number, id } => {
             s.delete_snippet(id)?

@@ -46,7 +46,7 @@ priv fn shortcuts(f: Form, mut v: ui.View<Msg>) {
 priv fn header(f: Form, mut v: ui.View<Msg>, c: look.Colors) {
     let title = look.text_style(mut v, look.TYPE_HEADLINE, look.WEIGHT_HEADLINE, c.title_selected)
     v.row("header", look.header_box()) { mut v =>
-        look.back_in(mut v, f.lang, c, .Cancel)
+        look.back(mut v, f.lang, c, .Cancel)
         v.text_box("title", f.heading(), .Fill, .Fixed(TITLE_H), title)
         if f.editing.is_none() {
             look.choice(mut v, "kind", [words.tr(f.lang, "Snippet"), words.tr(f.lang, "Quicklink")], if f.kind is .Snippet { 0 } else { 1 }, c) { i => .Show { kind: if i == 0 { .Snippet } else { .Quicklink } } }
