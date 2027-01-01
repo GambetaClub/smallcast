@@ -61,17 +61,26 @@ static NSData *pictures[3];
 static NSInteger row_bytes;
 
 // The hidden library answers on its own queue, so this thread cannot draw before the picture is taken.
+int32_t ck_save(const uint8_t *path, size_t length) {
+    @autoreleasepool {
+        CFMessagePortRef hidden = CFMessagePortCreateRemote(NULL, (__bridge CFStringRef)[NSString stringWithFormat:@"hidden.%d", getpid()]);
+        if (!hidden) return 0;
+        CFDataRef reply = NULL;
+        SInt32 sent = CFMessagePortSendRequest(hidden, (SInt32)panel().windowNumber, (__bridge CFDataRef)[NSData dataWithBytes:path length:length], 5, 5, kCFRunLoopDefaultMode, &reply);
+        CFRelease(hidden);
+        BOOL saved = sent == kCFMessagePortSuccess && reply && CFDataGetLength(reply) > 0;
+        if (reply) CFRelease(reply);
+        return saved;
+    }
+}
+
 int32_t ck_picture(uint32_t slot) {
     @autoreleasepool {
         NSString *path = [NSTemporaryDirectory() stringByAppendingFormat:@"smallcast-check.%d.png", getpid()];
-        CFMessagePortRef hidden = CFMessagePortCreateRemote(NULL, (__bridge CFStringRef)[NSString stringWithFormat:@"hidden.%d", getpid()]);
-        CFDataRef reply = NULL;
-        SInt32 sent = hidden ? CFMessagePortSendRequest(hidden, (SInt32)panel().windowNumber, (__bridge CFDataRef)[path dataUsingEncoding:NSUTF8StringEncoding], 5, 5, kCFRunLoopDefaultMode, &reply) : -1;
-        if (hidden) CFRelease(hidden);
-        if (reply) CFRelease(reply);
+        int32_t saved = ck_save((const uint8_t *)path.UTF8String, strlen(path.UTF8String));
         NSBitmapImageRep *image = [NSBitmapImageRep imageRepWithData:[NSData dataWithContentsOfFile:path]];
         [NSFileManager.defaultManager removeItemAtPath:path error:NULL];
-        if (sent != kCFMessagePortSuccess || !image) return 0;
+        if (!saved || !image) return 0;
         row_bytes = image.bytesPerRow;
         pictures[slot] = [NSData dataWithBytes:image.bitmapData length:(NSUInteger)(image.bytesPerRow * image.pixelsHigh)];
         return 1;

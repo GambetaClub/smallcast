@@ -10,6 +10,7 @@ priv shareable extern service Keys {
     fn compose(text: [u8]) = "ck_compose"
     fn commit(text: [u8]) = "ck_commit"
     fn picture(slot: u32) -> i32 = "ck_picture"
+    fn save(path: [u8]) -> i32 = "ck_save"
     fn difference(one: u32, other: u32) -> u32 = "ck_difference"
     fn icon_loaded(path: [u8], slot: u32, x: u32, y: u32, points: u32) -> i32 = "ck_icon_loaded"
     fn cpu_ns() -> u64 = "ck_cpu_ns"
@@ -104,7 +105,8 @@ pub fn main() -> u8 {
         }
         let host = rig.panel.window.host_handle()
         let measuring = std.os.args().contains("measure")
-        if start_of is .Some(_) { board.watch(host) } else if !measuring { system_functions(mut rig, board) }
+        let shots: Option<str> = if args.len() == 2 && args[0] == "languages" { .Some(args[1].clone()) } else { .None }
+        if start_of.is_some() || shots.is_some() { board.watch(host) } else if !measuring && shots.is_none() { system_functions(mut rig, board) }
         let desk = smallcast.Desk.new(home, host, board)
         scope {
             let workers = fork { smallcast.work(desk, start) }
@@ -114,6 +116,8 @@ pub fn main() -> u8 {
             } else if measuring {
                 measure(mut rig, desk, board)
                 measure_system(mut rig)
+            } else if shots is .Some(folder) {
+                language_pictures(mut rig, desk, folder)
             } else {
                 script(mut rig, desk)
                 lists(mut rig, desk)
@@ -125,6 +129,7 @@ pub fn main() -> u8 {
                 monitor_screens(mut rig, desk)
                 process_menus(mut rig, desk)
                 preferences_screen(mut rig, desk)
+                languages(mut rig, desk)
                 asking(mut rig, desk)
                 trouble(mut rig, desk)
             }
@@ -134,7 +139,7 @@ pub fn main() -> u8 {
             let took = (std.sys.Clock.now() - began) / 1_000_000
             note(mut rig, took < 500, "the workers end at once, also with a program that hangs ($took ms)")
         }
-        if !measuring && start_of.is_none() { afterwards(mut rig, folder) }
+        if !measuring && start_of.is_none() && shots.is_none() { afterwards(mut rig, folder) }
         smallcast.Desk.release(move desk)
         rig.panel.window.close()
         Mac.release_board()

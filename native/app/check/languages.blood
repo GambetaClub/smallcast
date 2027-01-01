@@ -1,0 +1,179 @@
+namespace smallcast.check
+
+priv const RIGHT: (u32, u32) = (124, 0xF703)
+priv const PAGE_DOWN: (u32, u32) = (121, 0xF72D)
+
+/// A command is found by its English name in every language.
+priv fn go(mut r: Rig, desk: smallcast.Desk, english: str, holds: |smallcast.Panel| -> bool) needs { App } {
+    let lang = r.panel.palette.lang
+    let name = words.command(lang, english)
+    open(mut r, desk)
+    typed(english)
+    r.expect(desk, "$lang: \"$english\" finds \"$name\"") { p => p.palette.launcher.query == english && find_row(p, name).is_some() }
+    for _ in 0..find_row(r.panel, name) ?? 0 { tap(DOWN) }
+    tap(ENTER)
+    r.expect(desk, "$lang: \"$name\" opens", holds)
+}
+
+/// Preferences, on the row for the language.
+priv fn to_language(mut r: Rig, desk: smallcast.Desk) needs { App } {
+    let lang = r.panel.palette.lang
+    go(mut r, desk, "Open Preferences") { p => p.palette.launcher.view is .Preferences && focused(p) == words.tr(lang, "Filter preferences…") }
+    typed("language")
+    let row = words.tr(lang, "Language")
+    r.expect(desk, "$lang: \"language\" finds \"$row\"") { p => row_names(p).contains(row) && row_names(p).len() < 5 }
+    for name in row_names(r.panel) {
+        if name == row { break }
+        tap(DOWN)
+    }
+}
+
+priv fn away(mut r: Rig, desk: smallcast.Desk) needs { App } {
+    for _ in 0..4 {
+        if !r.panel.shown { return }
+        tap(ESCAPE)
+        settle(mut r, desk, 100)
+    }
+    r.expect(desk, "Escape goes back and hides it") { p => !p.shown }
+}
+
+/// Goes one language on and waits until the app speaks it.
+priv fn next_language(mut r: Rig, desk: smallcast.Desk, lang: words.Lang) needs { App } {
+    let home = r.home.clone()
+    to_language(mut r, desk)
+    tap(RIGHT)
+    let launch = words.tr(lang, "Launch at login")
+    r.expect(desk, "Right goes to ${lang.name()}, which is saved") { p => p.palette.lang == lang && has(home, "\"language\": \"${lang.code()}\"") }
+    for _ in 0..8 { tap(BACKSPACE) }
+    r.expect(desk, "$lang: Preferences speaks it at once") { p => p.palette.launcher.view is .Preferences && row_names(p).contains(launch) }
+}
+
+priv fn fits(mut r: Rig, desk: smallcast.Desk, what: str) needs { App } {
+    let lang = r.panel.palette.lang
+    let faults = footer_faults(r.panel)
+    for _ in 0..6 { Keys.press(24, COMMAND, '=') }
+    r.expect(desk, "$lang: $what is drawn at the largest") { p => p.palette.zoom > 1.59 && p.scene.vp() == p.palette.size() }
+    for fault in footer_faults(r.panel) { faults.push("large: $fault") }
+    note(mut r, faults.is_empty() && r.panel.palette.hints.len() > 0, "$lang: the footer of $what fits ${std.text.join(faults, "; ")}")
+    Keys.press(29, COMMAND, '0')
+    r.expect(desk, "$lang: $what is back at its size") { p => p.palette.zoom == 1.0 && p.scene.vp() == p.palette.size() }
+}
+
+priv fn languages(mut r: Rig, desk: smallcast.Desk) needs { App, std.sys.Host } {
+    let home = r.home.clone()
+    note(mut r, r.panel.palette.lang == .English && !on_disk(home, "config.json").contains("\"language\""), "the settings name no language, and the app speaks the one of the Mac")
+    for lang in words.LANGS {
+        next_language(mut r, desk, lang)
+        away(mut r, desk)
+        for list in ["Search Snippets", "Find Screenshots", "Search Skills"] {
+            go(mut r, desk, list) { p => p.palette.launcher.mode != .All && p.palette.launcher.len() > 0 && p.palette.launcher.message.is_empty() }
+            fits(mut r, desk, list)
+            away(mut r, desk)
+        }
+    }
+    let calculator = "/System/Applications/Calculator.app"
+    open(mut r, desk)
+    typed("calculadora")
+    r.expect(desk, "an app is found by its name in the language") { p => p.palette.query.value == "calculadora" && title_of(p, 0) == "Calculadora" }
+    command(A)
+    r.expect(desk, "and selected") { p => p.palette.query.selected() == "calculadora" }
+    typed("calculator")
+    r.expect(desk, "and by its English name") { p => p.palette.launcher.query == "calculator" && title_of(p, 0) == "Calculadora" }
+    tap(ENTER)
+    does(mut r, desk, "it opens", "open $calculator\n")
+    r.expect(desk, "the usage log names it in English") { _ => on_disk(home, "analytics.jsonl").contains("\"Calculator\"") && !on_disk(home, "analytics.jsonl").contains("Calculadora") }
+    to_language(mut r, desk)
+    tap(RIGHT)
+    r.expect(desk, "after the last comes System, which is English on this Mac") { p => p.palette.lang == .English && !has(home, "\"language\": \"") }
+    away(mut r, desk)
+}
+
+priv fn shot(mut r: Rig, desk: smallcast.Desk, folder: str, name: str) needs { App } {
+    settle(mut r, desk, 350)
+    let path = std.path.join(folder, "${r.panel.palette.lang.code()}-$name.png")
+    note(mut r, Keys.save(std.bytes.of_str(path)) == 1, "a picture of $name")
+}
+
+priv fn menu_shot(mut r: Rig, desk: smallcast.Desk, folder: str, name: str) needs { App } {
+    command(K)
+    r.expect(desk, "the Actions menu of $name opens") { p => p.palette.menu.open }
+    shot(mut r, desk, folder, "$name-menu")
+    for _ in 0..last_entry(r.panel) { tap(DOWN) }
+    shot(mut r, desk, folder, "$name-menu-end")
+}
+
+priv fn last_entry(p: smallcast.Panel) -> u64 { p.palette.menu.count().saturating_sub(1) }
+
+/// A picture of every screen in every language, for somebody to look at.
+priv fn language_pictures(mut r: Rig, desk: smallcast.Desk, folder: str) needs { App, std.sys.Host } {
+    let board = own_board().name
+    for text in ["a longer text that was copied", "12 eggs"] {
+        let _ = other(["copy", board.clone(), text.clone()])
+        settle(mut r, desk, 700)
+    }
+    for lang in words.LANGS {
+        next_language(mut r, desk, lang)
+        for page in 0..6 {
+            shot(mut r, desk, folder, "preferences-$page")
+            tap(TAB)
+        }
+        away(mut r, desk)
+        open(mut r, desk)
+        shot(mut r, desk, folder, "first")
+        for (name, text) in [("search", "blue"), ("sum", "6*7"), ("nothing", "xqzw")] {
+            command(A)
+            typed(text)
+            settle(mut r, desk, 700)
+            shot(mut r, desk, folder, name)
+        }
+        away(mut r, desk)
+        for (name, text) in [("app", "blue thing"), ("file", "blue-plan.txt")] {
+            open(mut r, desk)
+            typed(text)
+            settle(mut r, desk, 700)
+            menu_shot(mut r, desk, folder, name)
+            away(mut r, desk)
+        }
+        for (name, list) in [("snippets", "Search Snippets"), ("quicklinks", "Search Quicklinks"), ("clipboard", "Show Clipboard History"), ("screenshots", "Find Screenshots"), ("skills", "Search Skills")] {
+            go(mut r, desk, list) { p => p.palette.launcher.mode != .All && p.palette.launcher.len() > 0 }
+            shot(mut r, desk, folder, name)
+            menu_shot(mut r, desk, folder, name)
+            tap(ESCAPE)
+            settle(mut r, desk, 200)
+            if name == "snippets" {
+                command(BACKSPACE)
+                shot(mut r, desk, folder, "snippets-delete")
+            }
+            away(mut r, desk)
+        }
+        for (name, form) in [("new-snippet", "Create Snippet"), ("new-quicklink", "Create Quicklink")] {
+            go(mut r, desk, form) { p => p.palette.form.is_some() }
+            command(ENTER)
+            shot(mut r, desk, folder, name)
+            away(mut r, desk)
+        }
+        open(mut r, desk)
+        typed("blue reply")
+        r.expect(desk, "the snippet is the first row") { p => title_of(p, 0) == "Blue reply" }
+        command(E)
+        r.expect(desk, "its form opens") { p => filled_in(p, "Blue reply") }
+        command(BACKSPACE)
+        shot(mut r, desk, folder, "edit-delete")
+        away(mut r, desk)
+        for (name, screen) in [("help", "Show Help"), ("analytics", "Show Analytics")] {
+            go(mut r, desk, screen) { p => p.palette.reports.page().is_some() }
+            for page in 0..12 {
+                shot(mut r, desk, folder, "$name-$page")
+                tap(PAGE_DOWN)
+            }
+            away(mut r, desk)
+        }
+        for (name, screen) in [("monitor", "System Monitor"), ("processes", "Processes")] {
+            go(mut r, desk, screen) { p => p.palette.monitor.screen != .None }
+            settle(mut r, desk, 2500)
+            shot(mut r, desk, folder, name)
+            menu_shot(mut r, desk, folder, name)
+            away(mut r, desk)
+        }
+    }
+}
