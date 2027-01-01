@@ -51,6 +51,8 @@
 
 <p align="center">Four themes: System, Light, Dark and Blood. Switch in Preferences (<kbd>⌘</kbd> <kbd>,</kbd>) → Theme.</p>
 
+<p align="center">Seven languages: English, Español, Nederlands, Deutsch, Français, Italiano and Português. smallcast follows macOS, or the one you pick in Preferences → Language.</p>
+
 ## The numbers
 
 smallcast used to be a [Tauri](https://tauri.app) app. This is what changed when it was rewritten in Blood.
@@ -115,7 +117,7 @@ The goal was ten times faster, lighter and smaller. It got to a bit over half th
   </tr>
 </table>
 
-**Also built in:** a menu of everything a row can do (<kbd>⌘K</kbd> or a right click): open a file in another app, look at it with Quick Look, move it to the Trash, hide or quit an app, paste a clip in capitals. Then sums (`1280 * 0.75`), Claude Code skills, lock, sleep, restart and empty trash, graphs of what the Mac is doing, a list of processes to search and quit, ranking that learns from your use (off by default), import from Raycast, backup to a git repository, start at login, and a dark red theme called Blood.
+**Also built in:** a menu of everything a row can do (<kbd>⌘K</kbd> or a right click): open a file in another app, look at it with Quick Look, move it to the Trash, hide or quit an app, paste a clip in capitals. Then sums (`1280 * 0.75`), Claude Code skills, lock, sleep, restart and empty trash, graphs of what the Mac is doing, a list of processes to search and quit, ranking that learns from your use (off by default), import from Raycast, backup to a git repository, start at login, your apps under the names macOS gives them in your language, and a dark red theme called Blood.
 
 ## Install
 

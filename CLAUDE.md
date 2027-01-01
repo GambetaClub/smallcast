@@ -25,6 +25,7 @@ Words are in `GLOSSARY.md`, decisions in `docs/adr/`. What the app can do is lis
 | `native/pkg/templates` | The words in braces in snippets and quicklinks |
 | `native/pkg/texttools` | Base64, URL, JSON, JWT, cron, CIDR and colour answers, and changes to selected text |
 | `native/pkg/timers` | Timers, alarms, reminders and stopwatches |
+| `native/pkg/words` | The languages: the catalogue with every text of the app, and which language to speak |
 | `native/pkg/windows` | Moving and sizing the windows of other apps |
 | `native/pkg/rank` | Search order, sums, the model that learns |
 | `native/pkg/store` | Every file in the data folder: format, lock, atomic write |
@@ -52,9 +53,11 @@ native/app/check/updates.sh                                # updates, from a fee
 just install                                               # bundle.sh, then replace /Applications/smallcast.app
 ```
 
+- `check.sh languages <folder>` saves a picture of every screen in every language, for a look at long words.
 - `check.sh` never shows a window: `check/hidden.m` keeps the app off the screen, and `check/hidden_proof.swift` fails the run if a window shows or the app comes to the front. Only with `CHECK_SHOWN=1` does it show one, for the virtual display of GitHub, which stops drawing windows off the screen. Never set that on a Mac someone uses.
 - `actions`, `answers`, `backup`, `emoji`, `forms`, `launcher`, `live`, `migrate`, `monitor`, `online`, `preferences`, `rank`, `reports`, `store`, `texttools` and `timers` each have a `parity/run.sh`. Run the one of each package you change.
 - `backup`, `forms`, `launcher`, `live`, `migrate`, `preferences`, `rank`, `reports` and `store` compare with the old app. Of these, `backup`, `launcher`, `live`, `migrate`, `rank` and `store` need cargo, and `forms`, `launcher`, `preferences`, `rank` and `reports` need node.
+- `words/parity/run.sh` fails when a text is not in the catalogue or is no longer used. Run it after any change to a text. It needs only Python and Blood.
 - `actions`, `answers`, `emoji`, `monitor`, `online`, `texttools` and `timers` compare with Switchblade, through `native/parity/reference.py`. They need git and clang. `SWITCHBLADE` is a clone or another address of it, `BLOOD28` is Blood 0.0.28, which Switchblade needs; without it a pinned copy is downloaded into the temporary folder. Never install 0.0.28 into `~/.blood`. CI runs `answers` on macOS and the other six on Linux.
 - Set `PYTHON` to Python 3.10 or newer, which the harnesses of `backup`, `live`, `migrate` and `store` need; the `python3` of macOS is 3.9.
 - `native/release.sh <version>` builds, signs, notarizes and packs a release, and with `--publish` puts it on GitHub, in the update feed and on the website. It stops while its update key or certificates are missing. `native/release.sh --site` publishes only the website, which is `site/` as last committed. `app/sparkle.sh` downloads Sparkle, and `app/seal.sh` puts it in the bundle. A bundle from `bundle.sh` has no Sparkle and never looks for updates.
@@ -66,6 +69,7 @@ just install                                               # bundle.sh, then rep
 - **The main thread never waits.** Programs, the network and the disk go to a lane in `app/desk.blood`. Each kind of work has its own, so a hung `git` holds up only its own lane.
 - **Private data never reaches the backup.** A new private file goes into `PRIVATE` in `pkg/backup/private.blood`. Sensitive snippets are in `snippets.private.json`, never in `snippets.json`. See `docs/adr/0002-private-data-in-its-own-files.md`.
 - **The search log gets no clipboard text and no snippet text.** It does hold what was typed and the names of what was run.
+- **Every text the user reads goes through `words`.** Write the English text in the call, `words.tr(lang, "…")`, and add its line to `native/pkg/words/catalog.blood`. Never join a sentence from parts, and save English only. See `docs/adr/0005-languages-in-a-catalogue-of-their-own.md`.
 - **Labels of the global shortcuts come from `pkg/shortcuts`.** Do not write `⌘ Space` in app code.
 - **The check never touches the user's things.** It has its own key chords, its own pasteboard, a made-up home, and stand-ins for `open`, `osascript`, `git` and the rest. Keep `/usr/bin` out of its `PATH`.
 - **The data folder is `~/Library/Application Support/smallcast-blood`.** The old app's `smallcast` folder is only read.

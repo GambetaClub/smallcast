@@ -12,6 +12,10 @@
 
 **Theme.** The look the user picks in Preferences. System follows the light or dark look of macOS. Light and Dark stay so whatever macOS is set to. Blood is always dark and red. The colours that a theme comes to at one moment are its shade: Light, Dark or Blood.
 
+**Language.** The one the user picks in Preferences. System follows macOS. The app speaks English where it does not know the language of macOS.
+
+**Catalogue.** All texts of the app with their translations, in `native/pkg/words/catalog.blood`. The English text is the key.
+
 **Sensitive.** A mark on a snippet. Its text is hidden on screen, and it is never backed up. It does not mean encrypted.
 
 **Keeper.** The one part of the app that saves the user's data. Everyone else asks it.
