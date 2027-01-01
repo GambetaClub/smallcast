@@ -1,0 +1,119 @@
+Open	First entry of the menu of smallcast's icon in the menu bar: opens the launcher window. A verb	
+Preferences…	Entry of the menu of the icon in the menu bar: opens the settings of smallcast. As macOS names it; the dots stay	
+Quit	Two places: the last entry of the menu of the icon in the menu bar, which ends smallcast, and the hint beside the key ↵ at the foot of the process list, which ends the selected process. A verb, as macOS says it. Very short	
+Cancel	The button of a question window that does nothing. As macOS says it	
+Preferences	Title of the settings screen when the settings cannot be read	
+Overwrite the remote?	Title of a question window before the git backup on the server is replaced by the copy on this Mac	
+Force push	The button that says yes to that question: `git push --force`. Short	
+No selection	Grey text in the preview beside a list when no row is selected. Up to 280 points wide	
+(empty body)	Grey text in the preview of an agent skill whose file holds no text. Up to 280 points wide	
+Loading…	Grey text in the preview of an agent skill while its file is read	
+Answer	Small heading over the result of a sum or a conversion in the main list	
+Suggestions	Small heading over the main list while nothing is typed	
+Results	Small heading over what was found for the typed words	
+{1}?	Title of the screen that asks for one value of a quicklink. Only the question mark is ours; French puts a space before it	{1}: the name the user gave the value, such as `language`
+smallcast asks other apps to come to the front, and macOS to sleep, lock, restart or log out.	macOS shows this in its own window when smallcast first wants to steer another app, under "smallcast wants access to control …". One sentence that explains why; smallcast is a name and stays in small letters	
+Your data from the old smallcast could not be copied: {1}. Nothing is saved until it is. The next start tries again.	Red message at the first start, when the data of the earlier app could not be taken over	{1}: the error as macOS gives it, in English
+Not everything came over from the old smallcast: {1}: {2}. The list is in migration/report.json.	Message at the first start, when one file of the earlier app was damaged. `migration/report.json` is a file and stays	{1}: a file name; {2}: what is wrong with it, one of the texts from "not a file" on
+Not everything came over from the old smallcast: {1}: {2}, and {3} more. The list is in migration/report.json.	The same with several damaged files	{1}: a file name; {2}: what is wrong with it; {3}: how many more files, at least 1
+cannot be listed: {1}	What is wrong with a folder, {2} in the message above, in small letters. TABLE: `Problem.text` in pkg/migrate/migrate.blood	{1}: the error as macOS gives it, in English
+cannot be read: {1}	What is wrong with a file, the same place. TABLE: `Problem.text` in pkg/migrate/migrate.blood	{1}: the error as macOS gives it, in English
+not a file	The same place. TABLE: this and the next ten are the reasons in pkg/migrate/copy.blood and web.blood, saved in English and translated by `Problem.text`	
+not a file or a folder, so not copied	The same place	
+not UTF-8	The same place: the file is no valid text. UTF-8 is a name	
+not JSON	The same place: the file is not in the JSON format	
+no localStorage database, so no recent items and no zoom	The same place: the file with the recently used items and the zoom of the window is missing. localStorage is a name	
+kept changing while it was read	The same place	
+a value is not a blob	The same place: a value in a database has another type than the binary one, called blob	
+a value is not UTF-16	The same place. UTF-16 is a name	
+`ui-zoom` is not a positive number	The same place. `ui-zoom` is the name of a value and stays	
+`smallcast.recents` holds a bad time	The same place. `smallcast.recents` is the name of a value and stays; time is a moment in time	
+`smallcast.recents` is not an object	The same place. Object in the sense of JSON	
+{1} could not be read ({2}), so it starts empty. The old file is kept as {3}.	Red message: a saved file, such as the clipboard history, is damaged	{1}: a file name; {2}: the reason, in English; {3}: the new name of the damaged file
+{1} could not be read ({2}) and is kept as {3}. No snippet, quicklink or setting is saved now. The next start goes on with default settings.	Red message: the file with the settings is damaged. Snippet is a saved piece of text, quicklink a saved web address	{1}: a file name; {2}: the reason, in English; {3}: the new name of the damaged file
+it is already gone	Reason after a failed change, in small letters: the snippet, quicklink or clipboard entry was deleted before	
+no random number for a new entry	Reason after a failed save, in small letters: macOS gave no random number for the id. Nearly never seen	
+cannot open {1}	Reason after a failed action, in small letters	{1}: a file or a web address
+could not read {1}	Reason after a failed action, in small letters	{1}: the path of a file
+this file is no text	Reason after a failed copy of a skill, in small letters	
+allow smallcast in System Settings › General › Login Items first	Reason why "Start at login" cannot be set, in small letters. The three names as macOS writes them in this language	
+paste failed — grant Accessibility permission to smallcast in System Settings	Red message, in small letters. Accessibility is the page of System Settings; use the names of macOS	
+paste failed — this keyboard layout has no V; the text is on the clipboard	Red message, in small letters. V is the key of ⌘V	
+{1} is no longer what it was, so it stays	A file was not moved to the Trash because it changed since the user chose it	{1}: a file name
+macOS does not let smallcast move {1} to the Trash	A file was not moved to the Trash	{1}: a file name
+{1} is protected, so smallcast does not move it to the Trash	A file was not moved to the Trash, because the system or the user's home needs it	{1}: a file name
+Couldn’t hide {1}	Message after Hide on an app that runs	{1}: the name of an app
+Couldn’t quit {1}	Message after Quit on an app that runs	{1}: the name of an app
+{1} isn’t running	Message after Hide, Quit or Restart on an app that has ended	{1}: the name of an app
+Quit timed out — {1} is still running	Message when an app did not end in time, often because it asks to save	{1}: the name of an app
+smallcast {1} was not installed: {2}	Message after a failed update	{1}: a version such as 0.6.0; {2}: the reason, already in the language of macOS
+smallcast {1} needs your permission. Run Check for Updates to install it.	Message when an update waits for the user. "Check for Updates" is the command of smallcast: use the same words as its translation	{1}: a version such as 0.6.0
+this copy was built from the source and does not update itself	Reason after Check for Updates, in small letters: somebody built this copy of smallcast from its source code	
+System Monitor	Title of the screen with the load of the Mac, and its name at the foot of the window	
+Processes	Name of the process list at the foot of the window, and the hint beside ⌘O that opens it. Short	
+Actions	Hint beside ⌘K at the foot of the window: opens the menu with what can be done. A noun. Short	
+Reading system activity…	Title in the middle of the System Monitor until the first reading is there	
+CPU, memory, disk, battery and network	The line under it: what is read	
+CPU	Title over a chart, at most 200 points wide. The processor	
+Memory	Title over a chart. It shares 218 points with "Elevated pressure" on the same line	
+Network	Title over a chart. It shares 218 points with a rate such as "↑ 1.2 MB/s" on the same line	
+Disk Available	Title over the free space of the disk, in a column of about 340 points	
+Battery	Title over the charge of the battery, in a column of about 340 points	
+Normal pressure	Memory pressure, as Activity Monitor of macOS calls it: there is enough memory. Only read aloud by VoiceOver	
+Elevated pressure	Memory pressure: memory gets short. Stands right of "Memory" in 218 points, so short	
+Critical pressure	Memory pressure: memory is nearly used up. The same place	
+of {1}	Read aloud by VoiceOver after the memory in use, as in "9.3 GB, of 16 GB"	{1}: a size with its unit
+{1} total	Read aloud by VoiceOver after the free space of the disk	{1}: a size with its unit
+No battery	State of the battery, in the copied summary	
+On battery	State of the battery: the Mac runs on it	
+Charging	State of the battery. "84% Charging" in the copied summary, or "Charging · 1h 5m to full" read aloud	
+Charged	State of the battery: full	
+Not charging	State of the battery: on the mains, but not charging	
+{1} to full	Time until the battery is full, after "Charging · "	{1}: a time such as 1h 5m
+{1} left	Time until the battery is empty	{1}: a time such as 3h 20m
+{1}h {2}m	Hours and minutes, as short as the language allows	{1}: hours; {2}: minutes, 0 to 59
+{1}m	Minutes, as short as the language allows	{1}: minutes
+{1}%	A share. German, French and Spanish put a no-break space before the sign	{1}: a number, its decimal mark already right
+{1} B	Bytes. French writes o	{1}: a whole number below 1024
+{1} KB	Size. French writes Ko, Mo, Go, To and Po. TABLE: this and the next four are `UNITS` in pkg/monitor/text.blood	{1}: a number, its decimal mark already right
+{1} MB	Size. At the right end of each row of the process list too, where "PID 12345 · 100.0% · 12345 MB" has 198 points	{1}: a number, its decimal mark already right
+{1} GB	Size	{1}: a number, its decimal mark already right
+{1} TB	Size	{1}: a number, its decimal mark already right
+{1} PB	Size	{1}: a number, its decimal mark already right
+CPU: {1}	First line of the summary that Copy Summary puts on the clipboard	{1}: a share such as 12.5%, or —
+Memory: {1}	Second line of that summary	{1}: "{1} of {2} ({3})", or —
+Disk: {1}	Third line of that summary	{1}: "{1} free of {2}", or —
+Battery: {1}	Fourth line of that summary	{1}: such as "84% Charging", or "No battery"
+Network: {1}	Last line of that summary	{1}: two rates with arrows, or —
+{1} of {2} ({3})	The memory in that summary	{1}: memory in use; {2}: all memory; {3}: Normal, Elevated or Critical
+Normal	The memory pressure, in brackets in that summary. In the gender of the word for pressure	
+Elevated	The same	
+Critical	The same	
+{1} free of {2}	The disk in that summary	{1}: free space; {2}: size of the disk
+Copied system summary	Message at the foot after Copy Summary	
+Refreshed	Message at the foot of the System Monitor after Refresh	
+Refreshed processes	Message at the foot of the process list after Refresh	
+Filter processes or :port…	Grey text in the empty search field of the process list. Keep `:` right before the word for port: a port is typed as :3000	
+No matching processes	Title in the middle of the process list when nothing matches	
+Try a different app name or PID	The line under it. PID is the number of a process and stays	
+Copied PID {1}	Message at the foot	{1}: the number of a process
+Copied {1}	Message at the foot	{1}: a command, such as curl -s http://localhost:3000
+PID {1} has already ended	Message at the foot	{1}: the number of a process
+Could not signal PID {1}	Message at the foot: macOS refused to end the process	{1}: the number of a process
+Force killed PID {1}	Message at the foot	{1}: the number of a process
+Sent SIGTERM to PID {1}	Message at the foot. SIGTERM is the name of the signal and stays	{1}: the number of a process
+Protected process (OpenCode server)	Message at the foot when this process may not be ended. OpenCode is a name	
+Protected system process	The same for a process of macOS	
+Press ↵ again to quit {1}	Question at the foot before a process that listens on a port is ended. About 450 points for all of it	{1}: such as node :3000 (PID 4242)
+Press ⌘↵ again to force kill {1}	The same for ending it by force	{1}: such as node :3000 (PID 4242)
+Open Processes	Entry of the Actions menu, which is about 300 points wide: opens the process list. TABLE: this and the next ten are the `add` calls of `Monitor.actions` and `Monitor.sort_title` in pkg/monitor/monitor.blood, translated in `add`	
+Copy Summary	The same menu	
+Refresh	The same menu: reads everything again. A verb	
+Open {1}	The same menu: opens the address in the browser	{1}: such as http://localhost:3000
+Copy {1}	The same menu: copies the command	{1}: such as curl localhost:3000
+Quit Process (SIGTERM)	The same menu. SIGTERM is the name of the signal and stays	
+Force Kill (SIGKILL)	The same menu. SIGKILL is the name of the signal and stays	
+Copy PID	The same menu	
+Refresh Processes	The same menu	
+Sort by CPU	The same menu, and the hint beside ⇥ at the foot of the process list. Short	
+Sort by Memory	The same places. Short	

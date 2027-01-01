@@ -1,0 +1,616 @@
+"{1}" already opens {2}	Under the field: another row has this alias (about 45 characters) || {1}: the alias; {2}: name of the row that has it
+"{1}" is too long (max {2} bytes)	Under the field (about 45 characters) || {1}: the alias; {2}: a number
+(empty body)	Grey text in the preview of an agent skill whose file holds no text. Up to 280 points wide
+(empty)	Title of a row of the clipboard history whose text is only white space
+= {1} copied	Message: done. The result of a sum was copied || {1}: the result, such as 4
+A JSON file with a list. Entries with name and text become snippets, entries with name and link become quicklinks, as in the files Raycast exports.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. name, text and link are words in the file: keep them
+A merge or rebase is unfinished — finish or abort it with `git` in {1}.	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence. merge, rebase and git are words of git: keep them || {1} is a folder
+About This Mac	Name of a pane of System Settings: facts about this Mac
+Accessibility	Name of a pane of System Settings
+Actions	Footer hint beside ⌘K: a noun, opens the menu with everything that can be done with the row || Help page, name of something the app can do. Up to about 45 letters || Hint beside ⌘K at the foot of the window: opens the menu with what can be done. A noun. Short
+Add to Paste Stack	Entry of the Actions menu (about 30 characters): puts the entry on a pile whose entries are pasted one after another
+Adds the usage log to the copy. It holds everything you typed in the search field.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Words with a capital are values, commands or buttons of the app: use their translations
+AirDrop & Handoff	Name of a pane of System Settings
+Alias, e.g. {1} (comma-separated)	Grey text in the empty field for aliases (about 38 characters): more than one may be typed, with commas between || {1}: an example of two to four letters
+Analytics · smallcast	Title of the page with the numbers of use. smallcast is the app
+Analyze Storage	Entry of the Actions menu (about 30 characters): shows what takes up the disk in this folder
+Another machine replaced the backup. Click Pull to take its version and lose what only this machine had backed up, or Force Push to put yours back.	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence. Pull and Force Push are buttons of Preferences: use their translations
+Answer	Small heading over the result of a sum or a conversion in the main list
+App	Label at the right of a row, what the row is (one short word)
+Appearance	Name of a pane of System Settings
+Apple Account	Name of a pane of System Settings
+Apple Intelligence & Siri	Name of a pane of System Settings
+Apps	Help page, name of something the app can do. Up to about 45 letters
+Ask AI About This Clip	Entry of the Actions menu (about 30 characters): sends the entry to an AI chat; a clip is an entry of the clipboard history
+Autostart: {1}	Error in a banner when Launch at login could not be changed || {1} is the reason
+Back	Never seen: what a screen reader says for the round arrow at the top left, which goes back
+Backup (Git)	Preferences, name of a section. One of six tabs side by side in one line, all six together at most about 700 points: one short word if possible
+Backup is not initialized — set up a remote in Preferences first.	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence
+Backup to git	Help page, name of something the app can do. Up to about 45 letters
+Battery	Name of a pane of System Settings || Title over the charge of the battery, in a column of about 340 points
+Battery: {1}	Fourth line of that summary || {1}: such as "84% Charging", or "No battery"
+Bind	Hint at the bottom of the editor, a verb beside a key cap (about 10 characters): sets the shortcut although many apps use it
+Blood	Preferences, a value of the row Theme. A name: it stays Blood in every language
+Bluetooth	Name of a pane of System Settings
+Branch	Preferences, title of a row, on the left. Up to about 45 letters. Also the title and the grey words of the page where it is typed. A branch of git
+By kind	Analytics page, heading over a list: runs by kind of item
+CPU	Title over a chart, at most 200 points wide. The processor
+CPU, memory, disk, battery & network	Small grey text beside the command System Monitor
+CPU, memory, disk, battery and network	The line under it: what is read
+CPU: {1}	First line of the summary that Copy Summary puts on the clipboard || {1}: a share such as 12.5%, or —
+Calc	Label at the right of a row, what the row is (one short word): a sum and its result
+Cancel	Hint at the bottom of the editor, a verb beside a key cap (about 10 characters): closes without a change || Footer, what the key beside it does: one verb or noun, short, as up to four of these stand in one line. Also a button that leaves the log of Analytics alone || The button of a question window that does nothing. As macOS says it
+Change	Footer, what the key beside it does: one verb or noun, short, as up to four of these stand in one line. The arrows go through the values of a row
+Change Hotkey	Entry of the Actions menu (about 30 characters): as Configure Hotkey, when there is one already
+Changes the chosen snippet or quicklink in a form.	Help page, what "Edit selected" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Charged	State of the battery: full
+Charging	State of the battery. "84% Charging" in the copied summary, or "Charging · 1h 5m to full" read aloud
+Check for Updates	Name of a command in the list, looks for a newer version of smallcast || Help page, name of a command. The same words as the command in the list
+Choose files…	Preferences, label of a button in a row. Short
+Claude Code skills	Small grey text beside the command Search Skills. Claude Code is the name of a product
+Clear Clipboard History	Entry of the Actions menu (about 30 characters): deletes every entry
+Clear History	Button that says yes to Clear the clipboard history?
+Clear Paste Stack	Entry of the Actions menu (about 30 characters): empties that pile
+Clear Unpinned	Entry of the Actions menu (about 30 characters): deletes every entry that is not pinned
+Clear log	Analytics page, red button that deletes the log, after a question
+Clear the clipboard history?	Title of a dialog that asks for a yes
+Clearing…	Preferences, the same button while it is at work. Short
+Clipboard	Chip in the search field that names the list shown (one word), and label at the right of a row that is an entry of the clipboard history
+Clipboard is empty	Headline in the middle of the empty clipboard history
+Close	Hint beside the Escape key: a verb, closes the card. Also read aloud by VoiceOver || Help page, name of something the app can do. Up to about 45 letters
+Close actions	Read aloud by VoiceOver: a click beside the Actions menu closes it
+Command	Label at the right of a row, what the row is (one short word): a command of smallcast, not the key
+Commands and shortcuts	Small grey text beside the command Show Help: keyboard shortcuts
+Commands for the Mac itself. Those that close or delete something ask you first.	Help page, under the heading System
+Configure Hotkey	Entry of the Actions menu (about 30 characters): sets a keyboard shortcut that works everywhere
+Connect	Preferences, label of a button in a row. Short
+Connecting…	Preferences, the same button while it is at work. Short
+Control Center	Name of a pane of System Settings
+Copied PID {1}	Message at the foot || {1}: the number of a process
+Copied system summary	Message at the foot after Copy Summary
+Copied to clipboard	Message: done. The text was copied
+Copied {1}	Message at the foot || {1}: a command, such as curl -s http://localhost:3000
+Copied: {1}	Message: done. The path of the newest screenshot was copied || {1}: name of the file
+Copies {1} to a git repository of yours, without the texts of sensitive snippets and the clipboard. It logs in the way git in a terminal does, and smallcast keeps no password.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off || {1} is a folder
+Copy	Footer hint beside a key cap, a verb alone: copies. Also an entry of the Actions menu
+Copy Body Text	Entry of the Actions menu (about 30 characters): copies the text of the web page that a link leads to
+Copy Expanded	Entry of the Actions menu (about 30 characters): copies a snippet with its words in braces, such as the date, filled in
+Copy File	Entry of the Actions menu (about 30 characters): copies the file itself, as Finder does
+Copy Image	Entry of the Actions menu (about 30 characters): copies the picture in a file
+Copy Image Text	Entry of the Actions menu (about 30 characters): copies the text read from a picture
+Copy Latest Screenshot Path	Name of a command in the list, copies the file path of the newest screenshot
+Copy Markdown Link	Entry of the Actions menu (about 30 characters): copies a link written in Markdown
+Copy Name	Entry of the Actions menu (about 30 characters): copies the name of a file or an app
+Copy PID	The same menu
+Copy Path	Entry of the Actions menu (about 30 characters): copies the path of a file
+Copy Result	Entry of the Actions menu (about 30 characters): copies the result of a sum
+Copy Settings URL	Entry of the Actions menu (about 30 characters): copies the address that opens a pane of System Settings
+Copy Skill	Entry of the Actions menu (about 30 characters): copies the text of a skill
+Copy Snippet	Entry of the Actions menu (about 30 characters)
+Copy Summary	The same menu
+Copy URL	Entry of the Actions menu (about 30 characters): copies a web address
+Copy for Open Dialog	Entry of the Actions menu (about 30 characters): copies the path, for the dialog for opening files of the app in front
+Copy history	Small grey text beside the command Show Clipboard History: a noun, the history of what was copied. Not an order to copy
+Copy newest screenshot	Small grey text beside the command Copy Latest Screenshot Path
+Copy something — it'll show up here.	Under the headline Clipboard is empty
+Copy to Clipboard	Entry of the Actions menu (about 30 characters): copies an entry of the clipboard history again
+Copy {1}	The same menu: copies the command || {1}: such as curl localhost:3000
+Could not signal PID {1}	Message at the foot: macOS refused to end the process || {1}: the number of a process
+Couldn’t hide {1}	Message after Hide on an app that runs || {1}: the name of an app
+Couldn’t quit {1}	Message after Quit on an app that runs || {1}: the name of an app
+Create Quicklink	Name of a command in the list, opens an empty form for a new quicklink. A quicklink is a saved web address or path that is opened by name || Help page, name of a command. The same words as the command in the list
+Create Snippet	Name of a command in the list, and entry of the Actions menu: opens an empty form for a new snippet. A snippet is a saved piece of text that is pasted by name || Help page, name of a command. The same words as the command in the list
+Critical	The same
+Critical pressure	Memory pressure: memory is nearly used up. The same place
+Customize Root Widgets	Entry of the Actions menu (about 30 characters): changes the small panels of the first screen
+Dark	Preferences, a value of the row Theme. Also named in its help
+Date & Time	Name of a pane of System Settings
+Default	At the right of the app that macOS opens such files with (one short word)
+Default browser	Quicklink form, first of three buttons after Open in; the others are Google Chrome and Safari. About 25 letters
+Delete	Hint at the bottom of the editor, a verb beside a key cap (about 10 characters): deletes the keyboard shortcut || Footer of the forms, what ⌘⌫ does, and the red button that deletes the log of Analytics. One verb, short
+Delete Alias	Entry of the Actions menu (about 30 characters)
+Delete Entry	Entry of the Actions menu (about 30 characters): deletes an entry of the clipboard history
+Delete Hotkey	Entry of the Actions menu (about 30 characters)
+Delete Quicklink	Entry of the Actions menu (about 30 characters)
+Delete Snippet	Entry of the Actions menu (about 30 characters)
+Delete selected	Help page, name of something the app can do. Up to about 45 letters
+Delete the analytics log file? This wipes your usage history. Cannot be undone.	Analytics page, question after Clear log
+Delete {1}? Press {2} again to confirm, {3} to cancel.	Forms, red bar at the foot after the first ⌘⌫. {2} and {3} are drawn as keys between the words, in any order. One line of about 690 points with the name and the keys in it: short || {1} is the name of the snippet or quicklink, {2} is the key ⌘⌫, {3} is the key Esc
+Delete {1}? Press ⌘⌫ again to confirm, esc to cancel.	Footer, after ⌘⌫ on a snippet or a quicklink. Keep ⌘⌫ and esc || {1}: name of the snippet or the quicklink
+Desktop & Dock	Name of a pane of System Settings
+Disk Available	Title over the free space of the disk, in a column of about 340 points
+Disk: {1}	Third line of that summary || {1}: "{1} free of {2}", or —
+Displays	Name of a pane of System Settings
+Does what suits the row: opens an app, a file or a link, pastes a snippet, starts a command.	Help page, what "Run / open selected" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Draws the processor, memory and network of the last minute, and shows the free disk space and the battery. It reads only while you look. ⌘C copies the figures and ⌘O lists the processes.	Help page, what "System Monitor" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Edit	Footer hint beside a key cap, a verb alone: edits the snippet or the quicklink || Footer, what the key beside it does: one verb or noun, short, as up to four of these stand in one line. Return opens the page where a text is typed
+Edit Alias	Entry of the Actions menu (about 30 characters): as Set Alias, when there is one already
+Edit Quicklink	Entry of the Actions menu (about 30 characters)
+Edit Snippet	Entry of the Actions menu (about 30 characters)
+Edit item	Title of the form that changes a snippet or a quicklink
+Edit quicklinks.json	Entry of the Actions menu (about 30 characters): quicklinks.json is the name of a file
+Edit selected	Help page, name of something the app can do. Up to about 45 letters
+Elevated	The same
+Elevated pressure	Memory pressure: memory gets short. Stands right of "Memory" in 218 points, so short
+Empty Trash	Name of a command in the list, and the button that says yes to the question Empty Trash? || Help page, name of a command. The same words as the command in the list
+Empty Trash?	Title of a dialog that asks for a yes
+Empty the Trash	Small grey text beside the command Empty Trash
+Enable git backup	Preferences, title of a row, on the left. Up to about 45 letters. git is a program
+Ends your macOS session after you say yes.	Help page, what "Log Out" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Every app in the Applications folders of this Mac and of your account.	Help page, what "Apps" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Exclude from Search	Entry of the Actions menu (about 30 characters): leaves the file out of the search from now on
+Family	Name of a pane of System Settings: Family Sharing
+File	Label at the right of a row, what the row is (one short word)
+Files	Chip in the search field that names the list shown (one word)
+Files, or / for folders	Small grey text beside the command Find Files: type a slash first to search folders. Keep the /
+Fill in its address above and press Connect.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Words with a capital are values, commands or buttons of the app: use their translations
+Filter actions…	Grey text in the empty field of the Actions menu
+Filter apps…	Grey text in the empty field of the card
+Filter preferences…	Preferences, grey words in the empty search field at the top
+Filter processes or :port…	Grey text in the empty search field of the process list. Keep `:` right before the word for port: a port is typed as :3000
+Find Files	Name of a command in the list, shows the list for searching files || Help page, name of a command. The same words as the command in the list
+Find Screenshots	Name of a command in the list, shows the newest screenshots || Help page, name of a command. The same words as the command in the list
+Finds files in your home folder with fsearch, a separate program. Add :pdf or another ending, :img for pictures or :newest for the latest. Begin with / to find folders. ⌘C copies the path and ⌘R shows the file in Finder. ⌘Y shows it with Quick Look, ⌘O opens it in an app you choose, and a row can be dragged into another app.	Help page, what "Find Files" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Focus	Name of a pane of System Settings: the modes that silence notifications
+Focus Search	Entry of the Actions menu (about 30 characters): puts the cursor in the field for the text that the quicklink asks for
+Folder	Label at the right of a row, what the row is (one short word)
+Force Kill (SIGKILL)	The same menu. SIGKILL is the name of the signal and stays
+Force Quit	Entry of the Actions menu (about 30 characters): ends an app at once
+Force killed PID {1}	Message at the foot || {1}: the number of a process
+Force push	Preferences, label of a button in a row. Short. Words of git: pull and push may stay || The button that says yes to that question: `git push --force`. Short
+Force quit {1}	Message: done. The app was ended at once; past tense, not an order || {1}: name of the app
+Force quit {1}? Unsaved work is lost. Press ⌘⌫ to confirm, esc to cancel.	Footer, for an app that is ended at once. Keep ⌘⌫ and esc || {1}: name of the app
+Forgets what was learned. The usage log stays.	Never seen: what a screen reader adds to the button Reset model
+Game Center	Name of a pane of System Settings
+General	Preferences, name of a section. One of six tabs side by side in one line, all six together at most about 700 points: one short word if possible
+Global hotkey	Preferences, title of a row, on the left. Up to about 45 letters. The keys that show the app from everywhere
+Has Finder delete everything in the Trash for good, after you say yes.	Help page, what "Empty Trash" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Help · smallcast	Title of the help page. smallcast is the app
+Hid {1}	Message: done. The app was hidden; past tense || {1}: name of the app
+Hide	Entry of the Actions menu (about 30 characters): hides a running app, as in its menu || Snippet form, button under the label Text that masks the text of a sensitive snippet. About 90 points: 12 letters
+Hide Application	Entry of the Actions menu (about 30 characters): leaves the app out of the search from now on; it is not the same as Hide
+Hides the panel. In a form or on a page like this one it goes back to the list.	Help page, what "Close" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Hides the value in the palette list and masks it here. Run / paste still works as normal.	Snippet form, small text under the switch Treat as sensitive. The palette is the main window with the list. About 450 points wide, at most two lines
+Hold ⌘ to choose several files.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Words with a capital are values, commands or buttons of the app: use their translations
+How much each signal counts in the score. Above zero it moves an item up the list, below zero down.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Words with a capital are values, commands or buttons of the app: use their translations
+If this is empty, main is used.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Also under the field for the branch. main is the name of a branch: keep it
+Image	Label at the right of a row, what the row is (one short word): a picture file
+Image copied to clipboard	Message: done. The picture was copied
+Import	Preferences, name of a section. One of six tabs side by side in one line, all six together at most about 700 points: one short word if possible
+Import Clipboard History…	Entry of the Actions menu (about 30 characters): reads a clipboard history from a file
+Import Quicklinks…	Entry of the Actions menu (about 30 characters): reads quicklinks from a file
+Import Snippets…	Entry of the Actions menu (about 30 characters): reads snippets from a file
+Import from JSON	Preferences, title of a row, on the left. Up to about 45 letters. JSON is a kind of file
+Import from Raycast	Help page, name of something the app can do. Up to about 45 letters
+Imported {1} snippet(s), {2} quicklink(s), skipped {3}.	Preferences, in the footer after ✓, when files were imported. About 60 letters || {1}, {2} and {3} are numbers and can be 0 or 1; {3} is how many entries were left out
+Imported {1} snippet(s), {2} quicklink(s).	Preferences, in the footer after ✓, when files were imported. About 60 letters || {1} and {2} are numbers and can be 0 or 1
+Importing…	Preferences, the same button while it is at work. Short
+Include analytics.jsonl	Preferences, title of a row, on the left. Up to about 45 letters. analytics.jsonl is a file
+Include quicklinks in search	Preferences, title of a row, on the left. Up to about 45 letters
+Include snippets in search	Preferences, title of a row, on the left. Up to about 45 letters
+Inspect processes & listening ports	Small grey text beside the command Processes: network ports that a process listens on
+Internet Accounts	Name of a pane of System Settings
+Keeps a copy of your data in a git repository of yours. Set it up in Preferences. Once it is on, changes are pushed about every 10 minutes, or when you press Sync now. Texts of sensitive snippets and the clipboard are never in it, and the usage log only if you ask for it.	Help page, what "Backup to git" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Keyboard	Name of a pane of System Settings
+Keyword	Snippet and quicklink forms, label left of a field, aligned to the right. About 90 points wide: 12 letters. A short word that finds the item too
+Language	Preferences, title of a row, on the left. Up to about 45 letters. Also a name in Help
+Language & Region	Name of a pane of System Settings
+Last error: {1}	Preferences, title of a row, on the left. Up to about 45 letters and its help. About a backup || {1} is why the last backup failed, one of the sentences of Backup, or what git printed
+Last training: {1}, with {2} uses of {3} items.	Preferences, grey value at the right of a row. About 55 letters, the two buttons stand after it || {1} is a time such as "5m ago", "just now" or "never": write it so that each fits. {2} is a number from 20, {3} a number that can be 1
+Latest screenshots	Small grey text beside the command Find Screenshots
+Launch at login	Preferences, title of a row, on the left. Up to about 45 letters
+Learned weights	Preferences, small heading over the seven numbers of the ranking
+Light	Preferences, a value of the row Theme. Also named in its help
+Likely to be wanted now	Preferences, small heading over the items that the ranking puts first at this moment
+Lists everything the chosen row can do, with the keys for it. Type to filter, ↵ does it and esc closes only the menu. A right click on a row opens the same menu. An app that is running can be hidden, restarted or quit, and a file or folder can go to the Trash. Force Quit and Move to Trash ask for a second ⌘⌫ first.	Help page, what "Actions" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Lists of what is already on this Mac.	Help page, under the heading Plugins
+Lists the skills of Claude Code, your own and those of plugins, with their text. ↵ copies the path of the file and ⌘⇧C its text.	Help page, what "Search Skills" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Lists the texts you copied. ↵ pastes one again and ⌘⌫ forgets it. Its Actions also paste it in capitals, in small letters or without spaces at its ends, or save it as a snippet.	Help page, what "Show Clipboard History" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Lists what you are running, the busiest first. Type a name, a PID or a port such as :3000, and ⇥ sorts by memory. ↵ quits a process and ⌘↵ force quits it. One that listens on a port asks first, the others quit at once. ⌘⇧C copies the PID.	Help page, what "Processes" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Lists your quicklinks and nothing else.	Help page, what "Search Quicklinks" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Lists your snippets and nothing else, even if Preferences keeps them out of the first list.	Help page, what "Search Snippets" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Loading…	Preferences, value of Model status, and the whole Analytics page, while it is read || Grey text in the preview of an agent skill while its file is read
+Local-only. Nothing in this view ever leaves your machine.	Analytics page, small text at its foot
+Lock Screen	Name of a command in the list, locks the Mac at once. Also the name of the pane Lock Screen of System Settings; take the name of the pane from apple.tsv if one text cannot be both || Help page, name of a command. The same words as the command in the list
+Lock the Mac	Small grey text beside the command Lock Screen
+Locks the Mac by pressing ⌃⌘Q for you, so macOS must allow smallcast under Accessibility.	Help page, what "Lock Screen" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Log Out	Name of a command in the list, ends the session of the macOS user. Also the button that says yes to Log out of your account? || Help page, name of a command. The same words as the command in the list
+Log out	Small grey text beside the command Log Out, which says the same with a small letter
+Log out of your account?	Title of a dialog that asks for a yes
+Login Items & Extensions	Name of a pane of System Settings
+Looking for Raycast…	Preferences, title of a row, on the left. Up to about 45 letters. Raycast is an app
+Looks for a new version once a day and installs it while you are away from the Mac or when you quit. The command Check for Updates looks at once.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Words with a capital are values, commands or buttons of the app: use their translations
+Looks for a newer smallcast now and says what it found. By itself it looks once a day, unless you switch that off in Preferences. An update installs while you are away from the Mac or when you quit, never while the panel is open. A copy built from the source does not update itself.	Help page, what "Check for Updates" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Markdown link copied	Message: done. A link written in Markdown was copied
+Memory	Title over a chart. It shares 218 points with "Elevated pressure" on the same line
+Memory: {1}	Second line of that summary || {1}: "{1} of {2} ({3})", or —
+Model status	Preferences, title of a row, on the left. Up to about 45 letters
+More folders for Find Screenshots, with commas between them. The folder where macOS saves screenshots, the Desktop and ~/Screenshots are searched anyway.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Also under the field where they are typed. Find Screenshots is a command of the app: use its translation. ~/Screenshots is a folder: keep it
+Mouse	Name of a pane of System Settings
+Move Down in Favorites	Entry of the Actions menu (about 30 characters)
+Move Up in Favorites	Entry of the Actions menu (about 30 characters)
+Move to Trash	Entry of the Actions menu (about 30 characters)
+Move {1} to the Trash? Press ⌘⌫ to confirm, esc to cancel.	Footer, for a file. Keep ⌘⌫ and esc || {1}: name of the file
+Moved to Trash	Message: done. A file is in the Trash now
+Moves up and down the list. The ⌃ keys do the same as the arrows.	Help page, what "Navigate" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Name	Snippet and quicklink forms, label left of a field, aligned to the right. About 90 points wide: 12 letters
+Name copied	Message: done. The name of a file or an app was copied
+Name is required	Snippet and quicklink forms, error when it is saved without this
+Navigate	Help page, name of something the app can do. Up to about 45 letters
+Network	Name of a pane of System Settings || Title over a chart. It shares 218 points with a rate such as "↑ 1.2 MB/s" on the same line
+Network: {1}	Last line of that summary || {1}: two rates with arrows, or —
+New Quicklink	Entry of the Actions menu (about 30 characters): opens an empty form for a quicklink
+New from Clipboard	Entry of the Actions menu (about 30 characters): makes a snippet of the copied text
+New item	Title of the form that makes a snippet or a quicklink
+New quicklink	Small grey text beside the command Create Quicklink. New Quicklink with a capital Q is another key
+New snippet	Small grey text beside the command Create Snippet
+Next	Footer, what the key beside it does: one verb or noun, short, as up to four of these stand in one line. Return takes the next value
+Next Field	Footer, what the key beside it does: one verb or noun, short, as up to four of these stand in one line. Tab goes to the next field
+Next browser	Footer, what the key beside it does: one verb or noun, short, as up to four of these stand in one line. Return chooses the next browser
+No apps can open {1}	Error, after Open In… on a file || {1}: name of the file
+No battery	State of the battery, in the copied summary
+No events yet.	Analytics page, headline when the log is empty
+No matches	Headline in the middle of the list: the search found nothing
+No matching actions	In the Actions menu: the text typed finds no entry
+No matching apps	The text typed finds no app
+No matching preferences	Preferences, headline when the filter finds nothing
+No matching processes	Title in the middle of the process list when nothing matches
+No repository yet.	Preferences, grey value at the right of a row
+No screenshots found	Message: there is no screenshot whose path could be copied
+No selection	Grey text in the preview beside a list when no row is selected. Up to 280 points wide
+Normal	The memory pressure, in brackets in that summary. In the gender of the word for pressure
+Normal pressure	Memory pressure, as Activity Monitor of macOS calls it: there is enough memory. Only read aloud by VoiceOver
+Not a branch name: {1}	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence || {1} is what was typed as the git branch
+Not a remote address: {1}	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence || {1} is what was typed as the address
+Not charging	State of the battery: on the mains, but not charging
+Not everything came over from the old smallcast: {1}: {2}, and {3} more. The list is in migration/report.json.	The same with several damaged files || {1}: a file name; {2}: what is wrong with it; {3}: how many more files, at least 1
+Not everything came over from the old smallcast: {1}: {2}. The list is in migration/report.json.	Message at the first start, when one file of the earlier app was damaged. `migration/report.json` is a file and stays || {1}: a file name; {2}: what is wrong with it, one of the texts from "not a file" on
+Nothing learned yet: {1} uses in the log, and {2} are needed.	Preferences, grey value at the right of a row. About 55 letters, the two buttons stand after it || {1} is a number from 0 to 19, {2} is 20
+Nothing to show: {1}	Analytics page when the log could not be read || {1} is the reason
+Notifications	Name of a pane of System Settings
+On battery	State of the battery: the Mac runs on it
+Only quicklinks	Small grey text beside the command Search Quicklinks: the list then holds nothing but quicklinks
+Only snippets	Small grey text beside the command Search Snippets: the list then holds nothing but snippets
+Open	Footer hint beside a key cap, a verb alone: opens the row. Also an entry of the Actions menu, and the hint for Return in the card Open In… || First entry of the menu of smallcast's icon in the menu bar: opens the launcher window. A verb
+Open Folder	Entry of the Actions menu (about 30 characters)
+Open In…	Entry of the Actions menu (about 30 characters): opens a card to pick the app that opens the file. Also the title of that card
+Open Paste Deck	Entry of the Actions menu (about 30 characters): shows that pile
+Open Paste Deck ({1})	Entry of the Actions menu (about 30 characters): as Open Paste Deck, with how many entries are on the pile || {1}: a number
+Open Preferences	Name of a command in the list, opens the settings of smallcast || Help page, name of a command. The same words as the command in the list
+Open Processes	Entry of the Actions menu, which is about 300 points wide: opens the process list. TABLE: this and the next ten are the `add` calls of `Monitor.actions` and `Monitor.sort_title` in pkg/monitor/monitor.blood, translated in `add`
+Open Quicklink	Entry of the Actions menu (about 30 characters)
+Open Raycast	Preferences, label of a button in a row. Short
+Open Setting	Entry of the Actions menu (about 30 characters): opens the pane of System Settings
+Open in	Snippet and quicklink forms, label left of a field, aligned to the right. About 90 points wide: 12 letters. Followed by the browsers that can open a quicklink
+Open in Browser	Entry of the Actions menu (about 30 characters): opens a link in the web browser
+Open in Editor	Entry of the Actions menu (about 30 characters): opens the file of a skill in the text editor
+Open in Terminal	Entry of the Actions menu (about 30 characters): Terminal is the name of an app
+Open the palette, run something, and the log will start filling up at {1}.	Analytics page, under that headline || {1} is the path of the log file
+Open {1}	The same menu: opens the address in the browser || {1}: such as http://localhost:3000
+Opens smallcast, out of sight, each time you log in to this Mac.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Words with a capital are values, commands or buttons of the app: use their translations
+Opens the settings: login, updates, search, screenshot folders, ranking, backup and import.	Help page, what "Open Preferences" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Opens this page.	Help page, what "Show Help" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Opens — last {1} day	Analytics page, heading over a line chart of how often the panel was opened each day || {1} is 1 (in French also 0)
+Opens — last {1} day with opens	Analytics page, heading over a line chart of how often the panel was opened each day. Only days on which it was opened are in the chart || {1} is 1 (in French also 0)
+Opens — last {1} days	Analytics page, heading over a line chart of how often the panel was opened each day || {1} is a number of days that is not 1
+Opens — last {1} days with opens	Analytics page, heading over a line chart of how often the panel was opened each day. Only days on which it was opened are in the chart || {1} is a number of days that is not 1
+Optional, e.g. sig	Snippet and quicklink forms, grey example in an empty field. Keep the example short; sig is short for signature. The quicklink form has room for about 24 letters
+Other	Help page, heading of the last group
+Overwrite the remote?	Title of a question window before the git backup on the server is replaced by the copy on this Mac
+PID {1} has already ended	Message at the foot || {1}: the number of a process
+Palette basics	Help page, heading of a group. The palette is the main window with the list
+Paste	Footer hint beside a key cap, a verb alone: pastes into the app in front. Also an entry of the Actions menu
+Paste Clean URL (Strip Tracking)	Entry of the Actions menu (about 30 characters): pastes a web address without the parts that track the reader (about 35 characters)
+Paste File	Entry of the Actions menu (about 30 characters): pastes the file itself into the app in front
+Paste Next from Stack ({1})	Entry of the Actions menu (about 30 characters): pastes the next entry of the pile || {1}: how many are on the pile
+Paste Pretty JSON	Entry of the Actions menu (about 30 characters): pastes JSON with line breaks and indents
+Paste Result	Entry of the Actions menu (about 30 characters): pastes the result of a sum
+Paste Snippet	Entry of the Actions menu (about 30 characters)
+Paste Title Case	Entry of the Actions menu (about 30 characters): with each word beginning with a capital. May be written in that manner
+Paste Together (Markdown List)	Entry of the Actions menu (about 30 characters): pastes the whole pile at once as a Markdown list
+Paste Together (Newlines)	Entry of the Actions menu (about 30 characters): pastes the whole pile at once, one entry on each line
+Paste Trimmed	Entry of the Actions menu (about 30 characters): without white space at both ends
+Paste UPPERCASE	Entry of the Actions menu (about 30 characters): in capitals; the word itself is in capitals
+Paste as Plain Text	Entry of the Actions menu (about 30 characters): without fonts and colours
+Paste as Single Line	Entry of the Actions menu (about 30 characters): without line breaks
+Paste content…	Snippet form, grey words in the empty field for the text
+Paste lowercase	Entry of the Actions menu (about 30 characters): in small letters; the word itself is in small letters
+Pasted from history	Message: done. An entry of the clipboard history was pasted into the other app
+Path copied	Message: done. The path of a file was copied
+Peek	Snippet form, the same button when the text is masked: shows it. About 90 points: 12 letters
+Personal skill	Beside the preview of a skill: one that the user wrote, not from a plugin
+Pick Raycast export file(s)	Title of the macOS window that chooses files. Raycast is an app
+Pick export file(s)	Preferences, title of a row, on the left. Up to about 45 letters. Files that Raycast made
+Pin Entry	Entry of the Actions menu (about 30 characters): keeps an entry of the clipboard history
+Pin to Favorites	Entry of the Actions menu (about 30 characters): keeps the row at the top
+Plugin	Beside the preview of a skill; the name of the plugin it comes from follows after " · "
+Plugins	Preferences, name of a section. One of six tabs side by side in one line, all six together at most about 700 points: one short word if possible. Also a group of Help: lists that are built in
+Preferences	Preferences, left in the footer: the name of the screen. macOS calls it Settings; use one word for it everywhere || Title of the settings screen when the settings cannot be read
+Preferences → General. System follows the language of macOS. Names of apps, files and your own snippets stay as they are.	Help page, what "Language" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Preferences → General. System follows the light or dark look of macOS. Light and Dark stay that way. Blood is always dark, with red.	Help page, what "Theme" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Preferences…	Entry of the menu of the icon in the menu bar: opens the settings of smallcast. As macOS names it; the dots stay
+Press a shortcut	In the editor of a keyboard shortcut, while it waits for the keys
+Press ↵ again to quit {1}	Question at the foot before a process that listens on a port is ended. About 450 points for all of it || {1}: such as node :3000 (PID 4242)
+Press ⌘↵ again to force kill {1}	The same for ending it by force || {1}: such as node :3000 (PID 4242)
+Printers & Scanners	Name of a pane of System Settings
+Privacy & Security	Name of a pane of System Settings
+Processes	Name of a command in the list, opens the list of running processes || Help page, name of a command. The same words as the command in the list || Name of the process list at the foot of the window, and the hint beside ⌘O that opens it. Short
+Protected process (OpenCode server)	Message at the foot when this process may not be ended. OpenCode is a name
+Protected system process	The same for a process of macOS
+Pull	Preferences, label of a button in a row. Short. Words of git: pull and push may stay
+Pull/rebase failed — resolve manually with `git` in {1}, or click Force Push to overwrite remote: {2}	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence. Force Push is a button of Preferences: use its translation. Keep {1} before {2} || {1} is a folder, {2} is what git printed, in English
+Pulling…	Preferences, the same button while it is at work. Short
+Pushing…	Preferences, the same button while it is at work. Short
+Puts the Mac to sleep at once.	Help page, what "Sleep" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Puts what you are likely to want first, before you type. It learns on this Mac from the usage log: what you opened, how often, how recently and at what time of day.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off
+Puts what you are likely to want first, before you type. It learns on this Mac from what you opened, how often, how recently and at what time of day. It is off until you turn it on in Preferences.	Help page, what "Smart palette ranking" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Quick Look	Entry of the Actions menu (about 30 characters): the macOS preview; use the name macOS has for it
+Quick Look Image	Entry of the Actions menu (about 30 characters): shows an image of the clipboard history in the macOS preview
+Quicklink	Label at the right of a row, what the row is (one short word) || Form for a new item, right one of two buttons that choose what it is: a web address that is opened by name. Quicklink is the word of the app; take the one Raycast uses in the language
+Quicklinks	Chip in the search field that names the list shown (one word) || Forms, left in the footer, the name of the screen: web addresses that are opened by name
+Quit	Entry of the Actions menu (about 30 characters): quits a running app || Two places: the last entry of the menu of the icon in the menu bar, which ends smallcast, and the hint beside the key ↵ at the foot of the process list, which ends the selected process. A verb, as macOS says it. Very short
+Quit Process (SIGTERM)	The same menu. SIGTERM is the name of the signal and stays
+Quit timed out — {1} is still running	Message when an app did not end in time, often because it asks to save || {1}: the name of an app
+Quit {1}	Message: done. The app has quit; past tense, not an order || {1}: name of the app
+Quitting {1}…	Message while the app is asked to quit || {1}: name of the app
+Raycast detected	Preferences, title of a row, on the left. Up to about 45 letters. Raycast is an app, found on this Mac
+Reading system activity…	Title in the middle of the System Monitor until the first reading is there
+Reads the snippets and quicklinks that Raycast can export as JSON. The button is in Preferences.	Help page, what "Import from Raycast" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Recommendations	Preferences, name of a section. One of six tabs side by side in one line, all six together at most about 700 points: one short word if possible
+Record Hotkey	Entry of the Actions menu (about 30 characters): waits for the keys of the shortcut that opens smallcast
+Refresh	Analytics page, button that reads the log again || The same menu: reads everything again. A verb
+Refresh Price	Entry of the Actions menu (about 30 characters): asks for the newest price of a stock or a coin
+Refresh Processes	The same menu
+Refreshed	Message at the foot of the System Monitor after Refresh
+Refreshed processes	Message at the foot of the process list after Refresh
+Remote URL	Preferences, title of a row, on the left. Up to about 45 letters. Also the title of the page where it is typed. Remote is the word of git for the repository elsewhere
+Remote URL is required	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence. Remote URL is the row of Preferences
+Remote already has commits on `{1}`. Either start from an empty repo, or click Force Push to overwrite the remote with your local store.	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence. Force Push is the button "Force push" of Preferences: use its translation. Keep the two ` around {1} || {1} is the name of the git branch
+Remove	Hint at the bottom of the editor, a verb beside a key cap (about 10 characters): removes the alias
+Removes a snippet, a quicklink or a clipboard entry. For the first two, press it twice within 4 seconds.	Help page, what "Delete selected" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Replace	Hint at the bottom of the editor, a verb beside a key cap (about 10 characters): takes the shortcut from the row that has it
+Repository	Preferences, title of a row, on the left. Up to about 45 letters
+Reset Ranking	Entry of the Actions menu (about 30 characters): forgets how often the row was used
+Reset for "{1}"	Entry of the Actions menu (about 30 characters): forgets that this row was picked for a typed text || {1}: the text typed
+Reset model	Preferences, label of a button in a row. Short
+Reset to Default	Entry of the Actions menu (about 30 characters): gives smallcast its first keyboard shortcut back
+Restart	Name of a command in the list, restarts the Mac. Also the button that says yes to Restart your Mac?, and the entry of the Actions menu that restarts one app || Help page, name of a command. The same words as the command in the list
+Restart the Mac	Small grey text beside the command Restart
+Restart your Mac?	Title of a dialog that asks for a yes
+Restarts the Mac after you say yes. An app with unsaved work can still stop it.	Help page, what "Restart" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Results	Small heading over what was found for the typed words
+Retrain now	Preferences, label of a button in a row. Short
+Reveal in Finder	Entry of the Actions menu (about 30 characters): shows the file in Finder
+Run	Footer hint beside a key cap, a verb alone: runs the command
+Run / open selected	Help page, name of something the app can do. Up to about 45 letters
+Run Command	Entry of the Actions menu (about 30 characters): runs a command of smallcast
+Save	Hint at the bottom of the editor, a verb beside a key cap (about 10 characters): saves the alias || Footer, what the key beside it does: one verb or noun, short, as up to four of these stand in one line
+Save Current Browser Tab	Entry of the Actions menu (about 30 characters): makes a quicklink of the page open in the browser
+Save as Snippet	Entry of the Actions menu (about 30 characters): opens the snippet form with this text
+Saves a text you use often. The form starts with what you copied last.	Help page, what "Create Snippet" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Saves a web address under a name. Put a word in braces, like {city}, and you are asked for it each time.	Help page, what "Create Quicklink" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere. {city} is an example that the app does not fill in: translate the word and keep the braces
+Saving…	Forms, left in the footer while an item is being saved
+Screen Time	Name of a pane of System Settings
+Screenshot copied to clipboard	Message: done. The picture was copied
+Screenshot folders	Preferences, title of a row, on the left. Up to about 45 letters. Also the title of the page where they are typed
+Search	Preferences, name of a section. One of six tabs side by side in one line, all six together at most about 700 points: one short word if possible
+Search Quicklinks	Name of a command in the list, shows the list of quicklinks to search in || Help page, name of a command. The same words as the command in the list
+Search Skills	Name of a command in the list, shows the list of Claude Code skills. A skill is a file with instructions for Claude Code || Help page, name of a command. The same words as the command in the list
+Search Snippets	Name of a command in the list, shows the list of snippets to search in || Help page, name of a command. The same words as the command in the list
+Search apps and files, / for folders	Grey text in the empty search field (about 40 characters). Typing / first searches folders; keep the /
+Search clipboard	Grey text in the empty search field (about 40 characters) of the clipboard history
+Search files, / for folders	Grey text in the empty search field (about 40 characters) of the list of files. Keep the /
+Search quicklinks	Grey text in the empty search field (about 40 characters) of the list of quicklinks
+Search skills	Grey text in the empty search field (about 40 characters) of the list of skills
+Search snippets	Grey text in the empty search field (about 40 characters) of the list of snippets
+Section	Footer, what the key beside it does: one verb or noun, short, as up to four of these stand in one line. Tab goes to the next section
+Select	Hint beside ↑↓: a verb, moves to another app
+Sent SIGTERM to PID {1}	Message at the foot. SIGTERM is the name of the signal and stays || {1}: the number of a process
+Set Alias	Entry of the Actions menu (about 30 characters): an alias is a short word that the user gives to a row to find it. Also shown at the right in the alias editor
+Settings	Small grey text beside the command Open Preferences: a noun, the settings of smallcast
+Sharing	Name of a pane of System Settings
+Show Analytics	Name of a command in the list, opens the screen with figures about how the user uses smallcast || Help page, name of a command. The same words as the command in the list
+Show Clipboard History	Name of a command in the list, shows what was copied before || Help page, name of a command. The same words as the command in the list
+Show Help	Name of a command in the list, opens the help of smallcast || Help page, name of a command. The same words as the command in the list
+Shows the panel, or hides it if it is open. It also hides when you click somewhere else.	Help page, what "Toggle palette" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Shows what you search for and open most, and how often. The numbers come from a log on this Mac that is sent to nobody.	Help page, what "Show Analytics" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Shows your latest screenshots with a large picture. ↵ copies the picture.	Help page, what "Find Screenshots" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Shows your quicklinks in the first list too. Search Quicklinks always finds them.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Words with a capital are values, commands or buttons of the app: use their translations
+Shows your snippets in the first list, among apps and commands. Search Snippets always finds them.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Words with a capital are values, commands or buttons of the app: use their translations
+Shut Down	Name of a command in the list, turns the Mac off. Also the button that says yes to Shut down your Mac? || Help page, name of a command. The same words as the command in the list
+Shut down the Mac	Small grey text beside the command Shut Down
+Shut down your Mac?	Title of a dialog that asks for a yes
+Skill	Label at the right of a row, what the row is (one short word). The name of a plugin may follow after " · "
+Skill copied to clipboard	Message: done. The text of a skill was copied
+Skills	Chip in the search field that names the list shown (one word)
+Sleep	Name of a command in the list, puts the Mac to sleep, as in the Apple menu || Help page, name of a command. The same words as the command in the list
+Sleep the Mac	Small grey text beside the command Sleep
+Smart palette ranking	Preferences, title of a row, on the left. Up to about 45 letters. Also a name in Help. The palette is the main window with the list
+Snippet	Label at the right of a row, what the row is (one short word) || Form for a new item, left one of two buttons that choose what it is: a text that is pasted by name. Snippet is the word of the app; take the one Raycast uses in the language
+Snippet copied	Message: done. The text of a snippet was copied
+Snippets	Chip in the search field that names the list shown (one word) || Forms, left in the footer, the name of the screen: texts that are pasted by name
+Snippets & Quicklinks	Help page, heading of a group
+Software Update	Name of a pane of System Settings
+Something changed a file during the sync. Nothing was replaced; sync again.	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence
+Sort by CPU	The same menu, and the hint beside ⇥ at the foot of the process list. Short
+Sort by Memory	The same places. Short
+Sound	Name of a pane of System Settings
+Spotlight	Name of a pane of System Settings
+Startup Disk	Name of a pane of System Settings
+Status	Preferences, title of a row, on the left. Up to about 45 letters
+Storage	Name of a pane of System Settings
+Store: {1}	Preferences, title of a row, on the left. Up to about 45 letters. Where the app keeps its data || {1} is a folder
+Suggestions	Small heading over the main list while nothing is typed
+Switch Output & Input	Entry of the Actions menu (about 30 characters): uses a headset both for sound and as microphone
+Switch to Grid View	Entry of the Actions menu (about 30 characters): shows the screenshots as a grid of pictures
+Switch to List View	Entry of the Actions menu (about 30 characters): shows the screenshots as a list
+Sync now	Preferences, label of a button in a row. Short
+Syncing…	Preferences, the same button while it is at work. Short
+System	Three places, one word: the value of the rows Theme and Language that follows macOS, and the group of Help with the commands for the Mac itself
+System Monitor	Name of a command in the list, opens the screen with CPU, memory, disk and so on || Help page, name of a command. The same words as the command in the list || Title of the screen with the load of the Mac, and its name at the foot of the window
+System Settings	Small grey text beside every pane in the list: the name of the macOS app System Settings
+System Settings pages	Help page, name of something the app can do. Up to about 45 letters
+System follows the language of macOS. Names of apps, files and your own snippets stay as they are.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Words with a capital are values, commands or buttons of the app: use their translations
+System follows the light or dark look of macOS. Light and Dark stay that way. Blood is always dark, with red.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Words with a capital are values, commands or buttons of the app: use their translations
+Text	Snippet and quicklink forms, label left of a field, aligned to the right. About 90 points wide: 12 letters. The text of a snippet
+Text is required for snippets	Snippet and quicklink forms, error when it is saved without this
+That row is no longer in the list. Nothing was done.	Error: the list changed while the Actions menu was open
+The address of an empty repository, such as {1}. Connect makes the first copy.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Also under the field for it. Connect is a button: use its translation || {1} is an example of an address
+The backup has {1}, and the one here was never backed up because git ignores it. Move it away first.	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence || {1} is the name of a file
+The backup's {1} is damaged ({2}). Click Force Push to overwrite remote.	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence. Force Push is a button of Preferences: use its translation || {1} is the name of a file, {2} is what is wrong with it, in English
+The best scores at this time of day. A score lies between 0 and 1 and is shown as a percentage, with the number of uses after it.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off
+The first list starts with these, as long as nothing is typed.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Words with a capital are values, commands or buttons of the app: use their translations
+Theme	Preferences, title of a row, on the left. Up to about 45 letters. Also a name in Help
+This deletes every entry. It cannot be undone.	Text of the dialog Clear the clipboard history?
+This permanently deletes everything in your Trash.	Text of the dialog Empty Trash?
+This replaces everything in the remote repository with the data of this Mac. What other Macs pushed there is lost. Go on?	Question of macOS before Force push, with the buttons Force push and Cancel
+Time Machine	Name of a pane of System Settings
+Toggle	Footer, what the key beside it does: one verb or noun, short, as up to four of these stand in one line. Return flips a switch
+Toggle palette	Help page, name of something the app can do. Up to about 45 letters
+Top items	Analytics page, heading over a list: what was run most
+Top queries	Analytics page, heading over a list: what was typed most
+Touch ID & Password	Name of a pane of System Settings
+Trackpad	Name of a pane of System Settings
+Training…	Preferences, the same button while it is at work. Short
+Transfer or Reset	Name of a pane of System Settings: move to another Mac, or erase this one
+Treat as sensitive	Snippet form, title of a switch: the text is private, like a password
+Try a different app name or PID	The line under it. PID is the number of a process and stays
+Try a different search or ⌘N to create a new item.	Under the headline No matches. Keep ⌘N
+Try another word, like backup or theme	Preferences, line under that headline. The two words must be ones the filter finds in this language, as in the titles of the rows
+Turns the Mac off after you say yes.	Help page, what "Shut Down" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+Two files have names that are the same to this disk ({1}). Rename one of them, here or on the other machine, and sync again.	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence || {1} is the name of a file
+Type an alias first	Under the field: Save was pressed with nothing typed (about 45 characters)
+Type the name of a page, such as Sound or Wi-Fi, and ↵ opens it.	Help page, what "System Settings pages" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere
+URL	Snippet and quicklink forms, label left of a field, aligned to the right. About 90 points wide: 12 letters. A web address
+URL copied	Message: done. A web address was copied
+URL is required for quicklinks	Snippet and quicklink forms, error when it is saved without this
+Undo Last Import	Entry of the Actions menu (about 30 characters): takes back what the last import added
+Uninstall App	Entry of the Actions menu (about 30 characters): removes an app and its data
+Unpin Entry	Entry of the Actions menu (about 30 characters): the opposite of Pin Entry
+Unpin Favorite	Entry of the Actions menu (about 30 characters): the opposite of Pin to Favorites
+Update automatically	Preferences, title of a row, on the left. Up to about 45 letters
+Update check failed: {1}	Error || {1}: the reason, a sentence or what macOS reports
+Update smallcast	Small grey text beside the command Check for Updates. smallcast is the name of the app
+Use Double-Tap ⇧	Entry of the Actions menu (about 30 characters): as Use Double-Tap ⌘
+Use Double-Tap ⌃	Entry of the Actions menu (about 30 characters): as Use Double-Tap ⌘
+Use Double-Tap ⌘	Entry of the Actions menu (about 30 characters): pressing ⌘ twice quickly opens smallcast. Keep ⌘
+Use Double-Tap ⌥	Entry of the Actions menu (about 30 characters): as Use Double-Tap ⌘
+Use in Open Dialog	Entry of the Actions menu (about 30 characters): fills the path into the dialog for opening files of the app in front
+Use {placeholder} in the URL for arguments.	Quicklink form, small text under the fields: a word in braces in the address is asked for when the link is opened. {placeholder} is not filled in by the app: translate the word and keep the braces
+Use ⌃Space	Entry of the Actions menu (about 30 characters): Keep ⌃; Space is the space bar
+Use ⌘Space	Entry of the Actions menu (about 30 characters): makes these keys open smallcast. Keep ⌘; Space is the space bar
+Use ⌘Space (Disable Spotlight)	Entry of the Actions menu (about 30 characters): as Use ⌘Space, and takes the keys from Spotlight, the search of macOS
+Use ⌥Space	Entry of the Actions menu (about 30 characters): Keep ⌥; Space is the space bar
+Used most among these: {1}	Preferences, second line of the help of Learned weights || {1} is a list of items with their number of uses
+Users & Groups	Name of a pane of System Settings
+VPN	Name of a pane of System Settings
+Wallet & Apple Pay	Name of a pane of System Settings
+Wallpaper	Name of a pane of System Settings
+Wi-Fi	Name of a pane of System Settings
+You're up to date (v{1}).	Message: no newer version of smallcast || {1}: version number, such as 1.2.0
+Your data from the old smallcast could not be copied: {1}. Nothing is saved until it is. The next start tries again.	Red message at the first start, when the data of the earlier app could not be taken over || {1}: the error as macOS gives it, in English
+Your usage	Small grey text beside the command Show Analytics: how much you use smallcast
+`smallcast.recents` holds a bad time	The same place. `smallcast.recents` is the name of a value and stays; time is a moment in time
+`smallcast.recents` is not an object	The same place. Object in the sense of JSON
+`ui-zoom` is not a positive number	The same place. `ui-zoom` is the name of a value and stays
+a value is not UTF-16	The same place. UTF-16 is a name
+a value is not a blob	The same place: a value in a database has another type than the binary one, called blob
+allow smallcast in System Settings › General › Login Items first	Reason why "Start at login" cannot be set, in small letters. The three names as macOS writes them in this language
+app	Analytics page, a kind of item: alone in the list By kind, where the app makes the first letter a capital, and small after the name of an item. In German with its capital
+avg dwell	Analytics page, small label over a large number. Written with a small letter here; the app makes the first letter a capital. At most about 20 letters. Meaning: average time from opening the panel until something was run or nothing was found
+cannot be listed: {1}	What is wrong with a folder, {2} in the message above, in small letters. TABLE: `Problem.text` in pkg/migrate/migrate.blood || {1}: the error as macOS gives it, in English
+cannot be read: {1}	What is wrong with a file, the same place. TABLE: `Problem.text` in pkg/migrate/migrate.blood || {1}: the error as macOS gives it, in English
+cannot open {1}	Reason after a failed action, in small letters || {1}: a file or a web address
+clipboard	Analytics page, a kind of item: alone in the list By kind, where the app makes the first letter a capital, and small after the name of an item. In German with its capital. An entry of the clipboard history
+command	Analytics page, a kind of item: alone in the list By kind, where the app makes the first letter a capital, and small after the name of an item. In German with its capital
+could not read {1}	Reason after a failed action, in small letters || {1}: the path of a file
+e.g. Email signature	Snippet and quicklink forms, grey example in an empty field. Keep the example short; sig is short for signature
+e.g. GitHub search	Snippet and quicklink forms, grey example in an empty field. Keep the example short; sig is short for signature
+esc to close	Help and Analytics, small text at the top right, also a button. esc is the key: keep it
+executes	Analytics page, small label over a large number. Written with a small letter here; the app makes the first letter a capital. At most about 20 letters. Meaning: how often something was run (a noun)
+file	Analytics page, a kind of item: alone in the list By kind, where the app makes the first letter a capital, and small after the name of an item. In German with its capital
+first event	Analytics page, label left of the time of the first line in the log. Written with a small letter here; the app makes the first letter a capital
+it is already gone	Reason after a failed change, in small letters: the snippet, quicklink or clipboard entry was deleted before
+just now	Less than a minute ago. Also stands inside "last pushed {1}" and "Last training: {1}, with …", so with a small letter
+kept changing while it was read	The same place
+keyword: {1}	Small text beside a snippet: the short word that also finds it || {1}: the keyword
+last event	Analytics page, label left of the time of the last line in the log. Written with a small letter here; the app makes the first letter a capital
+last pushed {1}	Preferences, grey value at the right of a row. Part of a line, joined with " · ". When the last backup was sent || {1} is a time such as "5m ago" or "just now": write it so that both fit, for example after a colon
+log	Analytics page, label left of the path of the log file. Written with a small letter here; the app makes the first letter a capital
+macOS does not let smallcast move {1} to the Trash	A file was not moved to the Trash || {1}: a file name
+macOS will close all apps in this session.	Text of the dialog Log out of your account?
+macOS will close all apps. Unsaved work may be lost.	Text of the dialogs Restart your Mac? and Shut down your Mac?
+never	Stands at {1} in "Last training: {1}, with …", when it is not known
+no localStorage database, so no recent items and no zoom	The same place: the file with the recently used items and the zoom of the window is missing. localStorage is a name
+no random number for a new entry	Reason after a failed save, in small letters: macOS gave no random number for the id. Nearly never seen
+no-results	Analytics page, small label over a large number. Written with a small letter here; the app makes the first letter a capital. At most about 20 letters. Meaning: searches that found nothing
+not JSON	The same place: the file is not in the JSON format
+not UTF-8	The same place: the file is no valid text. UTF-8 is a name
+not a file	The same place. TABLE: this and the next ten are the reasons in pkg/migrate/copy.blood and web.blood, saved in English and translated by `Problem.text`
+not a file or a folder, so not copied	The same place
+of {1}	Read aloud by VoiceOver after the memory in use, as in "9.3 GB, of 16 GB" || {1}: a size with its unit
+opens	Analytics page, small label over a large number. Written with a small letter here; the app makes the first letter a capital. At most about 20 letters. Meaning: how often the panel was opened (a noun)
+paste failed — grant Accessibility permission to smallcast in System Settings	Red message, in small letters. Accessibility is the page of System Settings; use the names of macOS
+paste failed — this keyboard layout has no V; the text is on the clipboard	Red message, in small letters. V is the key of ⌘V
+quicklink	Analytics page, a kind of item: alone in the list By kind, where the app makes the first letter a capital, and small after the name of an item. In German with its capital
+skill	Analytics page, a kind of item: alone in the list By kind, where the app makes the first letter a capital, and small after the name of an item. In German with its capital. A skill of Claude Code
+smallcast asks other apps to come to the front, and macOS to sleep, lock, restart or log out.	macOS shows this in its own window when smallcast first wants to steer another app, under "smallcast wants access to control …". One sentence that explains why; smallcast is a name and stays in small letters
+smallcast cannot read the data of Raycast itself, because it is encrypted. Raycast can export it:\n1. In Raycast, run Export Quicklinks and save the file.\n2. Do the same with Export Snippets.\n3. Press Choose files… below and choose both files.	Preferences, help of the row Raycast detected, in lines; \n is a line break: keep the three. Export Quicklinks and Export Snippets are commands of Raycast: keep them. Choose files… is a button: use its translation. Each line at most about 90 letters
+smallcast {1} needs your permission. Run Check for Updates to install it.	Message when an update waits for the user. "Check for Updates" is the command of smallcast: use the same words as its translation || {1}: a version such as 0.6.0
+smallcast {1} was not installed: {2}	Message after a failed update || {1}: a version such as 0.6.0; {2}: the reason, already in the language of macOS
+snippet	Analytics page, a kind of item: alone in the list By kind, where the app makes the first letter a capital, and small after the name of an item. In German with its capital
+success rate	Analytics page, small label over a large number. Written with a small letter here; the app makes the first letter a capital. At most about 20 letters. Meaning: the part of what was run that worked
+this copy was built from the source and does not update itself	Reason after Check for Updates, in small letters: somebody built this copy of smallcast from its source code
+this file is no text	Reason after a failed copy of a skill, in small letters
+total events	Analytics page, small label over a large number. Written with a small letter here; the app makes the first letter a capital. At most about 20 letters. Meaning: lines in the log
+unknown	Analytics page, a kind of item: alone in the list By kind, where the app makes the first letter a capital, and small after the name of an item. In German with its capital. The log does not say which kind
+v{1} installs itself while you are away, or when you quit.	Message: a newer version of smallcast was downloaded (about 70 characters) || {1}: its version number
+{1} B	Size of a file, bytes || {1}: a whole number || Bytes. French writes o || {1}: a whole number below 1024
+{1} GB	Size || {1}: a number, its decimal mark already right
+{1} KB	Size of a file, kilobytes || {1}: a whole number || Size. French writes Ko, Mo, Go, To and Po. TABLE: this and the next four are `UNITS` in pkg/monitor/text.blood || {1}: a number, its decimal mark already right
+{1} MB	Size. At the right end of each row of the process list too, where "PID 12345 · 100.0% · 12345 MB" has 198 points || {1}: a number, its decimal mark already right
+{1} PB	Size || {1}: a number, its decimal mark already right
+{1} TB	Size || {1}: a number, its decimal mark already right
+{1} ahead	Preferences, grey value at the right of a row. Part of a line, joined with " · ". Commits that only this Mac has || {1} is a number
+{1} behind	Preferences, grey value at the right of a row. Part of a line, joined with " · ". Commits that only the remote has || {1} is a number
+{1} change pending	Preferences, grey value at the right of a row. Part of a line, joined with " · ". One changed file is not in the backup yet || {1} is 1 (in French also 0)
+{1} changes pending	Preferences, grey value at the right of a row. Part of a line, joined with " · ". Changed files are not in the backup yet || {1} is a number that is not 1
+{1} chars	Small text beside an entry of the clipboard history: how long its text is. An abbreviation that suits 1 and more, as there is no form for one || {1}: number of characters
+{1} could not be read ({2}) and is kept as {3}. No snippet, quicklink or setting is saved now. The next start goes on with default settings.	Red message: the file with the settings is damaged. Snippet is a saved piece of text, quicklink a saved web address || {1}: a file name; {2}: the reason, in English; {3}: the new name of the damaged file
+{1} could not be read ({2}), so it starts empty. The old file is kept as {3}.	Red message: a saved file, such as the clipboard history, is damaged || {1}: a file name; {2}: the reason, in English; {3}: the new name of the damaged file
+{1} failed: {2}	Error: a program ended with a failure || {1}: name of a command line program; {2}: what the system reports, in English
+{1} free of {2}	The disk in that summary || {1}: free space; {2}: size of the disk
+{1} is damaged, so there is no telling what in it is private. Nothing was backed up. Repair it or move it away, and sync again.	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence || {1} is the path of a file
+{1} is no longer what it was, so it stays	A file was not moved to the Trash because it changed since the user chose it || {1}: a file name
+{1} is protected, so smallcast does not move it to the Trash	A file was not moved to the Trash, because the system or the user's home needs it || {1}: a file name
+{1} isn’t running	Error: an app that was to be hidden or quit had already ended || {1}: name of the app || Message after Hide, Quit or Restart on an app that has ended || {1}: the name of an app
+{1} left	Time until the battery is empty || {1}: a time such as 3h 20m
+{1} match	Preferences, at the right of the search field, when one row is found. 66 points: 11 letters || {1} is 1 (in French also 0)
+{1} matches	Preferences, at the right of the search field. 66 points: 11 letters || {1} is a number that is not 1
+{1} of {2} ({3})	The memory in that summary || {1}: memory in use; {2}: all memory; {3}: Normal, Elevated or Critical
+{1} open	Analytics page, over one day of the chart, after its date: how often the panel was opened || {1} is 1 (in French also 0)
+{1} opens	Analytics page, over one day of the chart, after its date: how often the panel was opened || {1} is a number that is not 1
+{1} shows and hides smallcast. Your data stays in a folder on this Mac.	Help page, small text at its foot || {1} is the shortcut of the panel, such as ⌘ Space
+{1} shows and hides the panel in every app. It cannot be changed yet.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off || {1} is the shortcut of the panel, such as ⌘ Space
+{1} to full	Time until the battery is full, after "Charging · " || {1}: a time such as 1h 5m
+{1} total	Read aloud by VoiceOver after the free space of the disk || {1}: a size with its unit
+{1} works in every app. Type a few letters of a name; small typing mistakes are fine.	Help page, under the heading Palette basics || {1} is the shortcut of the panel, such as ⌘ Space
+{1} — ↵ to copy	Small text under the result of a sum: Return copies the result. Keep ↵ || {1}: the sum as typed, such as 2+2
+{1}%	A share. German, French and Spanish put a no-break space before the sign || {1}: a number, its decimal mark already right
+{1}.{2} GB	Size of a file, gigabytes. Write the decimal mark of the language between {1} and {2} || {1}: the whole part; {2}: the one digit after the decimal mark
+{1}.{2} MB	Size of a file, megabytes. Write the decimal mark of the language between {1} and {2} || {1}: the whole part; {2}: the one digit after the decimal mark
+{1}: a file name is not UTF-8	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence. UTF-8 is a way to write letters as bytes || {1} is a git command, such as git status
+{1}: printed more than {2} MB	Error: a program was stopped as it gave far too much output || {1}: name of a command line program; {2}: a whole number of megabytes
+{1}: timed out after {2}s	Error: a program did not answer in time || {1}: name of a command line program, such as git or open; {2}: seconds
+{1}?	Title of the screen that asks for one value of a quicklink. Only the question mark is ours; French puts a space before it || {1}: the name the user gave the value, such as `language`
+{1}d ago	How long ago a file changed or a text was copied, in days. As short as can be (about 10 characters) || {1}: number of days || An age in days, as short as the language writes it. Also stands inside "last pushed {1}" and "Last training: {1}, with …" || {1} is a number of days and can be 1
+{1}h ago	How long ago a file changed or a text was copied, in hours. As short as can be (about 10 characters) || {1}: number of hours || An age in hours, as short as the language writes it. Also stands inside "last pushed {1}" and "Last training: {1}, with …" || {1} is a number of hours and can be 1
+{1}h {2}m	Hours and minutes, as short as the language allows || {1}: hours; {2}: minutes, 0 to 59
+{1}m	Analytics page, a length of time in whole minutes, as short as the language writes it || {1} is minutes || Minutes, as short as the language allows || {1}: minutes
+{1}m ago	How long ago a file changed or a text was copied, in minutes. As short as can be (about 10 characters) || {1}: number of minutes || An age in minutes, as short as the language writes it. Also stands inside "last pushed {1}" and "Last training: {1}, with …" || {1} is a number of minutes and can be 1
+{1}m {2}s	Analytics page, a length of time. As short as the language writes minutes and seconds || {1} is minutes, {2} is seconds
+{1}s ago	How long ago a file changed or a text was copied, in seconds. As short as can be (about 10 characters) || {1}: number of seconds
+↵ to search your files for “{1}”.	Under the headline No matches: Return looks for the same text in files. Keep ↵, and use the quotation marks of the language || {1}: the text typed
+⚠ This Mac has {1} new commit(s) and the remote {2}. Pull joins them. Force push keeps only those of this Mac.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Pull and Force push are buttons: use their translations. Keep ⚠ first || {1} and {2} are numbers and can be 1
+✓ in sync	Preferences, grey value at the right of a row. Part of a line, joined with " · ". Keep ✓
+🔒 Sensitive	Label at the right of a row, what the row is (one short word): a snippet whose text is kept hidden. Keep the lock
