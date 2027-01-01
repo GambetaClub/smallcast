@@ -67,6 +67,7 @@ pub struct Palette {
     pub query: ui.TextField = ui.TextField {}
     pub answer: ui.TextField = ui.TextField {}
     pub shade: look.Shade = look.Shade.Dark
+    pub lang: words.Lang = .English
     pub zoom: f64 = 1.0
     pub offset: f32 = 0.0
     pub wishes: Vec<Wish> = []
@@ -120,8 +121,8 @@ priv fn Palette.has_sum(p: Palette) -> bool { p.launcher.item(0) == .Some(launch
 pub fn Palette.section(p: Palette, row: u64) -> Option<str> {
     if p.launcher.mode != .All { return .None }
     let sum = p.has_sum()
-    if row == 0 { return .Some(if sum { "Answer" } else if p.launcher.query.is_empty() { "Suggestions" } else { "Results" }) }
-    if row == 1 && sum { .Some("Results") } else { .None }
+    if row == 0 { return .Some(if sum { words.tr(p.lang, "Answer") } else if p.launcher.query.is_empty() { words.tr(p.lang, "Suggestions") } else { words.tr(p.lang, "Results") }) }
+    if row == 1 && sum { .Some(words.tr(p.lang, "Results")) } else { .None }
 }
 
 /// Where row `row` begins, from the top of the list as it is before it scrolls. One past the last row gives where that ends.
@@ -355,6 +356,13 @@ priv fn Palette.revealed(p: Palette, row: u64) -> f32 {
     if row == 0 { return 0.0 }
     let lead = if p.is_wide() { REVEAL } else { 2.0 * COMPACT_LEAD }
     std.num.min(std.num.max(p.offset, p.row_end(row) + LIST_END - p.list_h()), p.row_top(row) - lead)
+}
+
+pub fn Palette.speak(mut p: Palette, lang: words.Lang) {
+    p.lang = lang
+    p.monitor.lang = lang
+    // The name of the list and its hints are kept as they were drawn.
+    p.mode = .None
 }
 
 /// Brings what is drawn in line with the launcher.

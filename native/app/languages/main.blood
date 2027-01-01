@@ -1,0 +1,11 @@
+namespace smallcast.languages
+
+/// For `bundle.sh`: each language as macOS names it, and the text macOS shows when smallcast first asks to steer another app.
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        for l in words.LANGS {
+            let code = if l == .Portuguese { "pt-BR" } else { l.code() }
+            std.sys.Stdio.write_out("$code\t${words.tr(l, "smallcast asks other apps to come to the front, and macOS to sleep, lock, restart or log out.")}\n")?
+        }
+    }
+}

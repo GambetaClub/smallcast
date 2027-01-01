@@ -84,10 +84,10 @@ pub layer Machine.Real: Machine needs { NativeSys, storage.Disk } {
 }
 
 /// Why a file stays where it is, for a number of the guard.
-pub fn not_trashed(name: str, why: i32) -> str {
+pub fn not_trashed(lang: words.Lang, name: str, why: i32) -> str {
     match why {
-        storage.CHANGED => "$name is no longer what it was, so it stays"
-        storage.DENIED => "macOS does not let smallcast move $name to the Trash"
-        _ => "$name is protected, so smallcast does not move it to the Trash"
+        storage.CHANGED => words.fill(lang, "{1} is no longer what it was, so it stays", [name.clone()])
+        storage.DENIED => words.fill(lang, "macOS does not let smallcast move {1} to the Trash", [name.clone()])
+        _ => words.fill(lang, "{1} is protected, so smallcast does not move it to the Trash", [name.clone()])
     }
 }

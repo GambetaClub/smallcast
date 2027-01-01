@@ -1,0 +1,7 @@
+Package {
+    name: "smallcast.languages"
+    entry: "smallcast.languages.main"
+    deps: [
+        Dep { name: "words", source: .Path { path: "../../pkg/words" } }
+    ]
+}
