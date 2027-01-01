@@ -240,7 +240,7 @@ priv fn lists(v: std.json.Value) -> launcher.Lists fails { std.NotFound } {
             id: text(q, "id")?, name: text(q, "name")?, keyword: maybe(q, "keyword"), url: text(q, "url")?
             open_in: open_in(text(q, "open_in")?), created_at: "", updated_at: "", deleted: false, rev: 1, extra: [],
         } for q in each(v, "quicklinks")?]
-        apps: [launcher.App { name: text(a, "name")?, path: text(a, "path")? } for a in each(v, "apps")?]
+        apps: [launcher.App { name: text(a, "name")?, english: text(a, "name")?, path: text(a, "path")? } for a in each(v, "apps")?]
         clipboard: [store.ClipboardEntry {
             id: text(c, "id")?, text: text(c, "text")?, copied_at: text(c, "copied_at")?, char_count: whole(c, "char_count")?, extra: [],
         } for c in each(v, "clipboard")?]

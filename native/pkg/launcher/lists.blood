@@ -1,6 +1,7 @@
 namespace launcher
 
-pub struct App { pub name: str, pub path: str }
+/// `english` names its file, and the app in the analytics. macOS may show it under another `name`.
+pub struct App { pub name: str, pub english: str, pub path: str }
 
 pub struct Lists {
     pub commands: Vec<Command> = commands(.English)
@@ -38,7 +39,7 @@ fn Lists.unfiltered(l: Lists, s: Settings) -> Vec<Item> {
 
 fn Lists.entry(l: Lists, item: Item) -> rank.Entry {
     match item {
-        .Calc => .App { name: "", path: "" },
+        .Calc => .App { name: "", path: "", file: "" },
         .Command { at } => {
             let c = l.commands[at]
             .Command { id: c.id.clone(), name: c.name.clone(), subtitle: c.subtitle.clone(), keyword: c.keyword.clone() }
@@ -51,7 +52,10 @@ fn Lists.entry(l: Lists, item: Item) -> rank.Entry {
             let q = l.quicklinks[at]
             .Quicklink { id: q.id.clone(), name: q.name.clone(), keyword: q.keyword.clone() ?? "", url: q.url.clone() }
         }
-        .App { at } => .App { name: l.apps[at].name.clone(), path: l.apps[at].path.clone() },
+        .App { at } => {
+            let a = l.apps[at]
+            .App { name: a.name.clone(), path: a.path.clone(), file: if a.english == a.name { "" } else { a.english.clone() } }
+        }
         .Clipboard { at } => .Clipboard { id: l.clipboard[at].id.clone(), text: l.clipboard[at].text.clone() },
         .File { at } => .File { path: l.files[at].path.clone(), name: l.files[at].name.clone() },
         .Skill { at } => {

@@ -31,7 +31,7 @@ fn Session.new(args: Vec<str>, now: u64) -> Session needs { rank.Libm, std.sys.F
     let recents = rank.Recents { items: std.json.decode<Vec<rank.Recent>>(std.sys.Fs.read_text(std.path.join(root, "recents.json"))?) ?? [] }
     let l = launcher.Launcher.new("parity", move recents, now, mut out)
     l.step(.Opened { session: "parity", clipboard: false }, now, mut out)
-    let apps = [launcher.App { name: args[i].clone(), path: "/System/Applications/${args[i]}.app" } for i in 2..args.len()]
+    let apps = [launcher.App { name: args[i].clone(), english: args[i].clone(), path: "/System/Applications/${args[i]}.app" } for i in 2..args.len()]
     Session { launcher: move l, out: move out, home: args[0].clone(), root, apps, now }
 }
 

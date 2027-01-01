@@ -184,6 +184,8 @@ pub fn Launcher.step(mut l: Launcher, move input: Input, now_ms: u64, mut out: V
             l.lists.commands = commands(lang)
             l.index(.All, l.lists.unfiltered(l.settings))
             l.show(kept, now_ms)
+            // The names of the apps come with the lists.
+            l.load_lists(mut out)
         }
         .Lists { number, snippets, quicklinks, apps, settings } => if number > l.asked.lists_shown {
             l.asked.lists_shown = number
@@ -385,11 +387,12 @@ fn Launcher.rank(mut l: Launcher) needs { rank.Libm } {
     l.selected = std.num.min(l.selected, l.len().saturating_sub(1))
 }
 
-/// The analytics name a command in English, and the index looks it up by the name it has here.
+/// The analytics name commands and apps in English, and the index looks it up by the name it has here.
 priv fn Launcher.usage_by_name(l: Launcher) -> Map<str, f32> {
     let usage = l.usage.clone()
     if l.lang == .English { return usage }
-    for c in l.lists.commands { if (try l.usage.get("command:${c.english}")) is .Ok(score) { usage.insert("command:${c.name}", score) } }
+    for c in l.lists.commands { if l.usage.lookup("command:${c.english}") is .Some(score) { usage.insert("command:${c.name}", score) } }
+    for a in l.lists.apps { if l.usage.lookup("app:${a.english}") is .Some(score) { usage.insert("app:${a.name}", score) } }
     usage
 }
 

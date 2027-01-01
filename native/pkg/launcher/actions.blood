@@ -140,6 +140,7 @@ fn Launcher.run(mut l: Launcher, item: Item, now_ms: u64, mut out: Vec<Request>)
     let name = match item {
         .Clipboard { .. } => store.CLIPBOARD_ENTRY,
         .Command { at } => l.lists.commands[at].english.clone(),
+        .App { at } => l.lists.apps[at].english.clone(),
         _ => named[colon + 1..named.len()].clone(),
     }
     let run = Running {
