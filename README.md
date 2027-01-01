@@ -135,25 +135,25 @@ smallcast used to be a [Tauri app](https://github.com/GambetaClub/smallcast-taur
 ## Also inside
 
 <table>
-  <tr><td width="190" valign="top"><b>Actions</b></td><td>Look into a file, copy its path, open it in another app or move it to the Trash. For an app that runs: hide, restart or quit it.</td></tr>
-  <tr><td width="190" valign="top"><b>Quicklinks</b></td><td>Open a saved address by its name or keyword. One with <code>{words}</code> in it asks for them first.</td></tr>
-  <tr><td width="190" valign="top"><b>Screenshots</b></td><td>The newest come first, with a large preview. Return copies the picture.</td></tr>
-  <tr><td width="190" valign="top"><b>Processes</b></td><td>Find one by its name, its PID or a port such as <code>:3000</code>, and quit it.</td></tr>
-  <tr><td width="190" valign="top"><b>Mac commands</b></td><td>Lock, sleep, restart, shut down, log out and empty the Trash. The ones that close or delete something ask you first.</td></tr>
-  <tr><td width="190" valign="top"><b>Skills</b></td><td>Search the Claude Code skills on this Mac, and copy the path or the text of one.</td></tr>
-  <tr><td width="190" valign="top"><b>Ranking</b></td><td>smallcast can learn on your Mac what you open and when, and put that first. It is off until you turn it on.</td></tr>
-  <tr><td width="190" valign="top"><b>Languages</b></td><td>English, Spanish, Dutch, German, French, Italian and Brazilian Portuguese. smallcast follows your Mac, or the one you pick in Preferences → Language.</td></tr>
-  <tr><td width="190" valign="top"><b>From Raycast</b></td><td>Bring your snippets and quicklinks along, from the JSON files that Raycast exports.</td></tr>
-  <tr><td width="190" valign="top"><b>Git backup</b></td><td>A copy of your snippets, quicklinks and settings in your own private repository, if you set it up.</td></tr>
+  <tr><td width="22%" valign="top"><b>Actions</b></td><td>Look into a file, copy its path, open it in another app or move it to the Trash. For an app that runs: hide, restart or quit it.</td></tr>
+  <tr><td width="22%" valign="top"><b>Quicklinks</b></td><td>Open a saved address by its name or keyword. One with <code>{words}</code> in it asks for them first.</td></tr>
+  <tr><td width="22%" valign="top"><b>Screenshots</b></td><td>The newest come first, with a large preview. Return copies the picture.</td></tr>
+  <tr><td width="22%" valign="top"><b>Processes</b></td><td>Find one by its name, its PID or a port such as <code>:3000</code>, and quit it.</td></tr>
+  <tr><td width="22%" valign="top"><b>Mac commands</b></td><td>Lock, sleep, restart, shut down, log out and empty the Trash. The ones that close or delete something ask you first.</td></tr>
+  <tr><td width="22%" valign="top"><b>Skills</b></td><td>Search the Claude Code skills on this Mac, and copy the path or the text of one.</td></tr>
+  <tr><td width="22%" valign="top"><b>Ranking</b></td><td>smallcast can learn on your Mac what you open and when, and put that first. It is off until you turn it on.</td></tr>
+  <tr><td width="22%" valign="top"><b>Languages</b></td><td>English, Spanish, Dutch, German, French, Italian and Brazilian Portuguese. smallcast follows your Mac, or the one you pick in Preferences → Language.</td></tr>
+  <tr><td width="22%" valign="top"><b>From Raycast</b></td><td>Bring your snippets and quicklinks along, from the JSON files that Raycast exports.</td></tr>
+  <tr><td width="22%" valign="top"><b>Git backup</b></td><td>A copy of your snippets, quicklinks and settings in your own private repository, if you set it up.</td></tr>
 </table>
 
 ## Native and private
 
 <table>
-  <tr><td width="190" valign="top"><b>One program</b></td><td>smallcast is written in <a href="https://github.com/anomalyco/blood">Blood</a> and draws its own window. No browser runs inside it.</td></tr>
-  <tr><td width="190" valign="top"><b>9.1 MB</b></td><td>The size of the app on disk, updater included.</td></tr>
-  <tr><td width="190" valign="top"><b>Plain files</b></td><td>History, snippets and settings are files that only your user account can read. Copies that a password manager marks as secret are not kept.</td></tr>
-  <tr><td width="190" valign="top"><b>No telemetry</b></td><td>smallcast goes online to look for updates, and to back up to your own repository if you set that up.</td></tr>
+  <tr><td width="22%" valign="top"><b>One program</b></td><td>smallcast is written in <a href="https://github.com/anomalyco/blood">Blood</a> and draws its own window. No browser runs inside it.</td></tr>
+  <tr><td width="22%" valign="top"><b>9.1 MB</b></td><td>The size of the app on disk, updater included.</td></tr>
+  <tr><td width="22%" valign="top"><b>Plain files</b></td><td>History, snippets and settings are files that only your user account can read. Copies that a password manager marks as secret are not kept.</td></tr>
+  <tr><td width="22%" valign="top"><b>No telemetry</b></td><td>smallcast goes online to look for updates, and to back up to your own repository if you set that up.</td></tr>
 </table>
 
 ## Install
@@ -163,9 +163,9 @@ smallcast used to be a [Tauri app](https://github.com/GambetaClub/smallcast-taur
 ### The first time you open it
 
 <table>
-  <tr><td width="190" valign="top"><b>Free the shortcut</b></td><td>Spotlight uses <kbd>⌘</kbd><kbd>Space</kbd> too. Turn it off in System Settings → Keyboard → Keyboard Shortcuts → Spotlight.</td></tr>
-  <tr><td width="190" valign="top"><b>Allow Accessibility</b></td><td>In System Settings → Privacy &amp; Security → Accessibility, so smallcast can paste for you and lock the screen. Without it, snippets still land on the clipboard.</td></tr>
-  <tr><td width="190" valign="top"><b>Add file search</b></td><td>It needs <a href="https://github.com/noahdunnagan/fsearch">fsearch</a>, a separate program, at <code>~/.local/bin/fsearch</code>.</td></tr>
+  <tr><td width="22%" valign="top"><b>Free the shortcut</b></td><td>Spotlight uses <kbd>⌘</kbd><kbd>Space</kbd> too. Turn it off in System Settings → Keyboard → Keyboard Shortcuts → Spotlight.</td></tr>
+  <tr><td width="22%" valign="top"><b>Allow Accessibility</b></td><td>In System Settings → Privacy &amp; Security → Accessibility, so smallcast can paste for you and lock the screen. Without it, snippets still land on the clipboard.</td></tr>
+  <tr><td width="22%" valign="top"><b>Add file search</b></td><td>It needs <a href="https://github.com/noahdunnagan/fsearch">fsearch</a>, a separate program, at <code>~/.local/bin/fsearch</code>.</td></tr>
 </table>
 
 If you used the Tauri version, the first start copies your snippets, links and settings, and leaves the old folder as it is.
@@ -247,9 +247,9 @@ smallcast has no telemetry. It uses the network in two cases:
 
 ## Credits
 
-The look of smallcast, its website and this page follow [Switchblade](https://github.com/anomalyco/switchblade) by Anomaly, which is MIT licensed.
-
 Thanks to **[David Broza](https://github.com/davidbroza)**, whose **[davidcast](https://github.com/davidbroza/davidcast)**, his own personal take on Raycast, was the idea smallcast started from. smallcast began as a fork of it and was then rewritten in Blood. The panel, the store, the ranking, the clipboard history, analytics and backup follow David's design. If you want workspaces, window management, your own theme files, or lists of agents, Docker containers and Vite servers, use the original.
+
+The look of smallcast, its website and this page follow [Switchblade](https://github.com/anomalyco/switchblade) by Anomaly, which is MIT licensed.
 
 File search is [fsearch](https://github.com/noahdunnagan/fsearch) by Noah Dunnagan. Icons are adapted from [Lucide](https://lucide.dev). [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) has the licenses of what smallcast contains.
 
