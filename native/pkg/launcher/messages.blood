@@ -53,7 +53,7 @@ pub enum Input {
     Declined { number: u64 }
     UpToDate { number: u64, version: str }
     Updating { number: u64, version: str }
-    Failed { number: u64, why: str }
+    Failed { number: u64, why: words.Said }
     /// The apps that run now.
     AppsOpen { apps: Vec<OpenApp> }
     Openers { number: u64, path: str, apps: Vec<actions.AppChoice> }

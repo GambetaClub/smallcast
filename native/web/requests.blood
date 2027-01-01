@@ -101,7 +101,7 @@ priv fn Session.answer(mut s: Session, move request: launcher.Request) needs { H
             let name = file_name(path)
             match s.world.look_at(path) {
                 .Some(mark) => s.reply(.LookedAt { number, path, mark })
-                .None => s.reply(.Failed { number, why: smallcast.not_trashed(.English, name, storage.PROTECTED) })
+                .None => s.reply(.Failed { number, why: smallcast.not_trashed(name, storage.PROTECTED) })
             }
         }
         .TrashFile { number, path, .. } => {

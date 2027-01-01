@@ -23,13 +23,13 @@ pub fn update_news(ev: ui.engine.HostEvent, lang: words.Lang) -> launcher.Input 
         CURRENT => .UpToDate { number, version: text }
         FOUND => .Updating { number, version: text }
         SHOWN => .Done(number)
-        FAILED => .Failed { number, why: text }
+        FAILED => .Failed { number, why: words.raw(text) }
         NOT_INSTALLED => {
             let parts = text.split("\t")
             .Notice(words.fill(lang, "smallcast {1} was not installed: {2}", [parts[0].clone(), parts[1].clone()]))
         }
         NEEDS_USER => .Notice(words.fill(lang, "smallcast {1} needs your permission. Run Check for Updates to install it.", [text]))
-        FROM_SOURCE => .Failed { number, why: words.tr(lang, "this copy was built from the source and does not update itself") }
+        FROM_SOURCE => .Failed { number, why: words.said("this copy was built from the source and does not update itself", []) }
         _ => .Tick
     }
 }

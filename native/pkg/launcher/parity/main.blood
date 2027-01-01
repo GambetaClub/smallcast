@@ -212,7 +212,7 @@ priv fn input(v: std.json.Value) -> launcher.Input fails { std.NotFound } {
         "Done" => .Done(number),
         "Declined" => .Declined(number),
         "UpToDate" => .UpToDate { number, version: text(v, "version")? },
-        "Failed" => .Failed { number, why: text(v, "why")? },
+        "Failed" => .Failed { number, why: words.raw(text(v, "why")?) },
         _ => fail std.NotFound {},
     }
 }

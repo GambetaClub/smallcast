@@ -74,6 +74,16 @@ pub fn fill(lang: Lang, english: str, args: Vec<str>) -> str {
     out
 }
 
+/// A text with what goes in its places, for whoever reads it later. A log reads it in English, a screen in the language of the app.
+pub struct Said { text: str, args: Vec<str> }
+
+pub fn said(english: str, args: Vec<str>) -> Said { Said { text: english.clone(), args: args.clone() } }
+
+/// What macOS or a program said, which stays as it is.
+pub fn raw(text: str) -> Said { said("{1}", [text.clone()]) }
+
+pub fn Said.tr(s: Said, lang: Lang) -> str { fill(lang, s.text, s.args) }
+
 /// `one` or `many`, with the number at `{1}`. French counts zero as one.
 pub fn count(lang: Lang, n: u64, one: str, many: str) -> str {
     fill(lang, if n == 1 || (n == 0 && lang == .French) { one } else { many }, ["$n"])

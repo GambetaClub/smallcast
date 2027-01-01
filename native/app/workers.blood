@@ -75,8 +75,8 @@ priv fn run_errands(desk: Desk) needs { Work } {
 }
 
 priv fn open_page(desk: Desk, url: str) -> Option<str> needs { Work } {
-    try { live.perform(live.open_quicklink(url, [], .Default)?, desk.language())? } catch {
-        live.Failed { why } => return .Some(why)
+    try { live.perform(live.open_quicklink(url, [], .Default)?)? } catch {
+        live.Failed { why } => return .Some(why.tr(desk.language()))
         live.BadTarget { target } => return .Some(words.fill(desk.language(), "cannot open {1}", [target]))
     }
     .None
@@ -104,17 +104,17 @@ priv fn prefer(desk: Desk, request: preferences.Request) -> Option<preferences.I
         match request {
             .ReadLogin { id } => return .Some(.LoginRead { id, on: starts_at_login(desk.home) })
             .StartAtLogin { id, on } => {
-                start_at_login(desk.language(), desk.home, on)?
+                start_at_login(desk.home, on)?
                 return .Some(.Saved { id, change: .Flip { switch: .Login, on } })
             }
             .FindRaycast => return .Some(.RaycastFound(find_app(desk.home, "Raycast.app")))
-            .OpenApp { path } => live.perform(live.open_file(path)?, desk.language())?
+            .OpenApp { path } => live.perform(live.open_file(path)?)?
             _ => ()
         }
         .None
     } catch {
-        LoginRefused { why } => .Some(.Failed { request: request.clone(), why })
-        live.Failed { why } => .Some(.Failed { request: request.clone(), why })
+        LoginRefused { why } => .Some(.Failed { request: request.clone(), why: why.tr(desk.language()) })
+        live.Failed { why } => .Some(.Failed { request: request.clone(), why: why.tr(desk.language()) })
         live.BadTarget { target } => .Some(.Failed { request: request.clone(), why: words.fill(desk.language(), "cannot open {1}", [target]) })
         std.sys.IoError { kind, path } => .Some(.Failed { request: request.clone(), why: "$path: $kind" })
     }
@@ -143,11 +143,11 @@ priv fn answer(desk: Desk, request: launcher.Request) -> launcher.Input needs { 
     let number = number_of(request)
     try { find(desk, number, request)? } catch {
         live.Failed { why } => .Failed { number, why }
-        live.BadTarget { target } => .Failed { number, why: words.fill(desk.language(), "cannot open {1}", [target]) }
-        NotCopied { path } => .Failed { number, why: words.fill(desk.language(), "could not read {1}", [path]) }
-        std.sys.IoError { kind, path } => .Failed { number, why: "$path: $kind" }
+        live.BadTarget { target } => .Failed { number, why: words.said("cannot open {1}", [target]) }
+        NotCopied { path } => .Failed { number, why: words.said("could not read {1}", [path]) }
+        std.sys.IoError { kind, path } => .Failed { number, why: words.raw("$path: $kind") }
         NotDone { why } => .Failed { number, why }
-        std.Malformed { .. } => .Failed { number, why: words.tr(desk.language(), "this file is no text") }
+        std.Malformed { .. } => .Failed { number, why: words.said("this file is no text", []) }
     }
 }
 
@@ -161,37 +161,37 @@ priv fn find(desk: Desk, number: u64, request: launcher.Request) -> launcher.Inp
             return .Files { number, files: live.search_files(desk.home, live.FileSearch { category: .Screenshot, roots, newest_first: true, limit }) }
         }
         .LoadSkills { .. } => return .Skills { number, skills: store.list_skills(desk.home) }
-        .RunApp { path, .. } | .OpenFile { path, .. } => live.perform(live.open_file(path)?, desk.language())?
-        .RevealFile { path, .. } => live.perform(live.reveal_file(path)?, desk.language())?
-        .OpenFileIn { path, app, .. } => live.perform(live.open_file_in(path, app)?, desk.language())?
-        .EditFile { path, .. } => live.perform(live.edit_file(path)?, desk.language())?
+        .RunApp { path, .. } | .OpenFile { path, .. } => live.perform(live.open_file(path)?)?
+        .RevealFile { path, .. } => live.perform(live.reveal_file(path)?)?
+        .OpenFileIn { path, app, .. } => live.perform(live.open_file_in(path, app)?)?
+        .EditFile { path, .. } => live.perform(live.edit_file(path)?)?
         .LoadOpeners { path, .. } => return .Openers { number, path: path.clone(), apps: Machine.openers(path) }
         .LookAtFile { path, .. } => match Machine.look_at(path, desk.home) {
             .Ok(mark) => return .LookedAt { number, path: path.clone(), mark }
-            .Err(why) => fail NotDone { why: not_trashed(desk.language(), std.path.file_name(path) ?? path, why) }
+            .Err(why) => fail NotDone { why: not_trashed(std.path.file_name(path) ?? path, why) }
         }
         .TrashFile { path, mark, .. } => {
             let why = Machine.trash(path, desk.home, mark)
-            if why != 0 { fail NotDone { why: not_trashed(desk.language(), std.path.file_name(path) ?? path, why) } }
+            if why != 0 { fail NotDone { why: not_trashed(std.path.file_name(path) ?? path, why) } }
         }
         .CopyFile { path, .. } => desk.board.copy_file(path)?
         .HideApp { name, process, .. } => {
             let hid = Machine.hide_app(process)
             read_apps(desk)
-            if !hid { fail NotDone { why: if Machine.is_running(process) { words.fill(desk.language(), "Couldn’t hide {1}", [name.clone()]) } else { not_running(desk, name) } } }
+            if !hid { fail NotDone { why: if Machine.is_running(process) { words.said("Couldn’t hide {1}", [name.clone()]) } else { not_running(name) } } }
         }
         .QuitApp { name, process, force, .. } => end_app(desk, name, process, force)?
         .RestartApp { name, path, process, .. } => {
             end_app(desk, name, process, false)?
-            live.perform(live.open_file(path)?, desk.language())?
+            live.perform(live.open_file(path)?)?
             read_apps(desk)
         }
-        .OpenPane { pane, .. } => live.perform(live.open_settings(pane)?, desk.language())?
+        .OpenPane { pane, .. } => live.perform(live.open_settings(pane)?)?
         .OpenQuicklink { url, answers, open_in, .. } => {
             let browser: live.Browser = match open_in { .DefaultBrowser => .Default, .Chrome => .Chrome, .Safari => .Safari }
-            live.perform(live.open_quicklink(url, answers, browser)?, desk.language())?
+            live.perform(live.open_quicklink(url, answers, browser)?)?
         }
-        .System { action, .. } => live.perform(live.system_action(action), desk.language())?
+        .System { action, .. } => live.perform(live.system_action(action))?
         .CopyImage { path, .. } => desk.board.copy_picture(path)?
         .CopySkill { path, .. } => desk.board.copy_text(store.skill_body(path)?, false)
         // The keeper and the main thread carry these out.
@@ -201,26 +201,26 @@ priv fn find(desk: Desk, number: u64, request: launcher.Request) -> launcher.Inp
     .Done(number)
 }
 
-priv struct NotDone { why: str }
+priv struct NotDone { why: words.Said }
 
 priv const QUIT_MS: u64 = 8000
 priv const QUIT_LOOK_MS: u64 = 50
 
 pub fn read_apps(desk: Desk) { let _ = desk.processes.try_send(.Apps) }
 
-priv fn not_running(desk: Desk, name: str) -> str { words.fill(desk.language(), "{1} isn’t running", [name.clone()]) }
+priv fn not_running(name: str) -> words.Said { words.said("{1} isn’t running", [name.clone()]) }
 
 /// Ends once the app has ended, or says that it goes on.
 priv fn end_app(desk: Desk, name: str, process: launcher.Process, force: bool) needs { Work } fails { NotDone } {
     if !Machine.is_running(process) {
         read_apps(desk)
-        fail NotDone { why: not_running(desk, name) }
+        fail NotDone { why: not_running(name) }
     }
     let refused = if force { !Machine.quit(process.pid, process.started, true) } else { Machine.ask_to_quit(process) == .Refused }
-    if refused { fail NotDone { why: words.fill(desk.language(), "Couldn’t quit {1}", [name.clone()]) } }
+    if refused { fail NotDone { why: words.said("Couldn’t quit {1}", [name.clone()]) } }
     let waited = 0u64
     while Machine.is_running(process) {
-        if waited >= QUIT_MS || std.tasks.scope_cancelled() { fail NotDone { why: words.fill(desk.language(), "Quit timed out — {1} is still running", [name.clone()]) } }
+        if waited >= QUIT_MS || std.tasks.scope_cancelled() { fail NotDone { why: words.said("Quit timed out — {1} is still running", [name.clone()]) } }
         std.tasks.sleep(std.time.millis(QUIT_LOOK_MS.to_i64())) ?? ()
         waited += QUIT_LOOK_MS
     }

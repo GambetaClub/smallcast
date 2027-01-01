@@ -66,10 +66,10 @@ sources = [f for f in sorted(NATIVE.rglob("*.blood")) if not {"parity", "check"}
 used, tables = {"Lock Screen (command)": "pkg/words/words.blood"}, set()
 for f in sources:
     text, name = f.read_text(), str(f.relative_to(NATIVE))
-    for m in re.finditer(r"\bwords\.(tr|fill|count|command)\(", text):
+    for m in re.finditer(r"\bwords\.(tr|fill|count|command|said)\(", text):
         where = f"{name}:{text.count(chr(10), 0, m.start()) + 1}"
         args = arguments(text, m.end())
-        for a in args[2:4] if m[1] == "count" else args[1:2]:
+        for a in {"count": args[2:4], "said": args[:1]}.get(m[1], args[1:2]):
             if re.fullmatch(STRING, a):
                 used.setdefault(unescaped(a[1:-1]), where)
             elif (name, a) in TABLES:

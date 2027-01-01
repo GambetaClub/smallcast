@@ -4,7 +4,7 @@ pub fn main() needs { std.sys.Host, std.sys.ProcSys } fails { std.sys.IoError, s
     let op = std.json.Value.parse(std.os.args()[0])?
     let result = provide { std.tasks.PoolTasks } {
         run(op) catch {
-            live.Failed { why } => failed(why),
+            live.Failed { why } => failed(why.tr(.English)),
             store.Corrupt { path, why } => failed("$path: $why"),
             store.Missing { id } => failed("no snippet $id"),
             std.os.Errno { code } => failed("errno $code"),
@@ -60,7 +60,7 @@ priv fn round(root: str, now_ms: u64) -> bool needs { live.Programs, std.sys.Fs 
         now.dirty_count > 0 || now.ahead > 0
     }?
     if !due { return false }
-    let failed: Option<str> = try { backup.sync(root, c)?; .None } catch { live.Failed { why } => .Some(why), _ => ? }
+    let failed: Option<str> = try { backup.sync(root, c)?; .None } catch { live.Failed { why } => .Some(why.tr(.English)), _ => ? }
     s.update_config { mut settings =>
         if failed.is_none() { settings.backup.last_synced_ms = .Some(now_ms) }
         settings.backup.last_error = failed.clone()

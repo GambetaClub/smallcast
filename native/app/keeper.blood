@@ -258,10 +258,10 @@ priv fn Keeper.clear_log(k: Keeper) -> reports.Msg needs { std.sys.Fs } {
 
 priv fn Keeper.answer(mut k: Keeper, request: launcher.Request, desk: Desk) -> launcher.Input needs { Files, NativeSys, rank.Libm } {
     try { k.serve(request, desk)? } catch {
-        Refused { why } => .Failed { number: number_of(request), why }
-        store.Corrupt { path, why } => .Failed { number: number_of(request), why: "$path: $why" }
-        store.Missing { .. } => .Failed { number: number_of(request), why: words.tr(desk.language(), "it is already gone") }
-        std.sys.IoError { kind, path } => .Failed { number: number_of(request), why: "$path: $kind" }
+        Refused { why } => .Failed { number: number_of(request), why: words.raw(why) }
+        store.Corrupt { path, why } => .Failed { number: number_of(request), why: words.raw("$path: $why") }
+        store.Missing { .. } => .Failed { number: number_of(request), why: words.said("it is already gone", []) }
+        std.sys.IoError { kind, path } => .Failed { number: number_of(request), why: words.raw("$path: $kind") }
     }
 }
 

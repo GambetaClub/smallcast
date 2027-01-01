@@ -16,12 +16,13 @@ priv const DAMAGED_THERE: str = "The backup's {1} is damaged ({2}). Click Force 
 priv const DAMAGED_HERE: str = "{1} is damaged, so there is no telling what in it is private. Nothing was backed up. Repair it or move it away, and sync again."
 // Written by `live`.
 priv const TIMED_OUT: str = "{1}: timed out after {2}s"
-priv const MESSAGES: [str; 15] = [
+priv const TOO_MUCH: str = "{1}: printed more than {2} MB"
+priv const MESSAGES: [str; 16] = [
     NOT_SET_UP, NO_REMOTE, NOT_AN_ADDRESS, NOT_A_BRANCH, NOT_EMPTY, UNFINISHED, NOT_UTF8, REPLACED, CONFLICT, CHANGED, SAME_NAMES, IGNORED,
-    DAMAGED_THERE, DAMAGED_HERE, TIMED_OUT,
+    DAMAGED_THERE, DAMAGED_HERE, TIMED_OUT, TOO_MUCH,
 ]
 
-priv fn failure(text: str, args: Vec<str>) -> live.Failed { live.Failed { why: words.fill(.English, text, args) } }
+priv fn failure(text: str, args: Vec<str>) -> live.Failed { live.Failed { why: words.said(text, args) } }
 
 /// Why a backup failed, in `lang`. The settings keep it in English, so which message it was is read from its words.
 pub fn told(lang: words.Lang, why: str) -> str {

@@ -34,13 +34,13 @@ priv fn plain_git(args: Vec<str>) -> live.Ran needs { live.Programs } fails { li
         all.push(setting.clone())
     }
     all.append_cloned(args)
-    live.ask("git", all, SECONDS, .English)?
+    live.ask("git", all, SECONDS)?
 }
 
 priv fn succeeded(ran: live.Ran) -> bool { ran.exit is .Code { code: 0 } }
 
 priv fn done(ran: live.Ran, what: str) fails { live.Failed } {
-    if !succeeded(ran) { fail live.Failed { why: "$what: ${complaint(ran)}" } }
+    if !succeeded(ran) { fail live.Failed { why: words.raw("$what: ${complaint(ran)}") } }
 }
 
 priv fn said(ran: live.Ran, what: str) -> str fails { live.Failed } {

@@ -7,7 +7,7 @@ pub fn main() needs { std.sys.Host, std.sys.ProcSys }
     let home = std.sys.Env.var("HOME") ?? ""
     let result = provide { std.tasks.PoolTasks } {
         run(op, home) catch {
-            live.Failed { why } => object([("error", string(why))]),
+            live.Failed { why } => object([("error", string(why.tr(.English)))]),
             live.BadTarget { .. } => object([("error", string("refused"))]),
             _ => ?,
         }
@@ -31,7 +31,7 @@ priv fn run(op: std.json.Value, home: str) -> std.json.Value
         words.append_cloned(step.args)
         return strings(words)
     }
-    live.perform(step, .English)?
+    live.perform(step)?
     .Null
 }
 

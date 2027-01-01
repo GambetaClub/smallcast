@@ -350,21 +350,22 @@ fn Launcher.paste(mut l: Launcher, mut out: Vec<Request>) {
     out.push(.Paste(l.start(Running { number: 0 })))
 }
 
-fn Launcher.fail(mut l: Launcher, number: u64, why: str, now_ms: u64, mut out: Vec<Request>) needs { rank.Libm } {
+fn Launcher.fail(mut l: Launcher, number: u64, why: words.Said, now_ms: u64, mut out: Vec<Request>) needs { rank.Libm } {
+    let told = why.tr(l.lang)
     if l.take_running(number) is .Some(run) {
         if run.next is .LoadClipboard { l.load_clipboard(mut out) }
         if run.waiting {
             l.message = ""
             l.message_until = .None
         }
-        if run.execution is .Some(e) { l.record_execution(e, .Executed, .Some(why.clone()), now_ms, mut out) }
-        l.show_error(if run.checks_updates { words.fill(l.lang, "Update check failed: {1}", [why.clone()]) } else { why }, now_ms)
+        if run.execution is .Some(e) { l.record_execution(e, .Executed, .Some(why.tr(.English)), now_ms, mut out) }
+        l.show_error(if run.checks_updates { words.fill(l.lang, "Update check failed: {1}", [told.clone()]) } else { told }, now_ms)
         return
     }
     let a = l.asked
     // An answer that newer ones have replaced must not complain either.
     if number != a.lists && number != a.files && number != a.clipboard && number != a.skills { return }
-    l.show_error(why, now_ms)
+    l.show_error(told, now_ms)
     if number == a.lists { l.go_back(number, now_ms, mut out) }
 }
 
