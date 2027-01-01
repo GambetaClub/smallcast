@@ -26,42 +26,42 @@ pub struct Row {
     pub keyword: str = ""
 }
 
-pub fn Lists.row(l: Lists, item: Item, calc: Option<rank.Calc>, now_ms: u64) -> Row {
+pub fn Lists.row(l: Lists, lang: words.Lang, item: Item, calc: Option<rank.Calc>, now_ms: u64) -> Row {
     match item {
         .Calc => {
             let (expr, result) = match calc { .Some(c) => (c.expr.clone(), c.result.clone()), .None => ("", "") }
-            kind_row("= $result", "$expr — ↵ to copy", "Calc", .Calc)
+            kind_row("= $result", words.fill(lang, "{1} — ↵ to copy", [expr]), words.tr(lang, "Calc"), .Calc)
         }
         .Command { at } => {
             let c = l.commands[at]
-            Row { icon: .Command(c.id.clone()), ..kind_row(c.name, c.subtitle, "Command", .Command) }
+            Row { icon: .Command(c.id.clone()), ..kind_row(c.name, c.subtitle, words.tr(lang, "Command"), .Command) }
         }
         .Snippet { at } => {
             let s = l.snippets[at]
             let keyword = s.keyword.clone() ?? ""
             // The text itself may be a secret and the screen may be shared.
-            let row = kind_row(s.name, if keyword.is_empty() { "" } else { "keyword: $keyword" }, if s.sensitive { "🔒 Sensitive" } else { "Snippet" }, .Snippet)
+            let row = kind_row(s.name, if keyword.is_empty() { "" } else { words.fill(lang, "keyword: {1}", [keyword.clone()]) }, if s.sensitive { words.tr(lang, "🔒 Sensitive") } else { words.tr(lang, "Snippet") }, .Snippet)
             if s.sensitive { row.mark = .Sensitive }
             row.keyword = keyword
             row
         }
         .Quicklink { at } => {
             let q = l.quicklinks[at]
-            Row { keyword: q.keyword.clone() ?? "", ..kind_row(q.name, q.url, "Quicklink", .Quicklink) }
+            Row { keyword: q.keyword.clone() ?? "", ..kind_row(q.name, q.url, words.tr(lang, "Quicklink"), .Quicklink) }
         }
         .App { at } => {
             let a = l.apps[at]
-            Row { icon: .App(a.path.clone()), ..kind_row(a.name, a.path, "App", .App) }
+            Row { icon: .App(a.path.clone()), ..kind_row(a.name, a.path, words.tr(lang, "App"), .App) }
         }
         .Clipboard { at } => {
             let c = l.clipboard[at]
             let title = one_line(c.text)
-            kind_row(if title.is_empty() { "(empty)" } else { title }, "${c.char_count} chars · ${age_since(c.copied_at, now_ms)}", "Clipboard", .Clipboard)
+            kind_row(if title.is_empty() { words.tr(lang, "(empty)") } else { title }, "${words.fill(lang, "{1} chars", ["${c.char_count}"])} · ${age_since(lang, c.copied_at, now_ms)}", words.tr(lang, "Clipboard"), .Clipboard)
         }
-        .File { at } => file_row(l.files[at], now_ms),
+        .File { at } => file_row(lang, l.files[at], now_ms),
         .Skill { at } => {
             let s = l.skills[at]
-            let badge = if s.source == "user" { "Skill" } else { "Skill · ${s.source}" }
+            let badge = if s.source == "user" { words.tr(lang, "Skill") } else { "${words.tr(lang, "Skill")} · ${s.source}" }
             kind_row(s.name, if s.description.is_empty() { s.path } else { s.description }, badge, .Skill)
         }
     }
@@ -71,15 +71,15 @@ priv fn kind_row(title: str, subtitle: str, badge: str, mark: Mark) -> Row {
     Row { title: title.clone(), subtitle: subtitle.clone(), badge: badge.clone(), mark, icon: .Kind(mark) }
 }
 
-priv fn file_facts(f: live.FileEntry, now_ms: u64) -> str { "${size_text(f.size)} · ${age(f.modified_at, now_ms)}" }
+priv fn file_facts(lang: words.Lang, f: live.FileEntry, now_ms: u64) -> str { "${size_text(lang, f.size)} · ${age(lang, f.modified_at, now_ms)}" }
 
-priv fn file_row(f: live.FileEntry, now_ms: u64) -> Row {
-    let badge = if f.is_dir { "Folder" } else if f.is_image { "Image" } else if f.ext.is_empty() { "File" } else { std.text.upper(f.ext) }
+priv fn file_row(lang: words.Lang, f: live.FileEntry, now_ms: u64) -> Row {
+    let badge = if f.is_dir { words.tr(lang, "Folder") } else if f.is_image { words.tr(lang, "Image") } else if f.ext.is_empty() { words.tr(lang, "File") } else { std.text.upper(f.ext) }
     let mark: Mark = if f.is_dir { .Folder } else if f.is_image { .Image } else if std.text.lower(f.ext) == "pdf" { .Pdf } else { .File }
     let icon: Icon = match mark {
         .Folder => .Folder,
         .Image => .Picture { path: f.path.clone(), modified_at: f.modified_at },
         _ => .File(f.path.clone()),
     }
-    Row { icon, ..kind_row(f.name, "${f.parent} · ${file_facts(f, now_ms)}", badge, mark) }
+    Row { icon, ..kind_row(f.name, "${f.parent} · ${file_facts(lang, f, now_ms)}", badge, mark) }
 }

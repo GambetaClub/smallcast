@@ -30,10 +30,10 @@ priv fn answer(op: std.json.Value, mut session: Session) -> std.json.Value needs
         return rows(l, whole(op, "now")?)
     }
     if name == "unfiltered" {
-        let l = launcher.Lists { commands: launcher.commands(), ..lists(op.get("lists")?)? }
+        let l = launcher.Lists { commands: launcher.commands(.English), ..lists(op.get("lists")?)? }
         return list([string(l.entry(item).key()) for item in l.unfiltered(launcher.Settings {})])
     }
-    if name == "commands" { return list([command(c) for c in launcher.commands()]) }
+    if name == "commands" { return list([command(c) for c in launcher.commands(.English)]) }
     if name == "new" {
         let recents = rank.Recents { items: [rank.Recent { key: text(r, "key")?, at_ms: whole(r, "at_ms")? } for r in each(op, "recents")?] }
         session.out.clear()
@@ -58,7 +58,7 @@ priv fn rows(l: launcher.Lists, now: u64) -> std.json.Value {
     for i in 0..l.clipboard.len() { items.push(.Clipboard(i)) }
     for i in 0..l.files.len() { items.push(.File(i)) }
     for i in 0..l.skills.len() { items.push(.Skill(i)) }
-    list([row(l.row(item, .None, now)) for item in items])
+    list([row(l.row(.English, item, .None, now)) for item in items])
 }
 
 priv fn row(r: launcher.Row) -> std.json.Value {

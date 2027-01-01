@@ -3,7 +3,7 @@ namespace launcher
 pub struct App { pub name: str, pub path: str }
 
 pub struct Lists {
-    pub commands: Vec<Command> = commands()
+    pub commands: Vec<Command> = commands(.English)
     pub snippets: Vec<store.Snippet> = []
     pub quicklinks: Vec<store.Quicklink> = []
     pub apps: Vec<App> = []
