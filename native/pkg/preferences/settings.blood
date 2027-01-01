@@ -6,6 +6,8 @@ pub enum Switch { Login, Updates, Snippets, Quicklinks, Recommendations, Backup,
 pub enum Change {
     Flip { switch: Switch, on: bool },
     Theme(look.Theme),
+    /// None follows macOS.
+    Language(Option<words.Lang>),
     ScreenshotDirs(Vec<str>),
     BackupRemote(str),
     BackupBranch(str),
@@ -26,6 +28,7 @@ pub fn Change.apply(c: Change, mut config: store.Config) {
             .BackupAnalytics => config.backup.include_analytics = on,
         },
         .Theme(theme) => config.theme = .Some(theme.to_text()),
+        .Language(lang) => config.language = if lang is .Some(l) { .Some(l.code()) } else { .None },
         .ScreenshotDirs(dirs) => config.screenshot_dirs = dirs.clone(),
         .BackupRemote(remote) => config.backup.remote = remote.clone(),
         .BackupBranch(branch) => config.backup.branch = branch.clone(),
@@ -36,6 +39,7 @@ priv fn same_setting(a: Change, b: Change) -> bool {
     match a {
         .Flip { switch, .. } => b is .Flip { switch: other, .. } && switch == other,
         .Theme(_) => b is .Theme(_),
+        .Language(_) => b is .Language(_),
         .ScreenshotDirs(_) => b is .ScreenshotDirs(_),
         .BackupRemote(_) => b is .BackupRemote(_),
         .BackupBranch(_) => b is .BackupBranch(_),

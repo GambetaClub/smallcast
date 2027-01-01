@@ -1,0 +1,261 @@
+# Keys that stand in tables, not in a call: MESSAGES in backup/messages.blood, THEME_NAMES in look/colors.blood, help_groups() in reports/help.blood
+# A \n in a key is a line break, as in the source
+A JSON file with a list. Entries with name and text become snippets, entries with name and link become quicklinks, as in the files Raycast exports.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. name, text and link are words in the file: keep them	
+A merge or rebase is unfinished — finish or abort it with `git` in {1}.	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence. merge, rebase and git are words of git: keep them	{1} is a folder
+Actions	Help page, name of something the app can do. Up to about 45 letters	
+Adds the usage log to the copy. It holds everything you typed in the search field.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Words with a capital are values, commands or buttons of the app: use their translations	
+Analytics · smallcast	Title of the page with the numbers of use. smallcast is the app	
+Another machine replaced the backup. Click Pull to take its version and lose what only this machine had backed up, or Force Push to put yours back.	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence. Pull and Force Push are buttons of Preferences: use their translations	
+Apps	Help page, name of something the app can do. Up to about 45 letters	
+Autostart: {1}	Error in a banner when Launch at login could not be changed	{1} is the reason
+Back	Never seen: what a screen reader says for the round arrow at the top left, which goes back	
+Backup (Git)	Preferences, name of a section. One of six tabs side by side in one line, all six together at most about 700 points: one short word if possible	
+Backup is not initialized — set up a remote in Preferences first.	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence	
+Backup to git	Help page, name of something the app can do. Up to about 45 letters	
+Blood	Preferences, a value of the row Theme. A name: it stays Blood in every language	
+Branch	Preferences, title of a row, on the left. Up to about 45 letters. Also the title and the grey words of the page where it is typed. A branch of git	
+By kind	Analytics page, heading over a list: runs by kind of item	
+Cancel	Footer, what the key beside it does: one verb or noun, short, as up to four of these stand in one line. Also a button that leaves the log of Analytics alone	
+Change	Footer, what the key beside it does: one verb or noun, short, as up to four of these stand in one line. The arrows go through the values of a row	
+Changes the chosen snippet or quicklink in a form.	Help page, what "Edit selected" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Check for Updates	Help page, name of a command. The same words as the command in the list	
+Choose files…	Preferences, label of a button in a row. Short	
+Clear log	Analytics page, red button that deletes the log, after a question	
+Clearing…	Preferences, the same button while it is at work. Short	
+Close	Help page, name of something the app can do. Up to about 45 letters	
+Commands for the Mac itself. Those that close or delete something ask you first.	Help page, under the heading System	
+Connect	Preferences, label of a button in a row. Short	
+Connecting…	Preferences, the same button while it is at work. Short	
+Copies {1} to a git repository of yours, without the texts of sensitive snippets and the clipboard. It logs in the way git in a terminal does, and smallcast keeps no password.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off	{1} is a folder
+Create Quicklink	Help page, name of a command. The same words as the command in the list	
+Create Snippet	Help page, name of a command. The same words as the command in the list	
+Dark	Preferences, a value of the row Theme. Also named in its help	
+Default browser	Quicklink form, first of three buttons after Open in; the others are Google Chrome and Safari. About 25 letters	
+Delete	Footer of the forms, what ⌘⌫ does, and the red button that deletes the log of Analytics. One verb, short	
+Delete selected	Help page, name of something the app can do. Up to about 45 letters	
+Delete the analytics log file? This wipes your usage history. Cannot be undone.	Analytics page, question after Clear log	
+Delete {1}? Press {2} again to confirm, {3} to cancel.	Forms, red bar at the foot after the first ⌘⌫. {2} and {3} are drawn as keys between the words, in any order. One line of about 690 points with the name and the keys in it: short	{1} is the name of the snippet or quicklink, {2} is the key ⌘⌫, {3} is the key Esc
+Does what suits the row: opens an app, a file or a link, pastes a snippet, starts a command.	Help page, what "Run / open selected" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Draws the processor, memory and network of the last minute, and shows the free disk space and the battery. It reads only while you look. ⌘C copies the figures and ⌘O lists the processes.	Help page, what "System Monitor" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Edit	Footer, what the key beside it does: one verb or noun, short, as up to four of these stand in one line. Return opens the page where a text is typed	
+Edit item	Title of the form that changes a snippet or a quicklink	
+Edit selected	Help page, name of something the app can do. Up to about 45 letters	
+Empty Trash	Help page, name of a command. The same words as the command in the list	
+Enable git backup	Preferences, title of a row, on the left. Up to about 45 letters. git is a program	
+Ends your macOS session after you say yes.	Help page, what "Log Out" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Every app in the Applications folders of this Mac and of your account.	Help page, what "Apps" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Fill in its address above and press Connect.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Words with a capital are values, commands or buttons of the app: use their translations	
+Filter preferences…	Preferences, grey words in the empty search field at the top	
+Find Files	Help page, name of a command. The same words as the command in the list	
+Find Screenshots	Help page, name of a command. The same words as the command in the list	
+Finds files in your home folder with fsearch, a separate program. Add :pdf or another ending, :img for pictures or :newest for the latest. Begin with / to find folders. ⌘C copies the path and ⌘R shows the file in Finder. ⌘Y shows it with Quick Look, ⌘O opens it in an app you choose, and a row can be dragged into another app.	Help page, what "Find Files" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Force push	Preferences, label of a button in a row. Short. Words of git: pull and push may stay	
+Forgets what was learned. The usage log stays.	Never seen: what a screen reader adds to the button Reset model	
+General	Preferences, name of a section. One of six tabs side by side in one line, all six together at most about 700 points: one short word if possible	
+Global hotkey	Preferences, title of a row, on the left. Up to about 45 letters. The keys that show the app from everywhere	
+Has Finder delete everything in the Trash for good, after you say yes.	Help page, what "Empty Trash" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Help · smallcast	Title of the help page. smallcast is the app	
+Hide	Snippet form, button under the label Text that masks the text of a sensitive snippet. About 90 points: 12 letters	
+Hides the panel. In a form or on a page like this one it goes back to the list.	Help page, what "Close" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Hides the value in the palette list and masks it here. Run / paste still works as normal.	Snippet form, small text under the switch Treat as sensitive. The palette is the main window with the list. About 450 points wide, at most two lines	
+Hold ⌘ to choose several files.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Words with a capital are values, commands or buttons of the app: use their translations	
+How much each signal counts in the score. Above zero it moves an item up the list, below zero down.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Words with a capital are values, commands or buttons of the app: use their translations	
+If this is empty, main is used.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Also under the field for the branch. main is the name of a branch: keep it	
+Import	Preferences, name of a section. One of six tabs side by side in one line, all six together at most about 700 points: one short word if possible	
+Import from JSON	Preferences, title of a row, on the left. Up to about 45 letters. JSON is a kind of file	
+Import from Raycast	Help page, name of something the app can do. Up to about 45 letters	
+Imported {1} snippet(s), {2} quicklink(s), skipped {3}.	Preferences, in the footer after ✓, when files were imported. About 60 letters	{1}, {2} and {3} are numbers and can be 0 or 1; {3} is how many entries were left out
+Imported {1} snippet(s), {2} quicklink(s).	Preferences, in the footer after ✓, when files were imported. About 60 letters	{1} and {2} are numbers and can be 0 or 1
+Importing…	Preferences, the same button while it is at work. Short	
+Include analytics.jsonl	Preferences, title of a row, on the left. Up to about 45 letters. analytics.jsonl is a file	
+Include quicklinks in search	Preferences, title of a row, on the left. Up to about 45 letters	
+Include snippets in search	Preferences, title of a row, on the left. Up to about 45 letters	
+Keeps a copy of your data in a git repository of yours. Set it up in Preferences. Once it is on, changes are pushed about every 10 minutes, or when you press Sync now. Texts of sensitive snippets and the clipboard are never in it, and the usage log only if you ask for it.	Help page, what "Backup to git" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Keyword	Snippet and quicklink forms, label left of a field, aligned to the right. About 90 points wide: 12 letters. A short word that finds the item too	
+Language	Preferences, title of a row, on the left. Up to about 45 letters. Also a name in Help	
+Last error: {1}	Preferences, title of a row, on the left. Up to about 45 letters and its help. About a backup	{1} is why the last backup failed, one of the sentences of Backup, or what git printed
+Last training: {1}, with {2} uses of {3} items.	Preferences, grey value at the right of a row. About 55 letters, the two buttons stand after it	{1} is a time such as "5m ago", "just now" or "never": write it so that each fits. {2} is a number from 20, {3} a number that can be 1
+Launch at login	Preferences, title of a row, on the left. Up to about 45 letters	
+Learned weights	Preferences, small heading over the seven numbers of the ranking	
+Light	Preferences, a value of the row Theme. Also named in its help	
+Likely to be wanted now	Preferences, small heading over the items that the ranking puts first at this moment	
+Lists everything the chosen row can do, with the keys for it. Type to filter, ↵ does it and esc closes only the menu. A right click on a row opens the same menu. An app that is running can be hidden, restarted or quit, and a file or folder can go to the Trash. Force Quit and Move to Trash ask for a second ⌘⌫ first.	Help page, what "Actions" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Lists of what is already on this Mac.	Help page, under the heading Plugins	
+Lists the skills of Claude Code, your own and those of plugins, with their text. ↵ copies the path of the file and ⌘⇧C its text.	Help page, what "Search Skills" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Lists the texts you copied. ↵ pastes one again and ⌘⌫ forgets it. Its Actions also paste it in capitals, in small letters or without spaces at its ends, or save it as a snippet.	Help page, what "Show Clipboard History" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Lists what you are running, the busiest first. Type a name, a PID or a port such as :3000, and ⇥ sorts by memory. ↵ quits a process and ⌘↵ force quits it. One that listens on a port asks first, the others quit at once. ⌘⇧C copies the PID.	Help page, what "Processes" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Lists your quicklinks and nothing else.	Help page, what "Search Quicklinks" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Lists your snippets and nothing else, even if Preferences keeps them out of the first list.	Help page, what "Search Snippets" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Loading…	Preferences, value of Model status, and the whole Analytics page, while it is read	
+Local-only. Nothing in this view ever leaves your machine.	Analytics page, small text at its foot	
+Lock Screen	Help page, name of a command. The same words as the command in the list	
+Locks the Mac by pressing ⌃⌘Q for you, so macOS must allow smallcast under Accessibility.	Help page, what "Lock Screen" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Log Out	Help page, name of a command. The same words as the command in the list	
+Looking for Raycast…	Preferences, title of a row, on the left. Up to about 45 letters. Raycast is an app	
+Looks for a new version once a day and installs it while you are away from the Mac or when you quit. The command Check for Updates looks at once.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Words with a capital are values, commands or buttons of the app: use their translations	
+Looks for a newer smallcast now and says what it found. By itself it looks once a day, unless you switch that off in Preferences. An update installs while you are away from the Mac or when you quit, never while the panel is open. A copy built from the source does not update itself.	Help page, what "Check for Updates" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Model status	Preferences, title of a row, on the left. Up to about 45 letters	
+More folders for Find Screenshots, with commas between them. The folder where macOS saves screenshots, the Desktop and ~/Screenshots are searched anyway.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Also under the field where they are typed. Find Screenshots is a command of the app: use its translation. ~/Screenshots is a folder: keep it	
+Moves up and down the list. The ⌃ keys do the same as the arrows.	Help page, what "Navigate" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Name	Snippet and quicklink forms, label left of a field, aligned to the right. About 90 points wide: 12 letters	
+Name is required	Snippet and quicklink forms, error when it is saved without this	
+Navigate	Help page, name of something the app can do. Up to about 45 letters	
+New item	Title of the form that makes a snippet or a quicklink	
+Next	Footer, what the key beside it does: one verb or noun, short, as up to four of these stand in one line. Return takes the next value	
+Next Field	Footer, what the key beside it does: one verb or noun, short, as up to four of these stand in one line. Tab goes to the next field	
+Next browser	Footer, what the key beside it does: one verb or noun, short, as up to four of these stand in one line. Return chooses the next browser	
+No events yet.	Analytics page, headline when the log is empty	
+No matching preferences	Preferences, headline when the filter finds nothing	
+No repository yet.	Preferences, grey value at the right of a row	
+Not a branch name: {1}	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence	{1} is what was typed as the git branch
+Not a remote address: {1}	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence	{1} is what was typed as the address
+Nothing learned yet: {1} uses in the log, and {2} are needed.	Preferences, grey value at the right of a row. About 55 letters, the two buttons stand after it	{1} is a number from 0 to 19, {2} is 20
+Nothing to show: {1}	Analytics page when the log could not be read	{1} is the reason
+Open Preferences	Help page, name of a command. The same words as the command in the list	
+Open Raycast	Preferences, label of a button in a row. Short	
+Open in	Snippet and quicklink forms, label left of a field, aligned to the right. About 90 points wide: 12 letters. Followed by the browsers that can open a quicklink	
+Open the palette, run something, and the log will start filling up at {1}.	Analytics page, under that headline	{1} is the path of the log file
+Opens smallcast, out of sight, each time you log in to this Mac.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Words with a capital are values, commands or buttons of the app: use their translations	
+Opens the settings: login, updates, search, screenshot folders, ranking, backup and import.	Help page, what "Open Preferences" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Opens this page.	Help page, what "Show Help" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Opens — last {1} day	Analytics page, heading over a line chart of how often the panel was opened each day	{1} is 1 (in French also 0)
+Opens — last {1} day with opens	Analytics page, heading over a line chart of how often the panel was opened each day. Only days on which it was opened are in the chart	{1} is 1 (in French also 0)
+Opens — last {1} days	Analytics page, heading over a line chart of how often the panel was opened each day	{1} is a number of days that is not 1
+Opens — last {1} days with opens	Analytics page, heading over a line chart of how often the panel was opened each day. Only days on which it was opened are in the chart	{1} is a number of days that is not 1
+Optional, e.g. sig	Snippet and quicklink forms, grey example in an empty field. Keep the example short; sig is short for signature. The quicklink form has room for about 24 letters	
+Other	Help page, heading of the last group	
+Palette basics	Help page, heading of a group. The palette is the main window with the list	
+Paste content…	Snippet form, grey words in the empty field for the text	
+Peek	Snippet form, the same button when the text is masked: shows it. About 90 points: 12 letters	
+Pick Raycast export file(s)	Title of the macOS window that chooses files. Raycast is an app	
+Pick export file(s)	Preferences, title of a row, on the left. Up to about 45 letters. Files that Raycast made	
+Plugins	Preferences, name of a section. One of six tabs side by side in one line, all six together at most about 700 points: one short word if possible. Also a group of Help: lists that are built in	
+Preferences	Preferences, left in the footer: the name of the screen. macOS calls it Settings; use one word for it everywhere	
+Preferences → General. System follows the language of macOS. Names of apps, files and your own snippets stay as they are.	Help page, what "Language" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Preferences → General. System follows the light or dark look of macOS. Light and Dark stay that way. Blood is always dark, with red.	Help page, what "Theme" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Processes	Help page, name of a command. The same words as the command in the list	
+Pull	Preferences, label of a button in a row. Short. Words of git: pull and push may stay	
+Pull/rebase failed — resolve manually with `git` in {1}, or click Force Push to overwrite remote: {2}	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence. Force Push is a button of Preferences: use its translation. Keep {1} before {2}	{1} is a folder, {2} is what git printed, in English
+Pulling…	Preferences, the same button while it is at work. Short	
+Pushing…	Preferences, the same button while it is at work. Short	
+Puts the Mac to sleep at once.	Help page, what "Sleep" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Puts what you are likely to want first, before you type. It learns on this Mac from the usage log: what you opened, how often, how recently and at what time of day.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off	
+Puts what you are likely to want first, before you type. It learns on this Mac from what you opened, how often, how recently and at what time of day. It is off until you turn it on in Preferences.	Help page, what "Smart palette ranking" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Quicklink	Form for a new item, right one of two buttons that choose what it is: a web address that is opened by name. Quicklink is the word of the app; take the one Raycast uses in the language	
+Quicklinks	Forms, left in the footer, the name of the screen: web addresses that are opened by name	
+Raycast detected	Preferences, title of a row, on the left. Up to about 45 letters. Raycast is an app, found on this Mac	
+Reads the snippets and quicklinks that Raycast can export as JSON. The button is in Preferences.	Help page, what "Import from Raycast" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Recommendations	Preferences, name of a section. One of six tabs side by side in one line, all six together at most about 700 points: one short word if possible	
+Refresh	Analytics page, button that reads the log again	
+Remote URL	Preferences, title of a row, on the left. Up to about 45 letters. Also the title of the page where it is typed. Remote is the word of git for the repository elsewhere	
+Remote URL is required	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence. Remote URL is the row of Preferences	
+Remote already has commits on `{1}`. Either start from an empty repo, or click Force Push to overwrite the remote with your local store.	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence. Force Push is the button "Force push" of Preferences: use its translation. Keep the two ` around {1}	{1} is the name of the git branch
+Removes a snippet, a quicklink or a clipboard entry. For the first two, press it twice within 4 seconds.	Help page, what "Delete selected" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Repository	Preferences, title of a row, on the left. Up to about 45 letters	
+Reset model	Preferences, label of a button in a row. Short	
+Restart	Help page, name of a command. The same words as the command in the list	
+Restarts the Mac after you say yes. An app with unsaved work can still stop it.	Help page, what "Restart" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Retrain now	Preferences, label of a button in a row. Short	
+Run / open selected	Help page, name of something the app can do. Up to about 45 letters	
+Save	Footer, what the key beside it does: one verb or noun, short, as up to four of these stand in one line	
+Saves a text you use often. The form starts with what you copied last.	Help page, what "Create Snippet" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Saves a web address under a name. Put a word in braces, like {city}, and you are asked for it each time.	Help page, what "Create Quicklink" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere. {city} is an example that the app does not fill in: translate the word and keep the braces	
+Saving…	Forms, left in the footer while an item is being saved	
+Screenshot folders	Preferences, title of a row, on the left. Up to about 45 letters. Also the title of the page where they are typed	
+Search	Preferences, name of a section. One of six tabs side by side in one line, all six together at most about 700 points: one short word if possible	
+Search Quicklinks	Help page, name of a command. The same words as the command in the list	
+Search Skills	Help page, name of a command. The same words as the command in the list	
+Search Snippets	Help page, name of a command. The same words as the command in the list	
+Section	Footer, what the key beside it does: one verb or noun, short, as up to four of these stand in one line. Tab goes to the next section	
+Show Analytics	Help page, name of a command. The same words as the command in the list	
+Show Clipboard History	Help page, name of a command. The same words as the command in the list	
+Show Help	Help page, name of a command. The same words as the command in the list	
+Shows the panel, or hides it if it is open. It also hides when you click somewhere else.	Help page, what "Toggle palette" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Shows what you search for and open most, and how often. The numbers come from a log on this Mac that is sent to nobody.	Help page, what "Show Analytics" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Shows your latest screenshots with a large picture. ↵ copies the picture.	Help page, what "Find Screenshots" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Shows your quicklinks in the first list too. Search Quicklinks always finds them.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Words with a capital are values, commands or buttons of the app: use their translations	
+Shows your snippets in the first list, among apps and commands. Search Snippets always finds them.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Words with a capital are values, commands or buttons of the app: use their translations	
+Shut Down	Help page, name of a command. The same words as the command in the list	
+Sleep	Help page, name of a command. The same words as the command in the list	
+Smart palette ranking	Preferences, title of a row, on the left. Up to about 45 letters. Also a name in Help. The palette is the main window with the list	
+Snippet	Form for a new item, left one of two buttons that choose what it is: a text that is pasted by name. Snippet is the word of the app; take the one Raycast uses in the language	
+Snippets	Forms, left in the footer, the name of the screen: texts that are pasted by name	
+Snippets & Quicklinks	Help page, heading of a group	
+Something changed a file during the sync. Nothing was replaced; sync again.	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence	
+Status	Preferences, title of a row, on the left. Up to about 45 letters	
+Store: {1}	Preferences, title of a row, on the left. Up to about 45 letters. Where the app keeps its data	{1} is a folder
+Sync now	Preferences, label of a button in a row. Short	
+Syncing…	Preferences, the same button while it is at work. Short	
+System	Three places, one word: the value of the rows Theme and Language that follows macOS, and the group of Help with the commands for the Mac itself	
+System Monitor	Help page, name of a command. The same words as the command in the list	
+System Settings pages	Help page, name of something the app can do. Up to about 45 letters	
+System follows the language of macOS. Names of apps, files and your own snippets stay as they are.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Words with a capital are values, commands or buttons of the app: use their translations	
+System follows the light or dark look of macOS. Light and Dark stay that way. Blood is always dark, with red.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Words with a capital are values, commands or buttons of the app: use their translations	
+Text	Snippet and quicklink forms, label left of a field, aligned to the right. About 90 points wide: 12 letters. The text of a snippet	
+Text is required for snippets	Snippet and quicklink forms, error when it is saved without this	
+The address of an empty repository, such as {1}. Connect makes the first copy.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Also under the field for it. Connect is a button: use its translation	{1} is an example of an address
+The backup has {1}, and the one here was never backed up because git ignores it. Move it away first.	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence	{1} is the name of a file
+The backup's {1} is damaged ({2}). Click Force Push to overwrite remote.	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence. Force Push is a button of Preferences: use its translation	{1} is the name of a file, {2} is what is wrong with it, in English
+The best scores at this time of day. A score lies between 0 and 1 and is shown as a percentage, with the number of uses after it.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off	
+The first list starts with these, as long as nothing is typed.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Words with a capital are values, commands or buttons of the app: use their translations	
+Theme	Preferences, title of a row, on the left. Up to about 45 letters. Also a name in Help	
+This replaces everything in the remote repository with the data of this Mac. What other Macs pushed there is lost. Go on?	Question of macOS before Force push, with the buttons Force push and Cancel	
+Toggle	Footer, what the key beside it does: one verb or noun, short, as up to four of these stand in one line. Return flips a switch	
+Toggle palette	Help page, name of something the app can do. Up to about 45 letters	
+Top items	Analytics page, heading over a list: what was run most	
+Top queries	Analytics page, heading over a list: what was typed most	
+Training…	Preferences, the same button while it is at work. Short	
+Treat as sensitive	Snippet form, title of a switch: the text is private, like a password	
+Try another word, like backup or theme	Preferences, line under that headline. The two words must be ones the filter finds in this language, as in the titles of the rows	
+Turns the Mac off after you say yes.	Help page, what "Shut Down" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+Two files have names that are the same to this disk ({1}). Rename one of them, here or on the other machine, and sync again.	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence	{1} is the name of a file
+Type the name of a page, such as Sound or Wi-Fi, and ↵ opens it.	Help page, what "System Settings pages" does. As long as needed. Keys such as ⌘K, ↵ and esc stay; names of commands, buttons and settings as they are translated elsewhere	
+URL	Snippet and quicklink forms, label left of a field, aligned to the right. About 90 points wide: 12 letters. A web address	
+URL is required for quicklinks	Snippet and quicklink forms, error when it is saved without this	
+Update automatically	Preferences, title of a row, on the left. Up to about 45 letters	
+Use {placeholder} in the URL for arguments.	Quicklink form, small text under the fields: a word in braces in the address is asked for when the link is opened. {placeholder} is not filled in by the app: translate the word and keep the braces	
+Used most among these: {1}	Preferences, second line of the help of Learned weights	{1} is a list of items with their number of uses
+app	Analytics page, a kind of item: alone in the list By kind, where the app makes the first letter a capital, and small after the name of an item. In German with its capital	
+avg dwell	Analytics page, small label over a large number. Written with a small letter here; the app makes the first letter a capital. At most about 20 letters. Meaning: average time from opening the panel until something was run or nothing was found	
+clipboard	Analytics page, a kind of item: alone in the list By kind, where the app makes the first letter a capital, and small after the name of an item. In German with its capital. An entry of the clipboard history	
+command	Analytics page, a kind of item: alone in the list By kind, where the app makes the first letter a capital, and small after the name of an item. In German with its capital	
+e.g. Email signature	Snippet and quicklink forms, grey example in an empty field. Keep the example short; sig is short for signature	
+e.g. GitHub search	Snippet and quicklink forms, grey example in an empty field. Keep the example short; sig is short for signature	
+esc to close	Help and Analytics, small text at the top right, also a button. esc is the key: keep it	
+executes	Analytics page, small label over a large number. Written with a small letter here; the app makes the first letter a capital. At most about 20 letters. Meaning: how often something was run (a noun)	
+file	Analytics page, a kind of item: alone in the list By kind, where the app makes the first letter a capital, and small after the name of an item. In German with its capital	
+first event	Analytics page, label left of the time of the first line in the log. Written with a small letter here; the app makes the first letter a capital	
+just now	Less than a minute ago. Also stands inside "last pushed {1}" and "Last training: {1}, with …", so with a small letter	
+last event	Analytics page, label left of the time of the last line in the log. Written with a small letter here; the app makes the first letter a capital	
+last pushed {1}	Preferences, grey value at the right of a row. Part of a line, joined with " · ". When the last backup was sent	{1} is a time such as "5m ago" or "just now": write it so that both fit, for example after a colon
+log	Analytics page, label left of the path of the log file. Written with a small letter here; the app makes the first letter a capital	
+never	Stands at {1} in "Last training: {1}, with …", when it is not known	
+no-results	Analytics page, small label over a large number. Written with a small letter here; the app makes the first letter a capital. At most about 20 letters. Meaning: searches that found nothing	
+opens	Analytics page, small label over a large number. Written with a small letter here; the app makes the first letter a capital. At most about 20 letters. Meaning: how often the panel was opened (a noun)	
+quicklink	Analytics page, a kind of item: alone in the list By kind, where the app makes the first letter a capital, and small after the name of an item. In German with its capital	
+skill	Analytics page, a kind of item: alone in the list By kind, where the app makes the first letter a capital, and small after the name of an item. In German with its capital. A skill of Claude Code	
+smallcast cannot read the data of Raycast itself, because it is encrypted. Raycast can export it:\n1. In Raycast, run Export Quicklinks and save the file.\n2. Do the same with Export Snippets.\n3. Press Choose files… below and choose both files.	Preferences, help of the row Raycast detected, in lines; \n is a line break: keep the three. Export Quicklinks and Export Snippets are commands of Raycast: keep them. Choose files… is a button: use its translation. Each line at most about 90 letters	
+snippet	Analytics page, a kind of item: alone in the list By kind, where the app makes the first letter a capital, and small after the name of an item. In German with its capital	
+success rate	Analytics page, small label over a large number. Written with a small letter here; the app makes the first letter a capital. At most about 20 letters. Meaning: the part of what was run that worked	
+total events	Analytics page, small label over a large number. Written with a small letter here; the app makes the first letter a capital. At most about 20 letters. Meaning: lines in the log	
+unknown	Analytics page, a kind of item: alone in the list By kind, where the app makes the first letter a capital, and small after the name of an item. In German with its capital. The log does not say which kind	
+{1} ahead	Preferences, grey value at the right of a row. Part of a line, joined with " · ". Commits that only this Mac has	{1} is a number
+{1} behind	Preferences, grey value at the right of a row. Part of a line, joined with " · ". Commits that only the remote has	{1} is a number
+{1} change pending	Preferences, grey value at the right of a row. Part of a line, joined with " · ". One changed file is not in the backup yet	{1} is 1 (in French also 0)
+{1} changes pending	Preferences, grey value at the right of a row. Part of a line, joined with " · ". Changed files are not in the backup yet	{1} is a number that is not 1
+{1} is damaged, so there is no telling what in it is private. Nothing was backed up. Repair it or move it away, and sync again.	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence	{1} is the path of a file
+{1} match	Preferences, at the right of the search field, when one row is found. 66 points: 11 letters	{1} is 1 (in French also 0)
+{1} matches	Preferences, at the right of the search field. 66 points: 11 letters	{1} is a number that is not 1
+{1} open	Analytics page, over one day of the chart, after its date: how often the panel was opened	{1} is 1 (in French also 0)
+{1} opens	Analytics page, over one day of the chart, after its date: how often the panel was opened	{1} is a number that is not 1
+{1} shows and hides smallcast. Your data stays in a folder on this Mac.	Help page, small text at its foot	{1} is the shortcut of the panel, such as ⌘ Space
+{1} shows and hides the panel in every app. It cannot be changed yet.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off	{1} is the shortcut of the panel, such as ⌘ Space
+{1} works in every app. Type a few letters of a name; small typing mistakes are fine.	Help page, under the heading Palette basics	{1} is the shortcut of the panel, such as ⌘ Space
+{1}: a file name is not UTF-8	Backup, why it failed. Shown in a banner and, after "Last error:", in Preferences. Whole sentence. UTF-8 is a way to write letters as bytes	{1} is a git command, such as git status
+{1}d ago	An age in days, as short as the language writes it. Also stands inside "last pushed {1}" and "Last training: {1}, with …"	{1} is a number of days and can be 1
+{1}h ago	An age in hours, as short as the language writes it. Also stands inside "last pushed {1}" and "Last training: {1}, with …"	{1} is a number of hours and can be 1
+{1}m	Analytics page, a length of time in whole minutes, as short as the language writes it	{1} is minutes
+{1}m ago	An age in minutes, as short as the language writes it. Also stands inside "last pushed {1}" and "Last training: {1}, with …"	{1} is a number of minutes and can be 1
+{1}m {2}s	Analytics page, a length of time. As short as the language writes minutes and seconds	{1} is minutes, {2} is seconds
+⚠ This Mac has {1} new commit(s) and the remote {2}. Pull joins them. Force push keeps only those of this Mac.	Preferences, what the chosen row says about itself under the list. The longest English one has about 200 letters in two lines; more than three lines of 110 letters is cut off. Pull and Force push are buttons: use their translations. Keep ⚠ first	{1} and {2} are numbers and can be 1
+✓ in sync	Preferences, grey value at the right of a row. Part of a line, joined with " · ". Keep ✓	

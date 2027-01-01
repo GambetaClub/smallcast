@@ -22,44 +22,64 @@ pub struct BarRow { pub name: str, pub kind: str = "", pub count: str, pub perce
 
 pub struct Question { pub text: str, pub buttons: Vec<Button> }
 
-priv fn analytics_page(u: Usage, log_path: str, confirming: bool) -> AnalyticsPage {
+priv fn analytics_page(lang: words.Lang, u: Usage, log_path: str, confirming: bool) -> AnalyticsPage {
     let s = u.summary
     let queries = [BarRow { name: t.name.clone(), count: "${t.count}", percent: percent(t.count, s.top_queries[0].count) } for t in s.top_queries]
     let items = [
-        BarRow { name: t.name.clone(), kind: capitalized(t.kind), count: "${t.count}", percent: percent(t.count, s.top_items[0].count) }
+        BarRow { name: t.name.clone(), kind: kind_name(lang, t.kind), count: "${t.count}", percent: percent(t.count, s.top_items[0].count) }
         for t in s.top_items
     ]
-    let kinds = [BarRow { name: capitalized(t.name), count: "${t.count}", percent: percent(t.count, s.kind_breakdown[0].count) } for t in s.kind_breakdown]
-    let lists: Vec<BarList> = [BarList { title: "Top queries", rows: queries }, BarList { title: "Top items", rows: items }, BarList { title: "By kind", rows: kinds }]
+    let kinds = [BarRow { name: kind_name(lang, t.name), count: "${t.count}", percent: percent(t.count, s.kind_breakdown[0].count) } for t in s.kind_breakdown]
+    let lists: Vec<BarList> = [
+        BarList { title: words.tr(lang, "Top queries"), rows: queries }
+        BarList { title: words.tr(lang, "Top items"), rows: items }
+        BarList { title: words.tr(lang, "By kind"), rows: kinds }
+    ]
     lists.retain { l => !l.rows.is_empty() }
     AnalyticsPage {
         tiles: [
-            Cell { label: "opens", value: "${s.opens}" }
-            Cell { label: "executes", value: "${s.executes}" }
-            Cell { label: "success rate", value: if s.success_rate is .Some(r) { rounded(r * 100.0) } else { UNKNOWN } }
-            Cell { label: "avg dwell", value: duration(s.avg_dwell_ms) }
-            Cell { label: "no-results", value: "${s.no_results}" }
-            Cell { label: "total events", value: "${s.total_events}" }
+            Cell { label: words.tr(lang, "opens"), value: "${s.opens}" }
+            Cell { label: words.tr(lang, "executes"), value: "${s.executes}" }
+            Cell {
+                label: words.tr(lang, "success rate")
+                value: if s.success_rate is .Some(r) { look.percentage(lang, fixed(std.f64.round(r * 100.0), 0)) } else { UNKNOWN }
+            }
+            Cell { label: words.tr(lang, "avg dwell"), value: duration(lang, s.avg_dwell_ms) }
+            Cell { label: words.tr(lang, "no-results"), value: "${s.no_results}" }
+            Cell { label: words.tr(lang, "total events"), value: "${s.total_events}" }
         ]
-        opens: if s.daily_opens.is_empty() { .None } else { .Some(sparkline(s.daily_opens)) }
+        opens: if s.daily_opens.is_empty() { .None } else { .Some(sparkline(lang, s.daily_opens)) }
         lists
-        facts: [Cell { label: "first event", value: u.first.clone() }, Cell { label: "last event", value: u.last.clone() }, Cell { label: "log", value: log_path.clone() }]
-        buttons: [Button { label: "Refresh", send: .Refresh }, Button { label: "Clear log", send: .AskClear }]
-        footer: "Local-only. Nothing in this view ever leaves your machine."
+        facts: [
+            Cell { label: words.tr(lang, "first event"), value: moment(lang, u.first) }
+            Cell { label: words.tr(lang, "last event"), value: moment(lang, u.last) }
+            Cell { label: words.tr(lang, "log"), value: log_path.clone() }
+        ]
+        buttons: [Button { label: words.tr(lang, "Refresh"), send: .Refresh }, Button { label: words.tr(lang, "Clear log"), send: .AskClear }]
+        footer: words.tr(lang, "Local-only. Nothing in this view ever leaves your machine.")
         question: if confirming { .Some(Question {
-            text: "Delete the analytics log file? This wipes your usage history. Cannot be undone."
-            buttons: [Button { label: "Cancel", send: .CancelClear }, Button { label: "Delete", send: .ConfirmClear }]
+            text: words.tr(lang, "Delete the analytics log file? This wipes your usage history. Cannot be undone.")
+            buttons: [Button { label: words.tr(lang, "Cancel"), send: .CancelClear }, Button { label: words.tr(lang, "Delete"), send: .ConfirmClear }]
         }) } else { .None }
     }
 }
 
-priv fn sparkline(days: Vec<store.Tally>) -> Sparkline {
+priv fn sparkline(lang: words.Lang, days: Vec<store.Tally>) -> Sparkline {
     let most = days.fold(0u64) { most, d => std.num.max(most, d.count) }
-    let gaps = if has_gaps(days) { " with opens" } else { "" }
     Sparkline {
-        title: "Opens — last ${counted(days.len(), "day")}$gaps"
-        bars: [DayBar { label: "${d.name} — ${counted(d.count, "open")}", percent: std.num.max(6.0, percent(d.count, most)) } for d in days]
+        title: if has_gaps(days) {
+            words.count(lang, days.len(), "Opens — last {1} day with opens", "Opens — last {1} days with opens")
+        } else { words.count(lang, days.len(), "Opens — last {1} day", "Opens — last {1} days") }
+        bars: [
+            DayBar { label: "${day(lang, d.name)} — ${words.count(lang, d.count, "{1} open", "{1} opens")}", percent: std.num.max(6.0, percent(d.count, most)) }
+            for d in days
+        ]
     }
+}
+
+/// The log names a day as 2026-03-04, and English shows it so.
+priv fn day(lang: words.Lang, name: str) -> str {
+    if lang != .English && (try std.time.parse_date(name)) is .Ok(d) { look.date(lang, d) } else { name.clone() }
 }
 
 // The summary leaves out days without opens.
