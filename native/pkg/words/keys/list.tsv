@@ -1,0 +1,300 @@
+# Texts of native/pkg/launcher, native/pkg/actions and native/pkg/live. Lines with # are no keys.
+# Two const tables hold keys that stand in no words.tr call: BUILT_IN (second and third column) and PANES (second column), both in launcher/commands.blood. They are read in commands().
+# BUILT_IN: commands
+Create Snippet	Name of a command in the list, and entry of the Actions menu: opens an empty form for a new snippet. A snippet is a saved piece of text that is pasted by name	
+New snippet	Small grey text beside the command Create Snippet	
+Create Quicklink	Name of a command in the list, opens an empty form for a new quicklink. A quicklink is a saved web address or path that is opened by name	
+New quicklink	Small grey text beside the command Create Quicklink. New Quicklink with a capital Q is another key	
+Search Snippets	Name of a command in the list, shows the list of snippets to search in	
+Only snippets	Small grey text beside the command Search Snippets: the list then holds nothing but snippets	
+Search Quicklinks	Name of a command in the list, shows the list of quicklinks to search in	
+Only quicklinks	Small grey text beside the command Search Quicklinks: the list then holds nothing but quicklinks	
+Show Clipboard History	Name of a command in the list, shows what was copied before	
+Copy history	Small grey text beside the command Show Clipboard History: a noun, the history of what was copied. Not an order to copy	
+Find Files	Name of a command in the list, shows the list for searching files	
+Files, or / for folders	Small grey text beside the command Find Files: type a slash first to search folders. Keep the /	
+Find Screenshots	Name of a command in the list, shows the newest screenshots	
+Latest screenshots	Small grey text beside the command Find Screenshots	
+Search Skills	Name of a command in the list, shows the list of Claude Code skills. A skill is a file with instructions for Claude Code	
+Claude Code skills	Small grey text beside the command Search Skills. Claude Code is the name of a product	
+Lock Screen	Name of a command in the list, locks the Mac at once. Also the name of the pane Lock Screen of System Settings; take the name of the pane from apple.tsv if one text cannot be both	
+Lock the Mac	Small grey text beside the command Lock Screen	
+Sleep	Name of a command in the list, puts the Mac to sleep, as in the Apple menu	
+Sleep the Mac	Small grey text beside the command Sleep	
+Empty Trash	Name of a command in the list, and the button that says yes to the question Empty Trash?	
+Empty the Trash	Small grey text beside the command Empty Trash	
+Restart	Name of a command in the list, restarts the Mac. Also the button that says yes to Restart your Mac?, and the entry of the Actions menu that restarts one app	
+Restart the Mac	Small grey text beside the command Restart	
+Shut Down	Name of a command in the list, turns the Mac off. Also the button that says yes to Shut down your Mac?	
+Shut down the Mac	Small grey text beside the command Shut Down	
+Log Out	Name of a command in the list, ends the session of the macOS user. Also the button that says yes to Log out of your account?	
+Log out	Small grey text beside the command Log Out, which says the same with a small letter	
+Open Preferences	Name of a command in the list, opens the settings of smallcast	
+Settings	Small grey text beside the command Open Preferences: a noun, the settings of smallcast	
+Show Help	Name of a command in the list, opens the help of smallcast	
+Commands and shortcuts	Small grey text beside the command Show Help: keyboard shortcuts	
+Show Analytics	Name of a command in the list, opens the screen with figures about how the user uses smallcast	
+Your usage	Small grey text beside the command Show Analytics: how much you use smallcast	
+Check for Updates	Name of a command in the list, looks for a newer version of smallcast	
+Update smallcast	Small grey text beside the command Check for Updates. smallcast is the name of the app	
+Copy Latest Screenshot Path	Name of a command in the list, copies the file path of the newest screenshot	
+Copy newest screenshot	Small grey text beside the command Copy Latest Screenshot Path	
+System Monitor	Name of a command in the list, opens the screen with CPU, memory, disk and so on	
+CPU, memory, disk, battery & network	Small grey text beside the command System Monitor	
+Processes	Name of a command in the list, opens the list of running processes	
+Inspect processes & listening ports	Small grey text beside the command Processes: network ports that a process listens on	
+# PANES: panes of System Settings. Write each exactly as macOS does in that language; apple.tsv has most of them
+Displays	Name of a pane of System Settings	
+Wi-Fi	Name of a pane of System Settings	
+Bluetooth	Name of a pane of System Settings	
+Network	Name of a pane of System Settings	
+VPN	Name of a pane of System Settings	
+Battery	Name of a pane of System Settings	
+Sound	Name of a pane of System Settings	
+Appearance	Name of a pane of System Settings	
+Wallpaper	Name of a pane of System Settings	
+Desktop & Dock	Name of a pane of System Settings	
+Control Center	Name of a pane of System Settings	
+Notifications	Name of a pane of System Settings	
+Focus	Name of a pane of System Settings: the modes that silence notifications	
+Screen Time	Name of a pane of System Settings	
+Privacy & Security	Name of a pane of System Settings	
+Touch ID & Password	Name of a pane of System Settings	
+Users & Groups	Name of a pane of System Settings	
+Keyboard	Name of a pane of System Settings	
+Trackpad	Name of a pane of System Settings	
+Mouse	Name of a pane of System Settings	
+Printers & Scanners	Name of a pane of System Settings	
+Accessibility	Name of a pane of System Settings	
+Apple Intelligence & Siri	Name of a pane of System Settings	
+Spotlight	Name of a pane of System Settings	
+About This Mac	Name of a pane of System Settings: facts about this Mac	
+Software Update	Name of a pane of System Settings	
+Storage	Name of a pane of System Settings	
+Date & Time	Name of a pane of System Settings	
+Language & Region	Name of a pane of System Settings	
+Login Items & Extensions	Name of a pane of System Settings	
+Sharing	Name of a pane of System Settings	
+AirDrop & Handoff	Name of a pane of System Settings	
+Time Machine	Name of a pane of System Settings	
+Startup Disk	Name of a pane of System Settings	
+Internet Accounts	Name of a pane of System Settings	
+Apple Account	Name of a pane of System Settings	
+Family	Name of a pane of System Settings: Family Sharing	
+Game Center	Name of a pane of System Settings	
+Wallet & Apple Pay	Name of a pane of System Settings	
+Transfer or Reset	Name of a pane of System Settings: move to another Mac, or erase this one	
+System Settings	Small grey text beside every pane in the list: the name of the macOS app System Settings	
+# The search field and its lists
+Snippets	Chip in the search field that names the list shown (one word)	
+Quicklinks	Chip in the search field that names the list shown (one word)	
+Clipboard	Chip in the search field that names the list shown (one word), and label at the right of a row that is an entry of the clipboard history	
+Files	Chip in the search field that names the list shown (one word)	
+Skills	Chip in the search field that names the list shown (one word)	
+Search apps and files, / for folders	Grey text in the empty search field (about 40 characters). Typing / first searches folders; keep the /	
+Search snippets	Grey text in the empty search field (about 40 characters) of the list of snippets	
+Search quicklinks	Grey text in the empty search field (about 40 characters) of the list of quicklinks	
+Search clipboard	Grey text in the empty search field (about 40 characters) of the clipboard history	
+Search files, / for folders	Grey text in the empty search field (about 40 characters) of the list of files. Keep the /	
+Search skills	Grey text in the empty search field (about 40 characters) of the list of skills	
+Calc	Label at the right of a row, what the row is (one short word): a sum and its result	
+Command	Label at the right of a row, what the row is (one short word): a command of smallcast, not the key	
+Snippet	Label at the right of a row, what the row is (one short word)	
+🔒 Sensitive	Label at the right of a row, what the row is (one short word): a snippet whose text is kept hidden. Keep the lock	
+Quicklink	Label at the right of a row, what the row is (one short word)	
+App	Label at the right of a row, what the row is (one short word)	
+Folder	Label at the right of a row, what the row is (one short word)	
+Image	Label at the right of a row, what the row is (one short word): a picture file	
+File	Label at the right of a row, what the row is (one short word)	
+Skill	Label at the right of a row, what the row is (one short word). The name of a plugin may follow after " · "	
+Plugin	Beside the preview of a skill; the name of the plugin it comes from follows after " · "	
+Personal skill	Beside the preview of a skill: one that the user wrote, not from a plugin	
+(empty)	Title of a row of the clipboard history whose text is only white space	
+{1} — ↵ to copy	Small text under the result of a sum: Return copies the result. Keep ↵	{1}: the sum as typed, such as 2+2
+keyword: {1}	Small text beside a snippet: the short word that also finds it	{1}: the keyword
+{1} chars	Small text beside an entry of the clipboard history: how long its text is. An abbreviation that suits 1 and more, as there is no form for one	{1}: number of characters
+{1} B	Size of a file, bytes	{1}: a whole number
+{1} KB	Size of a file, kilobytes	{1}: a whole number
+{1}.{2} MB	Size of a file, megabytes. Write the decimal mark of the language between {1} and {2}	{1}: the whole part; {2}: the one digit after the decimal mark
+{1}.{2} GB	Size of a file, gigabytes. Write the decimal mark of the language between {1} and {2}	{1}: the whole part; {2}: the one digit after the decimal mark
+{1}s ago	How long ago a file changed or a text was copied, in seconds. As short as can be (about 10 characters)	{1}: number of seconds
+{1}m ago	How long ago a file changed or a text was copied, in minutes. As short as can be (about 10 characters)	{1}: number of minutes
+{1}h ago	How long ago a file changed or a text was copied, in hours. As short as can be (about 10 characters)	{1}: number of hours
+{1}d ago	How long ago a file changed or a text was copied, in days. As short as can be (about 10 characters)	{1}: number of days
+Clipboard is empty	Headline in the middle of the empty clipboard history	
+Copy something — it'll show up here.	Under the headline Clipboard is empty	
+No matches	Headline in the middle of the list: the search found nothing	
+↵ to search your files for “{1}”.	Under the headline No matches: Return looks for the same text in files. Keep ↵, and use the quotation marks of the language	{1}: the text typed
+Try a different search or ⌘N to create a new item.	Under the headline No matches. Keep ⌘N	
+# Questions. The first three stand in the footer, on one line (about 90 characters with a short name); the others are macOS dialogs
+Delete {1}? Press ⌘⌫ again to confirm, esc to cancel.	Footer, after ⌘⌫ on a snippet or a quicklink. Keep ⌘⌫ and esc	{1}: name of the snippet or the quicklink
+Move {1} to the Trash? Press ⌘⌫ to confirm, esc to cancel.	Footer, for a file. Keep ⌘⌫ and esc	{1}: name of the file
+Force quit {1}? Unsaved work is lost. Press ⌘⌫ to confirm, esc to cancel.	Footer, for an app that is ended at once. Keep ⌘⌫ and esc	{1}: name of the app
+Empty Trash?	Title of a dialog that asks for a yes	
+This permanently deletes everything in your Trash.	Text of the dialog Empty Trash?	
+Restart your Mac?	Title of a dialog that asks for a yes	
+Shut down your Mac?	Title of a dialog that asks for a yes	
+macOS will close all apps. Unsaved work may be lost.	Text of the dialogs Restart your Mac? and Shut down your Mac?	
+Log out of your account?	Title of a dialog that asks for a yes	
+macOS will close all apps in this session.	Text of the dialog Log out of your account?	
+Clear the clipboard history?	Title of a dialog that asks for a yes	
+This deletes every entry. It cannot be undone.	Text of the dialog Clear the clipboard history?	
+Clear History	Button that says yes to Clear the clipboard history?	
+# Messages in the footer, shown for about a second after something was done (about 40 characters)
+Copied to clipboard	Message: done. The text was copied	
+Pasted from history	Message: done. An entry of the clipboard history was pasted into the other app	
+Screenshot copied to clipboard	Message: done. The picture was copied	
+Image copied to clipboard	Message: done. The picture was copied	
+Path copied	Message: done. The path of a file was copied	
+Name copied	Message: done. The name of a file or an app was copied	
+URL copied	Message: done. A web address was copied	
+Snippet copied	Message: done. The text of a snippet was copied	
+Markdown link copied	Message: done. A link written in Markdown was copied	
+Skill copied to clipboard	Message: done. The text of a skill was copied	
+Moved to Trash	Message: done. A file is in the Trash now	
+= {1} copied	Message: done. The result of a sum was copied	{1}: the result, such as 4
+Copied: {1}	Message: done. The path of the newest screenshot was copied	{1}: name of the file
+No screenshots found	Message: there is no screenshot whose path could be copied	
+Hid {1}	Message: done. The app was hidden; past tense	{1}: name of the app
+Quit {1}	Message: done. The app has quit; past tense, not an order	{1}: name of the app
+Force quit {1}	Message: done. The app was ended at once; past tense, not an order	{1}: name of the app
+Quitting {1}…	Message while the app is asked to quit	{1}: name of the app
+You're up to date (v{1}).	Message: no newer version of smallcast	{1}: version number, such as 1.2.0
+v{1} installs itself while you are away, or when you quit.	Message: a newer version of smallcast was downloaded (about 70 characters)	{1}: its version number
+# Errors, in a banner that holds more than one line
+Update check failed: {1}	Error	{1}: the reason, a sentence or what macOS reports
+No apps can open {1}	Error, after Open In… on a file	{1}: name of the file
+That row is no longer in the list. Nothing was done.	Error: the list changed while the Actions menu was open	
+{1} isn’t running	Error: an app that was to be hidden or quit had already ended	{1}: name of the app
+{1}: timed out after {2}s	Error: a program did not answer in time	{1}: name of a command line program, such as git or open; {2}: seconds
+{1} failed: {2}	Error: a program ended with a failure	{1}: name of a command line program; {2}: what the system reports, in English
+{1}: printed more than {2} MB	Error: a program was stopped as it gave far too much output	{1}: name of a command line program; {2}: a whole number of megabytes
+# Footer: a key cap and then one word, what the key does with the selected row (about 10 characters)
+Actions	Footer hint beside ⌘K: a noun, opens the menu with everything that can be done with the row	
+Open	Footer hint beside a key cap, a verb alone: opens the row. Also an entry of the Actions menu, and the hint for Return in the card Open In…	
+Paste	Footer hint beside a key cap, a verb alone: pastes into the app in front. Also an entry of the Actions menu	
+Edit	Footer hint beside a key cap, a verb alone: edits the snippet or the quicklink	
+Copy	Footer hint beside a key cap, a verb alone: copies. Also an entry of the Actions menu	
+Run	Footer hint beside a key cap, a verb alone: runs the command	
+# The Actions menu: one line each, beside an icon and key caps. Where a macOS menu has the same entry, use its words
+Close actions	Read aloud by VoiceOver: a click beside the Actions menu closes it	
+No matching actions	In the Actions menu: the text typed finds no entry	
+Filter actions…	Grey text in the empty field of the Actions menu	
+Open In…	Entry of the Actions menu (about 30 characters): opens a card to pick the app that opens the file. Also the title of that card	
+Open Folder	Entry of the Actions menu (about 30 characters)	
+Open in Terminal	Entry of the Actions menu (about 30 characters): Terminal is the name of an app	
+Open in Editor	Entry of the Actions menu (about 30 characters): opens the file of a skill in the text editor	
+Open in Browser	Entry of the Actions menu (about 30 characters): opens a link in the web browser	
+Open Quicklink	Entry of the Actions menu (about 30 characters)	
+Open Setting	Entry of the Actions menu (about 30 characters): opens the pane of System Settings	
+Run Command	Entry of the Actions menu (about 30 characters): runs a command of smallcast	
+Hide	Entry of the Actions menu (about 30 characters): hides a running app, as in its menu	
+Quit	Entry of the Actions menu (about 30 characters): quits a running app	
+Force Quit	Entry of the Actions menu (about 30 characters): ends an app at once	
+Quick Look	Entry of the Actions menu (about 30 characters): the macOS preview; use the name macOS has for it	
+Quick Look Image	Entry of the Actions menu (about 30 characters): shows an image of the clipboard history in the macOS preview	
+Reveal in Finder	Entry of the Actions menu (about 30 characters): shows the file in Finder	
+Copy Path	Entry of the Actions menu (about 30 characters): copies the path of a file	
+Copy Name	Entry of the Actions menu (about 30 characters): copies the name of a file or an app	
+Copy File	Entry of the Actions menu (about 30 characters): copies the file itself, as Finder does	
+Paste File	Entry of the Actions menu (about 30 characters): pastes the file itself into the app in front	
+Copy Image	Entry of the Actions menu (about 30 characters): copies the picture in a file	
+Move to Trash	Entry of the Actions menu (about 30 characters)	
+Hide Application	Entry of the Actions menu (about 30 characters): leaves the app out of the search from now on; it is not the same as Hide	
+Uninstall App	Entry of the Actions menu (about 30 characters): removes an app and its data	
+Exclude from Search	Entry of the Actions menu (about 30 characters): leaves the file out of the search from now on	
+Analyze Storage	Entry of the Actions menu (about 30 characters): shows what takes up the disk in this folder	
+Switch to List View	Entry of the Actions menu (about 30 characters): shows the screenshots as a list	
+Switch to Grid View	Entry of the Actions menu (about 30 characters): shows the screenshots as a grid of pictures	
+Use in Open Dialog	Entry of the Actions menu (about 30 characters): fills the path into the dialog for opening files of the app in front	
+Copy for Open Dialog	Entry of the Actions menu (about 30 characters): copies the path, for the dialog for opening files of the app in front	
+Customize Root Widgets	Entry of the Actions menu (about 30 characters): changes the small panels of the first screen	
+Paste Snippet	Entry of the Actions menu (about 30 characters)	
+Copy Snippet	Entry of the Actions menu (about 30 characters)	
+Copy Expanded	Entry of the Actions menu (about 30 characters): copies a snippet with its words in braces, such as the date, filled in	
+Edit Snippet	Entry of the Actions menu (about 30 characters)	
+Delete Snippet	Entry of the Actions menu (about 30 characters)	
+New from Clipboard	Entry of the Actions menu (about 30 characters): makes a snippet of the copied text	
+Import Snippets…	Entry of the Actions menu (about 30 characters): reads snippets from a file	
+Edit Quicklink	Entry of the Actions menu (about 30 characters)	
+New Quicklink	Entry of the Actions menu (about 30 characters): opens an empty form for a quicklink	
+Delete Quicklink	Entry of the Actions menu (about 30 characters)	
+Focus Search	Entry of the Actions menu (about 30 characters): puts the cursor in the field for the text that the quicklink asks for	
+Copy URL	Entry of the Actions menu (about 30 characters): copies a web address	
+Copy Settings URL	Entry of the Actions menu (about 30 characters): copies the address that opens a pane of System Settings	
+Save Current Browser Tab	Entry of the Actions menu (about 30 characters): makes a quicklink of the page open in the browser	
+Edit quicklinks.json	Entry of the Actions menu (about 30 characters): quicklinks.json is the name of a file	
+Import Quicklinks…	Entry of the Actions menu (about 30 characters): reads quicklinks from a file	
+Copy Skill	Entry of the Actions menu (about 30 characters): copies the text of a skill	
+Switch Output & Input	Entry of the Actions menu (about 30 characters): uses a headset both for sound and as microphone	
+Copy Result	Entry of the Actions menu (about 30 characters): copies the result of a sum	
+Paste Result	Entry of the Actions menu (about 30 characters): pastes the result of a sum	
+Refresh Price	Entry of the Actions menu (about 30 characters): asks for the newest price of a stock or a coin	
+Copy to Clipboard	Entry of the Actions menu (about 30 characters): copies an entry of the clipboard history again	
+Copy Image Text	Entry of the Actions menu (about 30 characters): copies the text read from a picture	
+Copy Markdown Link	Entry of the Actions menu (about 30 characters): copies a link written in Markdown	
+Copy Body Text	Entry of the Actions menu (about 30 characters): copies the text of the web page that a link leads to	
+Paste as Plain Text	Entry of the Actions menu (about 30 characters): without fonts and colours	
+Paste Clean URL (Strip Tracking)	Entry of the Actions menu (about 30 characters): pastes a web address without the parts that track the reader (about 35 characters)	
+Paste Pretty JSON	Entry of the Actions menu (about 30 characters): pastes JSON with line breaks and indents	
+Paste as Single Line	Entry of the Actions menu (about 30 characters): without line breaks	
+Paste Trimmed	Entry of the Actions menu (about 30 characters): without white space at both ends	
+Paste Title Case	Entry of the Actions menu (about 30 characters): with each word beginning with a capital. May be written in that manner	
+Paste UPPERCASE	Entry of the Actions menu (about 30 characters): in capitals; the word itself is in capitals	
+Paste lowercase	Entry of the Actions menu (about 30 characters): in small letters; the word itself is in small letters	
+Save as Snippet	Entry of the Actions menu (about 30 characters): opens the snippet form with this text	
+Ask AI About This Clip	Entry of the Actions menu (about 30 characters): sends the entry to an AI chat; a clip is an entry of the clipboard history	
+Pin Entry	Entry of the Actions menu (about 30 characters): keeps an entry of the clipboard history	
+Unpin Entry	Entry of the Actions menu (about 30 characters): the opposite of Pin Entry	
+Delete Entry	Entry of the Actions menu (about 30 characters): deletes an entry of the clipboard history	
+Clear Unpinned	Entry of the Actions menu (about 30 characters): deletes every entry that is not pinned	
+Clear Clipboard History	Entry of the Actions menu (about 30 characters): deletes every entry	
+Import Clipboard History…	Entry of the Actions menu (about 30 characters): reads a clipboard history from a file	
+Undo Last Import	Entry of the Actions menu (about 30 characters): takes back what the last import added	
+Add to Paste Stack	Entry of the Actions menu (about 30 characters): puts the entry on a pile whose entries are pasted one after another	
+Clear Paste Stack	Entry of the Actions menu (about 30 characters): empties that pile	
+Open Paste Deck	Entry of the Actions menu (about 30 characters): shows that pile	
+Paste Together (Newlines)	Entry of the Actions menu (about 30 characters): pastes the whole pile at once, one entry on each line	
+Paste Together (Markdown List)	Entry of the Actions menu (about 30 characters): pastes the whole pile at once as a Markdown list	
+Set Alias	Entry of the Actions menu (about 30 characters): an alias is a short word that the user gives to a row to find it. Also shown at the right in the alias editor	
+Edit Alias	Entry of the Actions menu (about 30 characters): as Set Alias, when there is one already	
+Delete Alias	Entry of the Actions menu (about 30 characters)	
+Configure Hotkey	Entry of the Actions menu (about 30 characters): sets a keyboard shortcut that works everywhere	
+Change Hotkey	Entry of the Actions menu (about 30 characters): as Configure Hotkey, when there is one already	
+Delete Hotkey	Entry of the Actions menu (about 30 characters)	
+Record Hotkey	Entry of the Actions menu (about 30 characters): waits for the keys of the shortcut that opens smallcast	
+Reset Ranking	Entry of the Actions menu (about 30 characters): forgets how often the row was used	
+Pin to Favorites	Entry of the Actions menu (about 30 characters): keeps the row at the top	
+Unpin Favorite	Entry of the Actions menu (about 30 characters): the opposite of Pin to Favorites	
+Move Up in Favorites	Entry of the Actions menu (about 30 characters)	
+Move Down in Favorites	Entry of the Actions menu (about 30 characters)	
+Use ⌘Space	Entry of the Actions menu (about 30 characters): makes these keys open smallcast. Keep ⌘; Space is the space bar	
+Use ⌘Space (Disable Spotlight)	Entry of the Actions menu (about 30 characters): as Use ⌘Space, and takes the keys from Spotlight, the search of macOS	
+Use ⌥Space	Entry of the Actions menu (about 30 characters): Keep ⌥; Space is the space bar	
+Use ⌃Space	Entry of the Actions menu (about 30 characters): Keep ⌃; Space is the space bar	
+Use Double-Tap ⌘	Entry of the Actions menu (about 30 characters): pressing ⌘ twice quickly opens smallcast. Keep ⌘	
+Use Double-Tap ⌥	Entry of the Actions menu (about 30 characters): as Use Double-Tap ⌘	
+Use Double-Tap ⌃	Entry of the Actions menu (about 30 characters): as Use Double-Tap ⌘	
+Use Double-Tap ⇧	Entry of the Actions menu (about 30 characters): as Use Double-Tap ⌘	
+Reset to Default	Entry of the Actions menu (about 30 characters): gives smallcast its first keyboard shortcut back	
+Reset for "{1}"	Entry of the Actions menu (about 30 characters): forgets that this row was picked for a typed text	{1}: the text typed
+Open Paste Deck ({1})	Entry of the Actions menu (about 30 characters): as Open Paste Deck, with how many entries are on the pile	{1}: a number
+Paste Next from Stack ({1})	Entry of the Actions menu (about 30 characters): pastes the next entry of the pile	{1}: how many are on the pile
+# The editors of an alias and of a keyboard shortcut, in place of the Actions menu (narrow: 288 points)
+Alias, e.g. {1} (comma-separated)	Grey text in the empty field for aliases (about 38 characters): more than one may be typed, with commas between	{1}: an example of two to four letters
+Type an alias first	Under the field: Save was pressed with nothing typed (about 45 characters)	
+"{1}" already opens {2}	Under the field: another row has this alias (about 45 characters)	{1}: the alias; {2}: name of the row that has it
+"{1}" is too long (max {2} bytes)	Under the field (about 45 characters)	{1}: the alias; {2}: a number
+Remove	Hint at the bottom of the editor, a verb beside a key cap (about 10 characters): removes the alias	
+Save	Hint at the bottom of the editor, a verb beside a key cap (about 10 characters): saves the alias	
+Cancel	Hint at the bottom of the editor, a verb beside a key cap (about 10 characters): closes without a change	
+Delete	Hint at the bottom of the editor, a verb beside a key cap (about 10 characters): deletes the keyboard shortcut	
+Replace	Hint at the bottom of the editor, a verb beside a key cap (about 10 characters): takes the shortcut from the row that has it	
+Bind	Hint at the bottom of the editor, a verb beside a key cap (about 10 characters): sets the shortcut although many apps use it	
+Press a shortcut	In the editor of a keyboard shortcut, while it waits for the keys	
+# The card Open In…, where the app for a file is picked
+Filter apps…	Grey text in the empty field of the card	
+No matching apps	The text typed finds no app	
+Default	At the right of the app that macOS opens such files with (one short word)	
+Select	Hint beside ↑↓: a verb, moves to another app	
+Close	Hint beside the Escape key: a verb, closes the card. Also read aloud by VoiceOver	
