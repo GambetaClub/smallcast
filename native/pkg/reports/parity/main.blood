@@ -172,8 +172,10 @@ priv fn shot(r: reports.Reports, w: Window) -> std.json.Value {
             }
             s.text(footer)
         }
-        .Notice { text, path, rest, buttons } => {
-            s.texts([text, path, rest])
+        .Notice { headline, text, buttons } => {
+            if headline.is_empty() { s.text(text) } else {
+                s.texts(["$headline ${text[0..text.len() - r.log_path.len() - 1]}", r.log_path.clone(), "."])
+            }
             for b in buttons { s.text(b.label) }
         }
         .Analytics { page: p } => {
