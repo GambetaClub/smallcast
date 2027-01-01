@@ -53,8 +53,8 @@ export function drawn(screen) {
     } else if (!section || section === REMOVED_SECTION) continue;
     else if (what === "switch") {
       if (REMOVED.includes(name)) continue;
-      // Only on the native screen: the old app took its colours from files.
-      if (name === "Check for updates on launch") out.push(["row", "Theme", ""], ["text", "System", ""]);
+      // Only on the native screen: the old app took its colours from files and speaks English only.
+      if (name === "Check for updates on launch") out.push(["row", "Theme", ""], ["text", "System", ""], ["row", "Language", ""], ["text", "System", ""]);
       out.push(["switch", RENAMED[name] ?? name, rest[0]]);
     } else if (what === "field") out.push(["field", name, rest[0]]);
     else if (what === "line") out.push(["row", name, ""], ["text", rest[0], ""]);

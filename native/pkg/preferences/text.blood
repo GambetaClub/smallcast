@@ -4,12 +4,12 @@ priv fn folders(s: str) -> Vec<str> { [rank.trim(part).to_owned() for part in s.
 
 priv fn or_main(branch: str) -> str { if branch.is_empty() { "main" } else { branch.clone() } }
 
-priv fn ago(ms: u64, now_ms: u64) -> str {
+priv fn ago(lang: words.Lang, ms: u64, now_ms: u64) -> str {
     let minutes = if now_ms > ms { (now_ms - ms) / 60_000 } else { 0 }
-    if minutes < 1 { return "just now" }
-    if minutes < 60 { return "${minutes}m ago" }
-    if minutes < 1440 { return "${minutes / 60}h ago" }
-    "${minutes / 1440}d ago"
+    if minutes < 1 { return words.tr(lang, "just now") }
+    if minutes < 60 { return words.fill(lang, "{1}m ago", ["$minutes"]) }
+    if minutes < 1440 { return words.fill(lang, "{1}h ago", ["${minutes / 60}"]) }
+    words.fill(lang, "{1}d ago", ["${minutes / 1440}"])
 }
 
 // The old app read these numbers as decimal text, which can round differently from the f32 itself.

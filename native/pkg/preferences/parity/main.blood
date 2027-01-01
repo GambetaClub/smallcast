@@ -194,6 +194,7 @@ priv fn described(r: preferences.Request) -> (str, std.json.Value) {
                 .BackupAnalytics => "set_backup_include_analytics",
             }, flag(on)),
             .Theme(theme) => ("set_theme", text(theme.to_text())),
+            .Language(lang) => ("set_language", if lang is .Some(l) { text(l.code()) } else { .Null }),
             .ScreenshotDirs(dirs) => ("set_screenshot_dirs", list([text(d) for d in dirs])),
             .BackupRemote(remote) => ("set_backup_remote", text(remote)),
             .BackupBranch(branch) => ("set_backup_branch", text(branch)),
